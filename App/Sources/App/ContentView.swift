@@ -14,6 +14,7 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var berths = BerthStore()
     @State private var showBerths = false
+    @State private var alarm = BerthAlarm()
 
     private var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
@@ -38,7 +39,7 @@ struct ContentView: View {
         .onChange(of: settings.baseStyle) { sync() }
         .sheet(isPresented: $showLayers) { LayersView(store: tiles, controller: controller, userAgent: NaviUserAgent.value) }
         .sheet(isPresented: $showBerths) { BerthView(store: berths, controller: controller, startDraw: { berths.startDrawing() }) }
-        .sheet(isPresented: $showSettings) { SettingsView(settings: settings).presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $showSettings) { SettingsView(settings: settings, alarm: alarm).presentationDetents([.medium, .large]) }
     }
 
     private func sync() {
@@ -61,7 +62,7 @@ struct ContentView: View {
                 }
                 Spacer()
                 if berths.drawing { drawBar }
-                if model.berthMode { BerthGaugeView(model: model, store: berths, settings: settings).frame(maxWidth: .infinity, alignment: .leading) }
+                if model.berthMode { BerthGaugeView(model: model, store: berths, settings: settings, alarm: alarm).frame(maxWidth: .infinity, alignment: .leading) }
                 if let a = attribution { HStack { Spacer(); Text(a).font(.caption2).padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6)) }.padding(.bottom, 2) }
                 if showDisclaimer { disclaimer }
             }

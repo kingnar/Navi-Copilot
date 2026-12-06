@@ -3,6 +3,10 @@ import SwiftUI
 
 struct SettingsView: View {
     @Bindable var settings: AppSettings
+    @Bindable var alarm: BerthAlarm
+    private func dimRow(_ title: String, _ key: String, _ def: Double) -> some View {
+        DimRow(title: title, key: key, def: def)
+    }
     var body: some View {
         Form {
             Picker("主题", selection: $settings.theme) { ForEach(ThemeMode.allCases) { Text($0.title).tag($0) } }
@@ -24,6 +28,15 @@ struct SettingsView: View {
                 Button("清除缓存", role: .destructive) { MLNOfflineStorage.shared.clearAmbientCache { _ in } }
                 Text("只缓存浏览过的瓦片并遵守服务器缓存头；OSM 等禁止离线包的源不会被批量预取。").font(.caption).foregroundStyle(.secondary)
             }
+            Section("本船（天线到船体四边的距离，米）") {
+                dimRow("距船首", "dimBow", 120); dimRow("距船尾", "dimStern", 70)
+                dimRow("距左舷", "dimPort", 16); dimRow("距右舷", "dimStbd", 16)
+                Text("靠泊关键点由此推算；默认值为演示船，上船前务必改成实船数据。").font(.caption).foregroundStyle(.orange)
+            }
+            Section("靠泊告警") {
+                Toggle("危险级声音", isOn: $alarm.enabled)
+                Text("声音只作辅助，不替代目视与正规瞭望；设备静音键下仍会响，须在仪表上点「确认」才能静音。").font(.caption).foregroundStyle(.secondary)
+            }
             Section("海图") {
                 Picker("朝向", selection: $settings.orientation) { ForEach(OrientationMode.allCases) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
                 Toggle("跟随本船", isOn: $settings.follow)
@@ -32,4 +45,11 @@ struct SettingsView: View {
     }
 
     private func applyCache(_ mb: Int) { MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(mb) * 1_048_576) { _ in } }
+}
+
+private struct DimRow: View {
+    let title: String, key: String, def: Double
+    @AppStorage private var v: Double
+    init(title: String, key: String, def: Double) { self.title = title; self.key = key; self.def = def; _v = AppStorage(wrappedValue: def, key) }
+    var body: some View { Stepper(value: $v, in: 0...400, step: 1) { HStack { Text(title); Spacer(); Text(String(format: "%.0f m", v)).monospacedDigit() } } }
 }

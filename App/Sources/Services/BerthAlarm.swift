@@ -1,0 +1,59 @@
+import AVFoundation
+import Observation
+import NaviCore
+
+/// 靠泊告警声音：危险级每 1.5 s 响一声，可确认静音，降到危险以下后自动复位。
+/// 走 `.playback` 会话（静音键下也响），不独占（`.duckOthers`）。视觉告警仍是主通道。
+@MainActor
+@Observable
+final class BerthAlarm {
+    var enabled: Bool { didSet { UserDefaults.standard.set(enabled, forKey: "berthSound") } }
+    private(set) var acknowledged = false
+    private(set) var sounding = false
+    @ObservationIgnored private var player: AVAudioPlayer?
+    @ObservationIgnored private var lastBeep = Date.distantPast
+
+    init() { enabled = UserDefaults.standard.object(forKey: "berthSound") as? Bool ?? true }
+
+    func acknowledge() { acknowledged = true; sounding = false; player?.stop() }
+
+    /// 每个仪表刷新周期调用：`worst` 为所有关键点中最严重的等级。
+    func update(worst: BerthAlert) {
+        guard worst == .danger else {
+            if acknowledged { acknowledged = false }
+            if sounding { sounding = false }
+            return
+        }
+        guard enabled, !acknowledged else { return }
+        sounding = true
+        guard Date().timeIntervalSince(lastBeep) >= 1.5 else { return }
+        lastBeep = Date()
+        beep()
+    }
+
+    private func beep() {
+        let s = AVAudioSession.sharedInstance()
+        try? s.setCategory(.playback, options: [.duckOthers])
+        try? s.setActive(true)
+        if player == nil { player = try? AVAudioPlayer(data: Self.tone()) }
+        player?.currentTime = 0
+        player?.play()
+    }
+
+    /// 0.35 s、880 Hz 方波感正弦的 16-bit PCM WAV（内存生成，无外部资源）。
+    private static func tone() -> Data {
+        let rate = 22050, n = Int(Double(rate) * 0.35)
+        var pcm = Data()
+        for i in 0..<n {
+            let env = min(1, Double(min(i, n - i)) / 400)
+            let v = Int16(sin(2 * .pi * 880 * Double(i) / Double(rate)) * 0.6 * env * 32767)
+            withUnsafeBytes(of: v.littleEndian) { pcm.append(contentsOf: $0) }
+        }
+        func le32(_ x: Int) -> Data { withUnsafeBytes(of: UInt32(x).littleEndian) { Data($0) } }
+        func le16(_ x: Int) -> Data { withUnsafeBytes(of: UInt16(x).littleEndian) { Data($0) } }
+        var d = Data("RIFF".utf8); d += le32(36 + pcm.count); d += Data("WAVEfmt ".utf8)
+        d += le32(16); d += le16(1); d += le16(1); d += le32(rate); d += le32(rate * 2); d += le16(2); d += le16(16)
+        d += Data("data".utf8); d += le32(pcm.count); d += pcm
+        return d
+    }
+}

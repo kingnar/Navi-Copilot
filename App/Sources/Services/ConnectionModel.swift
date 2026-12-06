@@ -247,8 +247,8 @@ final class ConnectionModel {
                            rotSigmaDegPerMin: s.rotSigmaDegPerMin, dims: dims, precision: grade), nil)
     }
 
-    /// 本船尺寸：M4 的「本船」设置页接入前用演示默认值（≈ 190 m × 32 m，天线在船中偏后）。
-    var ownDims: ShipDimensions? { ShipDimensions(toBow: 120, toStern: 70, toPort: 16, toStarboard: 16) }
+    /// 本船尺寸：来自设置页「本船」（未改过时为演示默认值 ≈ 190 m × 32 m，天线在船中偏后）。
+    var ownDims: ShipDimensions? { OwnShipDims.current }
 }
 
 struct TargetRow: Identifiable {

@@ -53,6 +53,11 @@ final class BerthStore {
         return sides.first
     }
 
+    /// 离本船最近的 END 线（艏前 / 艉后限制线）；没有则 nil。
+    func endLine(near lat: Double, lon: Double) -> BerthLine? {
+        Berthing.nearestLine(lines.filter { $0.kind == .end }, lat: lat, lon: lon)
+    }
+
     // MARK: 草稿
 
     func startDrawing() { draft = []; drawing = true }

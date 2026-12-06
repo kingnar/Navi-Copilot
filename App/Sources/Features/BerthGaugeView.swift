@@ -6,6 +6,7 @@ struct BerthGaugeView: View {
     let model: ConnectionModel
     let store: BerthStore
     let settings: AppSettings
+    let alarm: BerthAlarm
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.1)) { _ in
@@ -22,6 +23,10 @@ struct BerthGaugeView: View {
         let (input, reason) = model.berthInput()
         let line = input.flatMap { store.active(near: $0.lat, lon: $0.lon) } ?? store.active(near: nil, lon: nil)
         let result = (input != nil && line != nil) ? Berthing.evaluate(input!, line: line!) : nil
+        let endLine = input.flatMap { store.endLine(near: $0.lat, lon: $0.lon) }
+        let endResult = (input != nil && endLine != nil) ? Berthing.evaluate(input!, line: endLine!) : nil
+        let worst = ((result?.points ?? []) + (endResult?.points ?? [])).map { Berthing.pointAlert($0) }.max() ?? .ok
+        let _ = alarm.update(worst: worst)
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(line?.name ?? "未选泊位线").font(.headline)
@@ -42,6 +47,18 @@ struct BerthGaugeView: View {
                         if let k = r.points.first(where: { $0.id == id }) { row(k, pal) }
                     }
                 }
+                if let e = endResult, let el = endLine, let k = e.points.min(by: { $0.distance < $1.distance }) {
+                    Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 4) {
+                        GridRow { Text("端线 \(el.name)").frame(maxWidth: .infinity, alignment: .leading).font(.caption).foregroundStyle(.secondary); Text(""); Text("") }
+                        row(k, pal, name: (Self.names[k.id] ?? "") + "→端线")
+                    }
+                }
+                if worst == .danger {
+                    Button { alarm.acknowledge() } label: {
+                        Label(alarm.acknowledged ? "已确认（降级后复位）" : "危险！点此确认静音", systemImage: alarm.acknowledged ? "speaker.slash" : "speaker.wave.3.fill")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }.buttonStyle(.borderedProminent).tint(Color(pal.danger)).disabled(alarm.acknowledged)
+                }
                 HStack(spacing: 16) {
                     Text(String(format: "夹角 %.0f°", r.angleDeg))
                     Text(String(format: "纵向 %+.0f cm/s", r.longitudinalSpeed * 100))
@@ -55,12 +72,12 @@ struct BerthGaugeView: View {
         .opacity(reason == nil ? 1 : 0.6)
     }
 
-    private func row(_ k: KeyPointResult, _ pal: Palette) -> some View {
+    private func row(_ k: KeyPointResult, _ pal: Palette, name: String? = nil) -> some View {
         let a = Berthing.pointAlert(k)
         let col = Color(a == .danger ? pal.danger : (a == .caution ? pal.caution : pal.safe))
         let cm = k.approachSpeed * 100
         return GridRow {
-            Text(Self.names[k.id] ?? "").frame(maxWidth: .infinity, alignment: .leading)
+            Text(name ?? Self.names[k.id] ?? "").frame(maxWidth: .infinity, alignment: .leading)
             Text(String(format: "%.1f m", k.distance)).font(.title3.bold().monospacedDigit())
                 .foregroundStyle(k.distance < 0 ? Color(pal.danger) : .primary)
             HStack(spacing: 3) {
