@@ -128,7 +128,15 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         }
         tileLayerIDs = []
         var below: MLNStyleLayer? = style.layer(withIdentifier: "land10") ?? style.layer(withIdentifier: "background")
-        for (spec, tiles) in pendingTiles {
+        for (spec, resolved) in pendingTiles {
+            var tiles = resolved
+            if spec.projection != .webMercator {
+                // 3395 / 4326：经本地拦截层重采样为 3857 再交给 MapLibre
+                TileInterceptor.register(id: spec.id, .init(urls: resolved.urls, tms: resolved.tms, projection: spec.projection,
+                                                            tileSize: spec.tileSize, userAgent: spec.userAgent ?? NaviUserAgent.value,
+                                                            referer: spec.referer))
+                tiles = ResolvedTiles(urls: [TileInterceptor.template(id: spec.id)], tms: false)
+            }
             let opts: [MLNTileSourceOption: Any] = [
                 .tileSize: spec.tileSize, .minimumZoomLevel: spec.minZoom, .maximumZoomLevel: spec.maxZoom,
                 .tileCoordinateSystem: (tiles.tms ? MLNTileCoordinateSystem.TMS : .XYZ).rawValue,

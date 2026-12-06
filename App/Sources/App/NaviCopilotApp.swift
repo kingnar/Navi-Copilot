@@ -15,6 +15,7 @@ struct NaviCopilotApp: App {
         // 必须在创建第一个 MLNMapView 之前设置。
         let cfg = URLSessionConfiguration.default
         cfg.httpAdditionalHeaders = ["User-Agent": NaviUserAgent.value]
+        cfg.protocolClasses = [TileInterceptor.self] + (cfg.protocolClasses ?? [])
         MLNNetworkConfiguration.sharedManager.sessionConfiguration = cfg
     }
 

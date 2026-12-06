@@ -6,6 +6,7 @@
 - M2：碰撞几何与 CPA/TCPA 分级、AIS 目标库与系泊抑制、解析圆弧预测；海图本船/AIS 图层、AIS 目标页、昼暮夜主题（夜间全红）、单位设置、演示 +200 船；Natural Earth 离线底图（全球 50m + 中国周边 10m）；M3：瓦片 URL 模板展开（{z}{x}{y}{-y}{s}{q}{key}{bbox}）、HTTPS / GCJ-02 域名守卫、3395/3857 数学、内置目录（OSM、NOAA、天地图）、图层管理页与测试按钮、署名常显、密钥进 Keychain、自定义 User-Agent。
 
 ### Added
+- M3 重投影：`Reproject`（3395 / ArcGIS 4326 → 3857 双线性重采样，纯 Swift，含单测）与 `TileInterceptor`（URLProtocol 拦截 MapLibre 瓦片请求）；DEBUG 启动参数 `-tileLayersJSON` 注入图层
 - M1 数据链路：NMEA/AIS 解码（gpsd 黄金样本通过）、卡尔曼艏向/ROT、本船融合、TCP/UDP 传输、记录与回放、`navi-emitter` 场景发生器、App「数据源」页
 - 初始化跨端项目契约 v1（创建端：claude-code）
 - M0 骨架：NaviCore / S57Kit 两个 Swift 包、XcodeGen 工程、MapLibre 7.1.0 空壳（本地 style.json）、`build_ipa.sh` 无签名打包与自检、SPEC 初稿（含 FMEA）、`navi-ios-build` Runbook 技能

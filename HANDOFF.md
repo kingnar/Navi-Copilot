@@ -26,7 +26,10 @@
 
 - M2 进行中（未发版）：纯逻辑已完成并提交——本地 ENU、船体多边形最小距离、CPA/TCPA 分级、AIS 目标库（合并静态、剔除本船、过期）、靠泊模式系泊抑制（只降级不隐藏）、解析圆弧预测（`Prediction`），共 67 个单测。App 已接入：`MapController`（本船 hull/艏向线/COG 线/预测弧 + AIS 三角图标 + 危险/注意矢量，靠泊模式 10 Hz、其余本船 2 Hz、AIS 2 Hz）、AIS 目标页（按风险排序、CPA/TCPA）、昼/暮/夜主题（夜间全红）、单位设置、`navi-emitter` 与 App 内「演示 +200 船」。iPad 13 寸 / iPhone 17 模拟器验收：200 目标下 55–60 fps、夜间无蓝色控件。
 
+- M3 重投影已落地并实测（2026-12-07）：`MLNNetworkConfiguration.sharedManager.sessionConfiguration` 注册自定义 `URLProtocol`（`TileInterceptor`，主机 `reproj.navi.invalid`）可拦截 MapLibre 7.1.0 的瓦片请求（模拟器 37 次命中验证）。3395 / ArcGIS 4326 源经 `NaviCore.Reproject`（双线性重采样、可分离坐标轴、源瓦片集合）取同级源瓦片 → 合成 3857 PNG；3395 用 OSM 瓦片冒充验证链路无缝。单测含：45°N 偏移 49.43 px（对照 EPSG 公开参考值）、赤道恒等、取瓦片索引、4326 象限与缺瓦片透明。**假设待实测**：3395 与 3857 同瓦片网格范围；4326 为 2^(z+1)×2^z、左上 (−180,90)（ArcGIS 其他 LOD / 原点需读 `?f=json`，属 ◇ ArcGIS 自动配置）。DEBUG 构建支持启动参数 `-tileLayersJSON '<JSON>'` 注入图层（验收用，不入 Release 行为）。
+
 ## 4. 下一步待办指令
+0. M3 余项：◇ WMS、◇ ArcGIS 自动配置（tileInfo）、缓存 / 离线包（仅限条款允许的源）、MBTiles 导入、OpenFreeMap 矢量样式切换（样式加载后重装自有图层）、NOAA / 天地图条款闭环、glyphs；M3 退出标准里「重投影像素位置单测」已达成。
 1. M2 余项：(a) glyphs 字形（目前海图无文字标注；下载须记入 THIRD_PARTY_NOTICES 含 SHA256；Natural Earth 底图已完成：全球 50m + 中国周边 10m，`scripts/prep_basemap.py` 可重生成，模拟器长江口验证）；(b) 在 iPad Pro 11 寸一代**真机**上测帧率（模拟器 60 fps 不代表该机），达标后才算 M2 退出；(c) 本船尺寸目前是演示默认值，待 M4「本船」设置页；(d) v0.3.0 IPA 已出（build/NaviCopilot-0.3.0.ipa，未打 tag），iPad 真机帧率验证推迟（用户 2026-12-07 手边只有 iPhone，已授权继续推进）：待用户拿到 iPad 后重签、用「演示 +200 船」读左上角 fps；M2 退出标准的这一项仍未关闭，别当作已达标。
 2. M1.5：设备到手后录 2–3 段真实靠泊数据，重标定新鲜度/滤波/精度等级与系泊抑制阈值。
 3. 补黄金样本覆盖报文 2/4/19/21 与 NMEA 标准语句第三方样本；VDO 秒戳估时龄（P07）尚未实现。

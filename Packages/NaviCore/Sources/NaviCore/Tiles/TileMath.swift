@@ -2,7 +2,10 @@ import Foundation
 
 /// 瓦片坐标换算与「测试按钮」用的 URL 填充。
 public enum TileMath {
-    public struct XYZ: Sendable, Equatable { public var z: Int; public var x: Int; public var y: Int }
+    public struct XYZ: Sendable, Hashable {
+        public var z: Int; public var x: Int; public var y: Int
+        public init(z: Int, x: Int, y: Int) { self.z = z; self.x = x; self.y = y }
+    }
 
     public static func tile(latDeg: Double, lonDeg: Double, z: Int) -> XYZ {
         let n = Double(1 << z)

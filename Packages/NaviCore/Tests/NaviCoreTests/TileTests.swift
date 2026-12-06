@@ -105,3 +105,58 @@ private func spec(_ t: String) -> TileSourceSpec { TileSourceSpec(id: "t", name:
         #expect(Set(TileCatalog.all.map(\.id)).count == TileCatalog.all.count)
     }
 }
+
+@Suite struct ReprojectTests {
+    typealias T = TileMath.XYZ
+
+    @Test("3395 相对 3857 在北纬 45° 处向北偏移约 30.2 km（EPSG 公开参考值 5621521.49 − 5591295.92 m）")
+    func shiftAt45() throws {
+        let t = TileMath.tile(latDeg: 45, lonDeg: 10, z: 8)
+        let web = Reproject.sourceAxes(target: t, size: 256, projection: .webMercator).v
+        let m95 = Reproject.sourceAxes(target: t, size: 256, projection: .mercator3395).v
+        // 找到纬度最接近 45° 的行
+        let (_, _, _, maxY) = TileMath.bbox3857(t)
+        let step = 2 * Double.pi * Mercator.a / Double(1 << 8) / 256
+        let j = (0..<256).min { abs(Mercator.lat(fromY3857: maxY - (Double($0) + 0.5) * step) - 45) < abs(Mercator.lat(fromY3857: maxY - (Double($1) + 0.5) * step) - 45) }!
+        let expectedPx = (5_621_521.49 - 5_591_295.92) / (2 * Double.pi * Mercator.a) * Double(256 << 8)
+        #expect(abs((m95[j] - web[j]) - expectedPx) < 1.0, "实际 \(m95[j] - web[j])，期望 \(expectedPx)")
+    }
+
+    @Test("赤道附近 3395 与 3857 几乎不偏移；列方向恒等")
+    func equatorIdentity() {
+        let t = T(z: 6, x: 32, y: 31)     // 底边紧贴赤道北侧
+        let a = Reproject.sourceAxes(target: t, size: 256, projection: .mercator3395)
+        let w = Reproject.sourceAxes(target: t, size: 256, projection: .webMercator)
+        #expect(a.u == w.u)
+        #expect(abs(a.v[255] - w.v[255]) < 0.01)
+    }
+
+    @Test("3395：赤道北侧像素取自同索引源瓦片；所需源瓦片数合理")
+    func render3395PicksTile() {
+        let t = T(z: 2, x: 1, y: 1)
+        let tiles = Reproject.sourceTiles(target: t, size: 256, projection: .mercator3395)
+        #expect(tiles.contains(t) && tiles.count <= 4)
+        let out = Reproject.render(target: t, size: 256, projection: .mercator3395) { s in
+            var b = [UInt8](repeating: 0, count: 256 * 256 * 4)
+            for k in 0..<(256 * 256) { b[k * 4] = UInt8(s.x * 40 + 10); b[k * 4 + 1] = UInt8(s.y * 40 + 10); b[k * 4 + 3] = 255 }
+            return b
+        }
+        let o = (255 * 256 + 128) * 4
+        #expect(out[o] == 50 && out[o + 1] == 50 && out[o + 3] == 255)      // 源 (1,1)
+    }
+
+    @Test("4326：z1 西北象限中部像素取自源 (1,0)；缺失源瓦片输出透明")
+    func render4326() {
+        let t = T(z: 1, x: 0, y: 0)
+        let out = Reproject.render(target: t, size: 256, projection: .geographic4326) { s in
+            guard s == T(z: 1, x: 1, y: 0) else { return nil }
+            var b = [UInt8](repeating: 0, count: 256 * 256 * 4)
+            for k in 0..<(256 * 256) { b[k * 4] = 200; b[k * 4 + 3] = 255 }
+            return b
+        }
+        let mid = (128 * 256 + 128) * 4
+        #expect(out[mid] == 200 && out[mid + 3] == 255)
+        let left = (128 * 256 + 10) * 4                      // 经度约 −174°，源 (0,0) 缺失
+        #expect(out[left + 3] == 0)
+    }
+}

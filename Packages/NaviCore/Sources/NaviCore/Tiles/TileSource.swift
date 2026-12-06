@@ -43,6 +43,7 @@ public struct TileSourceSpec: Sendable, Equatable, Codable, Identifiable {
 public struct ResolvedTiles: Sendable, Equatable {
     public var urls: [String]       // {s} 已展开；{z}{x}{y}、{quadkey}、{bbox-epsg-3857} 保留给 MapLibre
     public var tms: Bool            // 模板含 {-y}
+    public init(urls: [String], tms: Bool) { self.urls = urls; self.tms = tms }
 }
 
 public enum TileTemplate {

@@ -17,6 +17,14 @@ final class TileLayerStore {
     private(set) var errors: [String: String] = [:]
 
     init() {
+        #if DEBUG
+        // 验收钩子：`-tileLayersJSON '<JSON>'` 启动参数可直接注入图层（仅 DEBUG 构建）。
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-tileLayersJSON"), i + 1 < args.count, let d = args[i + 1].data(using: .utf8) {
+            do { layers = try JSONDecoder().decode([ActiveLayer].self, from: d); return }
+            catch { NSLog("[TileLayerStore] tileLayersJSON 解码失败：%@", String(describing: error)) }
+        }
+        #endif
         if let d = UserDefaults.standard.data(forKey: "tileLayers"), let l = try? JSONDecoder().decode([ActiveLayer].self, from: d) { layers = l }
         else { layers = [] }
     }
@@ -46,7 +54,6 @@ final class TileLayerStore {
         var out: [(TileSourceSpec, ResolvedTiles)] = []
         var errs: [String: String] = [:]
         for l in layers {
-            if l.spec.projection != .webMercator { errs[l.id] = "该投影需要重投影，尚未实现"; continue }
             do { out.append((l.spec, try TileTemplate.resolve(l.spec, key: Keychain.get(l.id), subdomains: TileCatalog.subdomains(for: l.id)))) }
             catch { errs[l.id] = Self.describe(error) }
         }
