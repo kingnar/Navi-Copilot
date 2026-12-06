@@ -3,7 +3,7 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/)。由 `scripts/release.sh` 把 `[Unreleased]` 归档为版本段。
 
 ## [Unreleased]
-- M2：碰撞几何与 CPA/TCPA 分级、AIS 目标库与系泊抑制、解析圆弧预测；海图本船/AIS 图层、AIS 目标页、昼暮夜主题（夜间全红）、单位设置、演示 +200 船；Natural Earth 离线底图（全球 50m + 中国周边 10m）。
+- M2：碰撞几何与 CPA/TCPA 分级、AIS 目标库与系泊抑制、解析圆弧预测；海图本船/AIS 图层、AIS 目标页、昼暮夜主题（夜间全红）、单位设置、演示 +200 船；Natural Earth 离线底图（全球 50m + 中国周边 10m）；M3：瓦片 URL 模板展开（{z}{x}{y}{-y}{s}{q}{key}{bbox}）、HTTPS / GCJ-02 域名守卫、3395/3857 数学、内置目录（OSM、NOAA、天地图）、图层管理页与测试按钮、署名常显、密钥进 Keychain、自定义 User-Agent。
 
 ### Added
 - M1 数据链路：NMEA/AIS 解码（gpsd 黄金样本通过）、卡尔曼艏向/ROT、本船融合、TCP/UDP 传输、记录与回放、`navi-emitter` 场景发生器、App「数据源」页

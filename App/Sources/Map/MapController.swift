@@ -21,6 +21,8 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     private var timer: Timer?
     private var tickCount = 0
     private var styleReady = false
+    private var pendingTiles: [(spec: TileSourceSpec, tiles: ResolvedTiles)] = []
+    private var tileLayerIDs: [String] = []
 
     var theme: ThemeMode = .day { didSet { if oldValue != theme { applyTheme() } } }
     var orientation: OrientationMode = .north
@@ -112,6 +114,39 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         style.addLayer(dot)
         styleReady = true
         applyTheme()
+        applyTiles()
+    }
+
+    func setTileLayers(_ l: [(spec: TileSourceSpec, tiles: ResolvedTiles)]) { pendingTiles = l; applyTiles() }
+
+    /// 在陆地之上、本船 / AIS 之下重装全部栅格图层（顺序 = 数组顺序，自下而上）。
+    private func applyTiles() {
+        guard styleReady, let style = mapView?.style else { return }
+        for id in tileLayerIDs {
+            if let l = style.layer(withIdentifier: "tile-\(id)") { style.removeLayer(l) }
+            if let src = style.source(withIdentifier: "tile-\(id)") { style.removeSource(src) }
+        }
+        tileLayerIDs = []
+        var below: MLNStyleLayer? = style.layer(withIdentifier: "land10") ?? style.layer(withIdentifier: "background")
+        for (spec, tiles) in pendingTiles {
+            let opts: [MLNTileSourceOption: Any] = [
+                .tileSize: spec.tileSize, .minimumZoomLevel: spec.minZoom, .maximumZoomLevel: spec.maxZoom,
+                .tileCoordinateSystem: (tiles.tms ? MLNTileCoordinateSystem.TMS : .XYZ).rawValue,
+            ]
+            let src = MLNRasterTileSource(identifier: "tile-\(spec.id)", tileURLTemplates: tiles.urls, options: opts)
+            style.addSource(src)
+            let layer = MLNRasterStyleLayer(identifier: "tile-\(spec.id)", source: src)
+            layer.rasterOpacity = NSExpression(forConstantValue: spec.opacity)
+            if let b = below { style.insertLayer(layer, above: b) } else { style.addLayer(layer) }
+            below = layer
+            tileLayerIDs.append(spec.id)
+        }
+        applyTheme()
+    }
+
+    var centerAndZoom: (lat: Double, lon: Double, zoom: Int)? {
+        guard let m = mapView else { return nil }
+        return (m.centerCoordinate.latitude, m.centerCoordinate.longitude, Int(m.zoomLevel.rounded()))
     }
 
     private func applyTheme() {
@@ -128,6 +163,12 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         dot?.circleColor = NSExpression(forConstantValue: p.own); dot?.circleStrokeColor = NSExpression(forConstantValue: p.water)
         for l in [RiskLevel.danger, .caution, .safe, .receding] {
             style.setImage(Self.triangle(color: p.color(l), outline: p.water), forName: "tri-\(Self.name(l))")
+        }
+        let dim: (Double, Double) = { switch theme { case .day: (1, 0); case .dusk: (0.5, -0.3); case .night: (0.22, -1) } }()
+        for id in tileLayerIDs {
+            let r = style.layer(withIdentifier: "tile-\(id)") as? MLNRasterStyleLayer
+            r?.maximumRasterBrightness = NSExpression(forConstantValue: dim.0)
+            r?.rasterSaturation = NSExpression(forConstantValue: dim.1)
         }
         (style.layer(withIdentifier: "ais-vec-danger") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.danger)
         (style.layer(withIdentifier: "ais-vec-caution") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.caution)

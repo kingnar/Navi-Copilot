@@ -5,6 +5,8 @@ import S57Kit
 struct ContentView: View {
     @State private var model = ConnectionModel()
     @State private var settings = AppSettings()
+    @State private var tiles = TileLayerStore()
+    @State private var showLayers = false
     @State private var controller = MapController()
     @State private var fps = 0.0
     @State private var showDisclaimer = true
@@ -25,10 +27,12 @@ struct ContentView: View {
         }
         .tint(pal.accent(settings.theme))
         .preferredColorScheme(settings.theme == .day ? nil : .dark)
-        .onAppear { controller.model = model; sync() }
+        .onAppear { controller.model = model; sync(); controller.setTileLayers(tiles.resolved()) }
+        .onChange(of: tiles.layers) { controller.setTileLayers(tiles.resolved()) }
         .onChange(of: settings.theme) { sync() }
         .onChange(of: settings.orientation) { sync() }
         .onChange(of: settings.follow) { sync() }
+        .sheet(isPresented: $showLayers) { LayersView(store: tiles, controller: controller, userAgent: NaviUserAgent.value) }
         .sheet(isPresented: $showSettings) { SettingsView(settings: settings).presentationDetents([.medium]) }
     }
 
@@ -49,10 +53,17 @@ struct ContentView: View {
                     controls
                 }
                 Spacer()
+                if let a = attribution { HStack { Spacer(); Text(a).font(.caption2).padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6)) }.padding(.bottom, 2) }
                 if showDisclaimer { disclaimer }
             }
             .padding(10)
         }
+    }
+
+    /// 许可要求的署名：常显，不藏在开关后面。
+    private var attribution: String? {
+        let a = Array(Set(tiles.layers.map(\.spec.attribution).filter { !$0.isEmpty })).sorted()
+        return a.isEmpty ? nil : a.joined(separator: "｜")
     }
 
     private var readout: some View {
@@ -79,6 +90,7 @@ struct ContentView: View {
             }
             ctl(settings.follow ? "scope" : "location.slash") { settings.follow.toggle() }
             ctl(model.berthMode ? "ferry.fill" : "ferry") { model.berthMode.toggle() }
+            ctl("square.3.layers.3d") { showLayers = true }
             ctl("gearshape") { showSettings = true }
         }
     }
