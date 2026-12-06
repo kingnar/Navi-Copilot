@@ -9,6 +9,9 @@ final class AppSettings {
     var distance: DistanceUnit { didSet { UserDefaults.standard.set(distance.rawValue, forKey: "distUnit") } }
     var speed: SpeedUnit { didSet { UserDefaults.standard.set(speed.rawValue, forKey: "speedUnit") } }
     var orientation: OrientationMode { didSet { UserDefaults.standard.set(orientation.rawValue, forKey: "orient") } }
+    var baseStyle: BaseStyle { didSet { UserDefaults.standard.set(baseStyle.rawValue, forKey: "baseStyle") } }
+    /// 在线样式加载失败时的提示（已自动退回离线底图）。
+    var styleNote: String?
     var follow = true
 
     init() {
@@ -16,6 +19,7 @@ final class AppSettings {
         theme = ThemeMode(rawValue: d.string(forKey: "theme") ?? "") ?? .day
         distance = DistanceUnit(rawValue: d.string(forKey: "distUnit") ?? "") ?? .nm
         speed = SpeedUnit(rawValue: d.string(forKey: "speedUnit") ?? "") ?? .kn
+        baseStyle = BaseStyle(rawValue: d.string(forKey: "baseStyle") ?? "") ?? .offline
         orientation = OrientationMode(rawValue: d.string(forKey: "orient") ?? "") ?? .north
     }
 }

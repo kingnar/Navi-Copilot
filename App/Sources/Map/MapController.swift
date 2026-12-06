@@ -26,6 +26,16 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
 
     var theme: ThemeMode = .day { didSet { if oldValue != theme { applyTheme() } } }
     var orientation: OrientationMode = .north
+    var baseStyle: BaseStyle = .offline {
+        didSet {
+            guard oldValue != baseStyle, let m = mapView else { return }
+            styleReady = false
+            m.styleURL = baseStyle.url ?? BaseStyle.offlineURL
+        }
+    }
+    /// 在线样式加载失败：调用方据此退回离线并提示。
+    var styleFailed: ((String) -> Void)?
+    private var anchorID = "background"
     var follow = true
     var frameLog: ((Double) -> Void)?
 
@@ -37,6 +47,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     func attach(_ map: MLNMapView) {
         mapView = map
         map.delegate = self
+        if baseStyle != .offline, let u = baseStyle.url { map.styleURL = u }   // 先于 attach 设置的样式
         map.preferredFramesPerSecond = .init(rawValue: 30)
         timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         RunLoop.main.add(timer!, forMode: .common)
@@ -60,7 +71,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
 
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
         // 离线底图：全球 50m 垫底 + 中国周边 10m（z≥6）；同色填充，10m 裁剪边不可见。
-        if let bg = style.layer(withIdentifier: "background"),
+        if baseStyle == .offline, let bg = style.layer(withIdentifier: "background"),
            let u50 = Bundle.main.url(forResource: "land50", withExtension: "geojson", subdirectory: "style/basemap"),
            let u10 = Bundle.main.url(forResource: "land10_cn", withExtension: "geojson", subdirectory: "style/basemap") {
             let s50 = MLNShapeSource(identifier: "land50", url: u50, options: nil)
@@ -72,6 +83,8 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
             l10.minimumZoomLevel = 6
             style.insertLayer(l10, above: l50)
         }
+        // 叠加栅格图层的锚点 = 底图最上一层（离线时为 land10）
+        anchorID = style.layers.last?.identifier ?? "background"
         let own = MLNShapeSource(identifier: "own", shape: nil, options: nil)
         let ais = MLNShapeSource(identifier: "ais", shape: nil, options: nil)
         let vec = MLNShapeSource(identifier: "ais-vec", shape: nil, options: nil)
@@ -117,6 +130,11 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         applyTiles()
     }
 
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+        guard baseStyle != .offline else { return }
+        styleFailed?("在线样式加载失败，已退回离线底图：\(error.localizedDescription)")
+    }
+
     func setTileLayers(_ l: [(spec: TileSourceSpec, tiles: ResolvedTiles)]) { pendingTiles = l; applyTiles() }
 
     /// 在陆地之上、本船 / AIS 之下重装全部栅格图层（顺序 = 数组顺序，自下而上）。
@@ -127,7 +145,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
             if let src = style.source(withIdentifier: "tile-\(id)") { style.removeSource(src) }
         }
         tileLayerIDs = []
-        var below: MLNStyleLayer? = style.layer(withIdentifier: "land10") ?? style.layer(withIdentifier: "background")
+        var below: MLNStyleLayer? = style.layer(withIdentifier: anchorID)
         for (spec, resolved) in pendingTiles {
             var tiles = resolved
             if spec.projection != .webMercator {
@@ -160,8 +178,10 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     private func applyTheme() {
         guard styleReady, let style = mapView?.style else { return }
         let p = Palette.of(theme)
-        (style.layer(withIdentifier: "background") as? MLNBackgroundStyleLayer)?.backgroundColor = NSExpression(forConstantValue: p.water)
-        for id in ["land", "land10"] { (style.layer(withIdentifier: id) as? MLNFillStyleLayer)?.fillColor = NSExpression(forConstantValue: p.land) }
+        if baseStyle == .offline {   // 在线矢量样式保留自身配色（夜间红光模式暂不覆盖，见设置页提示）
+            (style.layer(withIdentifier: "background") as? MLNBackgroundStyleLayer)?.backgroundColor = NSExpression(forConstantValue: p.water)
+            for id in ["land", "land10"] { (style.layer(withIdentifier: id) as? MLNFillStyleLayer)?.fillColor = NSExpression(forConstantValue: p.land) }
+        }
         let fill = (style.layer(withIdentifier: "own-hull") as? MLNFillStyleLayer)
         fill?.fillColor = NSExpression(forConstantValue: p.own); fill?.fillOpacity = NSExpression(forConstantValue: 0.35)
         (style.layer(withIdentifier: "own-hull-line") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.ownLine)

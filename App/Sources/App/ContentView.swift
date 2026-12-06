@@ -32,6 +32,7 @@ struct ContentView: View {
         .onChange(of: settings.theme) { sync() }
         .onChange(of: settings.orientation) { sync() }
         .onChange(of: settings.follow) { sync() }
+        .onChange(of: settings.baseStyle) { sync() }
         .sheet(isPresented: $showLayers) { LayersView(store: tiles, controller: controller, userAgent: NaviUserAgent.value) }
         .sheet(isPresented: $showSettings) { SettingsView(settings: settings).presentationDetents([.medium]) }
     }
@@ -40,6 +41,8 @@ struct ContentView: View {
         controller.theme = settings.theme
         controller.orientation = settings.orientation
         controller.follow = settings.follow
+        controller.styleFailed = { [settings] msg in settings.styleNote = msg; settings.baseStyle = .offline }
+        controller.baseStyle = settings.baseStyle
         controller.frameLog = { fps = $0 }
     }
 
@@ -62,7 +65,7 @@ struct ContentView: View {
 
     /// 许可要求的署名：常显，不藏在开关后面。
     private var attribution: String? {
-        let a = Array(Set(tiles.layers.map(\.spec.attribution).filter { !$0.isEmpty })).sorted()
+        let a = Array(Set(tiles.layers.map(\.spec.attribution).filter { !$0.isEmpty } + [settings.baseStyle.attribution].compactMap { $0 })).sorted()
         return a.isEmpty ? nil : a.joined(separator: "｜")
     }
 
