@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+# xa-managed: 1.2
+"""提交信息必须带 `Agent: <claude-code|codex|antigravity|human>` trailer（契约 v1.1），便于三端追溯。
+
+缺失时按环境变量自动补全（实测于 codex 0.172 / agy 1.5.22 / Claude Code 2.1）：
+CODEX_THREAD_ID → codex；ANTIGRAVITY_CONVERSATION_ID → antigravity；CLAUDECODE=1 → claude-code；否则 human。
+显式写的值优先；写了但值非法则拒绝提交。
+"""
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+VALID = ("claude-code", "codex", "antigravity", "human")
+
+msg_file = pathlib.Path(sys.argv[1])
+git_dir = subprocess.run(["git", "rev-parse", "--git-dir"], capture_output=True, text=True).stdout.strip()
+if git_dir and os.path.exists(os.path.join(git_dir, "MERGE_HEAD")):
+    sys.exit(0)
+
+text = "\n".join(l for l in msg_file.read_text(encoding="utf-8").splitlines() if not l.startswith("#"))
+if text.startswith(("Merge ", "Revert ", "fixup! ", "squash! ")):
+    sys.exit(0)
+
+values = [m.strip() for m in re.findall(r"(?mi)^Agent:[ \t]*(.*)$", text)]
+if values:
+    bad = [v for v in values if v.lower() not in VALID]
+    if bad:
+        print(f"[commit-msg] Agent trailer 值非法：{bad[0]!r}；只允许 {'|'.join(VALID)}", file=sys.stderr)
+        sys.exit(1)
+    sys.exit(0)
+
+
+def detect():
+    if os.environ.get("CODEX_THREAD_ID"):
+        return "codex"
+    if os.environ.get("ANTIGRAVITY_CONVERSATION_ID"):
+        return "antigravity"
+    if os.environ.get("CLAUDECODE") == "1":
+        return "claude-code"
+    return "human"
+
+
+agent = detect()
+r = subprocess.run(["git", "interpret-trailers", "--in-place", "--trailer", f"Agent: {agent}", str(msg_file)],
+                   capture_output=True, text=True)
+if r.returncode != 0:
+    print("[commit-msg] 缺少 trailer 且自动补全失败：请在提交信息末尾追加一行 "
+          "`Agent: <claude-code|codex|antigravity|human>`", file=sys.stderr)
+    sys.exit(1)
+print(f"[commit-msg] 已自动补全 trailer：Agent: {agent}", file=sys.stderr)
+sys.exit(0)

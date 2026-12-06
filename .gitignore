@@ -1,0 +1,27 @@
+# —— 凭证与本地私有（契约 v1.1）——
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env*.sample
+!.env*.template
+*.env
+*.pem
+*.key
+115_open_token*.json
+CLAUDE.local.md
+.claude/settings.local.json
+AGENTS.override.md
+HANDOFF.md.bak
+
+# —— Python ——
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+
+# —— 系统 ——
+.DS_Store

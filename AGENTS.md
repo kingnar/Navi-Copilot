@@ -1,0 +1,38 @@
+# Navi-Copilot · 项目协作契约（三端共享）
+
+> 契约 v1｜项目 ID：`XA-wge6lw`｜创建端：claude-code｜创建日期：2026-12-06
+> 本文件是本仓库**唯一事实源**，Claude Code / Codex / Antigravity 均自动加载；`CLAUDE.md` 只做指针，禁止在任何工具私有文件中承载规则。
+
+## 1. 项目概览
+- **目标**：（创建端在首次功能提交时补全一句话目标）
+- **技术栈**：通用（在 scripts/check.sh 追加项目检查）
+- **目录地图**：`scripts/` 命令契约 · `.agents/skills/` 项目技能（三端共享） · `HANDOFF.md` 进行中状态 · `CHANGELOG.md` 发布记录
+
+## 2. 接手协议（任何一端开新会话的前 3 步）
+1. 读 `HANDOFF.md`（若存在）：继承「已锁定数据与约束」，从「下一步待办指令」第 1 步继续。
+2. 运行 `~/.agents/bin/agent-doctor`（本机有时）与 `git status -sb && git log --oneline -5`；工作区有来源不明的未提交改动时先停手问我。
+3. 运行 `scripts/check.sh`，基线为绿才动手；缺 `.venv` 或首次接手先跑 `scripts/setup.sh`（需联网）。
+
+## 3. 命令契约（禁止自创替代命令）
+| 用途 | 命令 | 说明 |
+| :--- | :--- | :--- |
+| 初始化 / 依赖 | `scripts/setup.sh` | 幂等；启用 `.githooks`；需联网 |
+| 校验 | `scripts/check.sh` | 离线；编译 + 测试 + 契约体检，任一失败即非零 |
+| 发布 | `scripts/release.sh --version X.Y.Z --agent <本端>` | 默认 dry-run；`--confirm` 才改 CHANGELOG/提交/打 tag/部署；`--push` 才推远端 |
+| 部署 | `scripts/deploy.sh` | 可选；存在时由 release 调用，必须支持 `--dry-run` |
+
+## 4. 发布流程
+`scripts/check.sh` 全绿 → 在 `CHANGELOG.md` 的 `[Unreleased]` 记录变更 → `scripts/release.sh --version X.Y.Z`（dry-run）→ **向我展示结果并等待确认** → 追加 `--confirm`（需要推送再加 `--push`，推送同样须我确认）。
+
+## 5. 红线
+- 禁读、禁打印、禁提交 `.env*`（`.env.example` 除外）与任何密钥；新增配置项只在 `.env.example` 写占位。
+- 禁止 `git commit --no-verify`、禁止改写已推送历史；每个提交信息末尾必须有 `Agent: <claude-code|codex|antigravity|human>` trailer（`.githooks/commit-msg` 强制）。
+- `xa:allow-secret` 误报豁免只能由我本人添加；代理被 pre-commit 拦截时必须停手报告，禁止自行豁免或改用 `--no-verify`。
+- 同一工作副本同一时间只允许一个工具写入；并行改造使用 `git worktree`。
+
+## 6. 状态落盘（换工具或结束会话前必做）
+- 进行中 → `HANDOFF.md`（纳入 git，按 `/handoff` 四栏）；已发布 → `CHANGELOG.md`；可复用项目经验 → 本文件 §7；可复用流程 → `.agents/skills/<名>/SKILL.md`。
+- 禁止只存在工具私有记忆里（Claude auto-memory、Antigravity Knowledge/Artifacts、Codex 会话）。
+
+## 7. 项目经验（`/learn` P2 写入此处）
+- （暂无）
