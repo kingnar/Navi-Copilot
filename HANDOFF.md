@@ -14,7 +14,7 @@
 - M0 骨架：契约、两个 Swift 包（各 1 个单测）、XcodeGen 工程、MapLibre 空壳（本地 style.json）、`build_ipa.sh` / `check.sh` / `setup.sh`、SPEC 初稿含 FMEA、Runbook 技能。iPad 模拟器已验证能启动并渲染地图背景。
 - 实测：SPM 的 MapLibre 动态框架在 `CODE_SIGNING_ALLOWED=NO` 下会自动嵌入 `Frameworks/`。
 
-- M1 已完成（2026-12-06）：`LineFramer`、NMEA 校验与拆分、GGA/RMC/VTG/HDT/ROT/THS 解码（无效态不填默认值）、AIS 6-bit 位读取、VDM/VDO 多片组包、报文 1/2/3/5/18/24/27 解码；gpsd 黄金样本 1/3/5/18/24/27 全部逐字段一致。
+- M1 第 1 段完成（2026-12-06，解析层；M1 整体未完成）：`LineFramer`、NMEA 校验与拆分、GGA/RMC/VTG/HDT/ROT/THS 解码（无效态不填默认值）、AIS 6-bit 位读取、VDM/VDO 多片组包、报文 1/2/3/5/18/24/27 解码；gpsd 黄金样本 1/3/5/18/24/27 全部逐字段一致。
 
 ## 4. 下一步待办指令
 1. 用户拿 `build/NaviCopilot-0.1.0.ipa` 真机重签启动并回报；提供设备型号 / iOS 版本 / 重签账号类型。
