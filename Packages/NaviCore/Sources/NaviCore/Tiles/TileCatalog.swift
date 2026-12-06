@@ -32,8 +32,8 @@ public enum TileCatalog {
                                  name: "NOAA 电子海图（美国水域）",
                                  urlTemplate: "https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/ENCOnline/MapServer/exts/MaritimeChartService/MapServer/export?bbox={bbox}&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&f=image",
                                  maxZoom: 18, attribution: "NOAA Office of Coast Survey"),
-            group: .builtin, termsVerified: false, offlineAllowed: false, coverage: "美国",
-            note: "ArcGIS 动态导出（非预切片，不支持 exportTiles）；URL 与出图 2026-12-06 实测可用。使用条款与「不得用于航行」声明【待核实】，暂不做离线包。"),
+            group: .builtin, termsVerified: true, offlineAllowed: false, coverage: "美国",
+            note: "NOAA 海图属公有领域（Coast Survey FAQ，2026-12-07 核对），建议署名；服务自带「不适用于航行、不满足载图要求」声明，本 App 同样仅作辅助参考。ArcGIS 动态导出（非预切片），不做离线包。"),
         CatalogEntry(
             spec: TileSourceSpec(id: "tianditu-img", name: "天地图影像（需自备 tk）",
                                  urlTemplate: "https://t{s}.tianditu.gov.cn/img_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=img&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILECOL={x}&TILEROW={y}&TILEMATRIX={z}&tk={key}",

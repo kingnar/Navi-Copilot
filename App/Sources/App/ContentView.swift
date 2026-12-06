@@ -1,4 +1,5 @@
 import SwiftUI
+@preconcurrency import MapLibre
 import NaviCore
 import S57Kit
 
@@ -27,14 +28,14 @@ struct ContentView: View {
         }
         .tint(pal.accent(settings.theme))
         .preferredColorScheme(settings.theme == .day ? nil : .dark)
-        .onAppear { controller.model = model; sync(); controller.setTileLayers(tiles.resolved()) }
+        .onAppear { MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; sync(); controller.setTileLayers(tiles.resolved()) }
         .onChange(of: tiles.layers) { controller.setTileLayers(tiles.resolved()) }
         .onChange(of: settings.theme) { sync() }
         .onChange(of: settings.orientation) { sync() }
         .onChange(of: settings.follow) { sync() }
         .onChange(of: settings.baseStyle) { sync() }
         .sheet(isPresented: $showLayers) { LayersView(store: tiles, controller: controller, userAgent: NaviUserAgent.value) }
-        .sheet(isPresented: $showSettings) { SettingsView(settings: settings).presentationDetents([.medium]) }
+        .sheet(isPresented: $showSettings) { SettingsView(settings: settings).presentationDetents([.medium, .large]) }
     }
 
     private func sync() {

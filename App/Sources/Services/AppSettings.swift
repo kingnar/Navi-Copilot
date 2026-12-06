@@ -12,6 +12,8 @@ final class AppSettings {
     var baseStyle: BaseStyle { didSet { UserDefaults.standard.set(baseStyle.rawValue, forKey: "baseStyle") } }
     /// 在线样式加载失败时的提示（已自动退回离线底图）。
     var styleNote: String?
+    /// MapLibre 环境缓存上限（MB）。仅缓存浏览过的瓦片，遵守服务器缓存头；不是离线包。
+    var cacheMB: Int { didSet { UserDefaults.standard.set(cacheMB, forKey: "cacheMB") } }
     var follow = true
 
     init() {
@@ -19,6 +21,7 @@ final class AppSettings {
         theme = ThemeMode(rawValue: d.string(forKey: "theme") ?? "") ?? .day
         distance = DistanceUnit(rawValue: d.string(forKey: "distUnit") ?? "") ?? .nm
         speed = SpeedUnit(rawValue: d.string(forKey: "speedUnit") ?? "") ?? .kn
+        cacheMB = d.object(forKey: "cacheMB") as? Int ?? 50
         baseStyle = BaseStyle(rawValue: d.string(forKey: "baseStyle") ?? "") ?? .offline
         orientation = OrientationMode(rawValue: d.string(forKey: "orient") ?? "") ?? .north
     }

@@ -5,9 +5,9 @@
 | 源 | 组 | URL / 请求头 | 署名 | 配额与离线 | 状态 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | OpenStreetMap 标准 | 内置 | `https://tile.openstreetmap.org/{z}/{x}/{y}.png`；须稳定可识别的 User-Agent（本 App：`NaviCopilot/<版本> (iOS; marine pilot aid)`，库默认 UA 会被封）；原生 App 无 Referer 可接受 | 「© OpenStreetMap contributors」常显，不得藏在开关后 | 遵守缓存头；无缓存头时至少保留 7 天；**禁止**批量预取、离线包、.mbtiles；无 SLA，可随时封禁 | 已核实（来源：OSMF 瓦片政策页） |
-| NOAA 电子海图（美国） | 内置 | `…/MCS/ENCOnline/MapServer/exts/MaritimeChartService/MapServer/export?bbox={bbox}&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&f=image`（2026-12-06 实测返回切萨皮克湾海图）；根服务 `MCS/NOAAChartDisplay` 不含 ENC，不可用 | NOAA Office of Coast Survey | 动态导出、非预切片（`exportTilesAllowed=false`）；每周五下午更新可能短暂停服；条款与「不得用于航行」声明未取得原文 | **条款待核实**，暂不做离线 |
-| 天地图影像 / 注记 | 需自备密钥 | `t0–t7.tianditu.gov.cn` WMTS，`TILEMATRIXSET=w`，`tk={key}`（形式来自公开接口说明，未实测） | 「天地图」 | tk 类型、Referer 校验、缓存与离线条款均未核实 | **待核实**，不做离线 |
-| OpenFreeMap 矢量样式 | 未入目录 | 样式 `https://tiles.openfreemap.org/styles/{liberty,bright,positron}`；免密钥；离线下载每次 ≤3000 瓦片 / 50 MB、≤4 并发、须唯一 UA | MapLibre 自动加；他处需「OpenFreeMap © OpenMapTiles Data from OpenStreetMap」 | 商用与移动 App 允许；ToS 无 SLA | 已核实；待做「切换整套 style 后重装自有图层」再入目录 |
+| NOAA 电子海图（美国） | 内置 | `…/MCS/ENCOnline/MapServer/exts/MaritimeChartService/MapServer/export?bbox={bbox}&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&f=image`（2026-12-06 实测返回切萨皮克湾海图）；根服务 `MCS/NOAAChartDisplay` 不含 ENC，不可用 | NOAA Office of Coast Survey | 动态导出、非预切片（`exportTilesAllowed=false`）；每周五下午更新可能短暂停服；条款与「不得用于航行」声明未取得原文 | **已核对（2026-12-07）**：海图为公有领域（Coast Survey FAQ；data.gov 标 CC0），请求但不强制署名；ENC Online 服务页声明「不适用于航行、不满足 33/46 CFR 载图要求」——本 App 免责声明已覆盖。未找到该 MapServer 单独的 API 使用条款页【如需商用再向 NOAA 确认】。动态导出非预切片，不做离线 |
+| 天地图影像 / 注记 | 需自备密钥 | `t0–t7.tianditu.gov.cn` WMTS，`TILEMATRIXSET=w`，`tk={key}`（形式来自公开接口说明，未实测） | 「天地图」 | 2026-12-07 联网检索未找到官方条款原文（仅有 2022 年第三方转述，称版权要求只剩署名）；tk 类型、Referer 校验、缓存与离线条款仍**无依据**。继续留在「需自备密钥」组，不做离线；需用户到官网核对后再放开 |
+| OpenFreeMap 矢量样式 | 未入目录 | 样式 `https://tiles.openfreemap.org/styles/{liberty,bright,positron}`；免密钥；离线下载每次 ≤3000 瓦片 / 50 MB、≤4 并发、须唯一 UA | MapLibre 自动加；他处需「OpenFreeMap © OpenMapTiles Data from OpenStreetMap」 | 商用与移动 App 允许；ToS 无 SLA | 已核实（ToS 最后更新 2026-11-24，原文复核）：移动 App 可用同样样式；离线下载须每次 ≤3000 瓦片且 ≤50 MB、≤4 并发、唯一 UA、由用户逐次发起，更大另联系 info@openfreemap.org；ToS 禁止其他自动化采集；无 SLA、可随时停服；署名行见快速入门示例（非明文强制，本 App 常显）。**已作为「底图样式」落地**，离线包未做 |
 | Open Waters、OpenSeaMap、MapTiler | 未入目录 | — | — | — | 条款 / URL 未核实，不入内置；用户可作为自定义源添加 |
 
 ## 坐标系守卫

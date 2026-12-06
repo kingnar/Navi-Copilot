@@ -113,6 +113,11 @@ struct CustomSourceForm: View {
     @State private var maxZ = 18
     @State private var proj = TileProjection.webMercator
     @State private var result: TileProbeResult?
+    @State private var arcgisNote: String?
+    @State private var arcgisBusy = false
+    @State private var wmsLayers = ""
+    @State private var wms130 = true
+    @State private var wmsNote: String?
 
     private var spec: TileSourceSpec {
         TileSourceSpec(id: "custom-" + (name.isEmpty ? "x" : name), name: name.isEmpty ? "自定义" : name, urlTemplate: url,
@@ -127,6 +132,19 @@ struct CustomSourceForm: View {
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                 Text("占位符：{z} {x} {y} {-y} {s} {q} {key} {bbox}。公网源必须 HTTPS；高德 / 腾讯 / 百度域名会被拒绝（坐标偏移）。").font(.caption).foregroundStyle(.secondary)
                 if url.contains("{key}") { SecureField("密钥（存入 Keychain）", text: $key) }
+                Button(arcgisBusy ? "读取中…" : "粘贴的是 ArcGIS MapServer？读取切片方案") { Task { await loadArcGIS() } }
+                    .disabled(url.isEmpty || arcgisBusy)
+                if let n = arcgisNote { Text(n).font(.caption).foregroundStyle(n.hasPrefix("已") ? Color.green : Color.red) }
+                DisclosureGroup("WMS 服务（在上方填服务地址）") {
+                    TextField("图层名，逗号分隔", text: $wmsLayers).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Picker("版本", selection: $wms130) { Text("1.3.0").tag(true); Text("1.1.1").tag(false) }.pickerStyle(.segmented)
+                    Button("生成 GetMap 模板") {
+                        do { url = try WMSBuilder.template(base: url, layers: wmsLayers, version: wms130 ? "1.3.0" : "1.1.1"); proj = .webMercator; wmsNote = "已生成（固定 EPSG:3857）" }
+                        catch WMSError.noLayers { wmsNote = "请填写图层名" }
+                        catch { wmsNote = "服务地址无效" }
+                    }
+                    if let n = wmsNote { Text(n).font(.caption).foregroundStyle(n.hasPrefix("已") ? Color.green : Color.red) }
+                }
                 Stepper("最小级别 \(minZ)", value: $minZ, in: 0...22)
                 Stepper("最大级别 \(maxZ)", value: $maxZ, in: 0...22)
                 Picker("投影", selection: $proj) {
@@ -146,5 +164,29 @@ struct CustomSourceForm: View {
                 }
             }
         }
+    }
+
+    @MainActor
+    private func loadArcGIS() async {
+        arcgisBusy = true; defer { arcgisBusy = false }
+        guard let u = ArcGISService.infoURL(url), u.scheme == "https" || TileTemplate.isLocalHost(u.host ?? "") else {
+            arcgisNote = "地址无效，或不是 HTTPS（公网源必须 HTTPS）"; return
+        }
+        var r = URLRequest(url: u); r.setValue(NaviUserAgent.value, forHTTPHeaderField: "User-Agent"); r.timeoutInterval = 15
+        do {
+            let (d, resp) = try await URLSession.shared.data(for: r)
+            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { arcgisNote = "服务返回 HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0)"; return }
+            let spec = try ArcGISService.parse(baseURL: url, json: d)
+            url = spec.urlTemplate; proj = spec.projection; minZ = spec.minZoom; maxZ = spec.maxZoom
+            if name.isEmpty { name = spec.name }
+            arcgisNote = "已读取：\(spec.projection.rawValue)，级别 \(spec.minZoom)–\(spec.maxZoom)"
+        } catch let e as ArcGISError {
+            switch e {
+            case .notCached: arcgisNote = "该服务没有预切片缓存（动态服务），暂不支持"
+            case .unsupportedSpatialReference(let w): arcgisNote = "不支持的坐标系 wkid \(w)"
+            case .unsupportedOrigin, .levelMismatch: arcgisNote = "切片方案不是标准全球方案（原点或级别编号不符），暂不支持"
+            case .notJSON, .invalidURL: arcgisNote = "返回内容不是 ArcGIS 服务信息"
+            }
+        } catch { arcgisNote = "读取失败：\(error.localizedDescription)" }
     }
 }

@@ -195,3 +195,53 @@ private func spec(_ t: String) -> TileSourceSpec { TileSourceSpec(id: "t", name:
         #expect(throws: MBTilesError.self) { try MBTiles(path: "/nonexistent/x.mbtiles") }
     }
 }
+
+@Suite struct ArcGISServiceTests {
+    static func json(wkid: Int, ox: Double, oy: Double, res0: Double, levels: [Int] = [0, 1, 2], cached: Bool = true) -> Data {
+        let lods = levels.map { "{\"level\":\($0),\"resolution\":\(res0 / pow(2, Double($0))),\"scale\":1}" }.joined(separator: ",")
+        return Data("""
+        {"mapName":"Ocean","singleFusedMapCache":\(cached),"tileInfo":{"rows":256,"cols":256,"origin":{"x":\(ox),"y":\(oy)},
+        "spatialReference":{"wkid":\(wkid)},"lods":[\(lods)]}}
+        """.utf8)
+    }
+    let w = 20037508.342789244
+
+    @Test("3857 标准方案 → z/y/x 模板")
+    func webMercator() throws {
+        let s = try ArcGISService.parse(baseURL: "https://x.example/arcgis/rest/services/Ocean/MapServer/?f=json",
+                                        json: Self.json(wkid: 102100, ox: -w, oy: w, res0: 156543.03392800014))
+        #expect(s.projection == .webMercator && s.maxZoom == 2 && s.minZoom == 0)
+        #expect(s.urlTemplate == "https://x.example/arcgis/rest/services/Ocean/MapServer/tile/{z}/{y}/{x}")
+    }
+
+    @Test("4326 与 3395 识别；非标准原点、跳级 LOD、动态服务、未知坐标系被拒")
+    func variantsAndRejects() throws {
+        #expect(try ArcGISService.parse(baseURL: "https://x.example/MapServer", json: Self.json(wkid: 4326, ox: -180, oy: 90, res0: 0.703125)).projection == .geographic4326)
+        #expect(try ArcGISService.parse(baseURL: "https://x.example/MapServer", json: Self.json(wkid: 3395, ox: -w, oy: w, res0: 156543.03392800014)).projection == .mercator3395)
+        #expect(throws: ArcGISError.unsupportedOrigin) { try ArcGISService.parse(baseURL: "https://x.example/M", json: Self.json(wkid: 4326, ox: -400, oy: 400, res0: 0.703125)) }
+        #expect(throws: ArcGISError.levelMismatch) { try ArcGISService.parse(baseURL: "https://x.example/M", json: Self.json(wkid: 4326, ox: -180, oy: 90, res0: 0.3515625, levels: [0, 1])) }
+        #expect(throws: ArcGISError.notCached) { try ArcGISService.parse(baseURL: "https://x.example/M", json: Self.json(wkid: 4326, ox: -180, oy: 90, res0: 0.703125, cached: false)) }
+        #expect(throws: ArcGISError.unsupportedSpatialReference(2154)) { try ArcGISService.parse(baseURL: "https://x.example/M", json: Self.json(wkid: 2154, ox: 0, oy: 0, res0: 1)) }
+        #expect(throws: ArcGISError.notJSON) { try ArcGISService.parse(baseURL: "https://x.example/M", json: Data("<html>".utf8)) }
+    }
+}
+
+@Suite struct WMSTests {
+    @Test("1.3.0 用 CRS，1.1.1 用 SRS；保留服务器自有参数并去重固定参数")
+    func builds() throws {
+        let t = try WMSBuilder.template(base: "https://w.example/wms?map=a.map&REQUEST=GetCapabilities&service=WMS", layers: "depth, wrecks")
+        #expect(t.contains("map=a.map") && t.contains("LAYERS=depth,wrecks") && t.contains("CRS=EPSG:3857") && t.hasSuffix("&BBOX={bbox}"))
+        #expect(!t.contains("GetCapabilities") && !t.contains("SRS=EPSG"))
+        let u = try WMSBuilder.template(base: "https://w.example/wms", layers: "x", version: "1.1.1")
+        #expect(u.contains("SRS=EPSG:3857") && !u.contains("CRS="))
+        #expect(throws: WMSError.noLayers) { try WMSBuilder.template(base: "https://w.example/wms", layers: " , ") }
+        #expect(throws: WMSError.invalidBase) { try WMSBuilder.template(base: "not a url", layers: "x") }
+    }
+
+    @Test("生成的模板能通过 URL 守卫")
+    func passesGuard() throws {
+        let t = try WMSBuilder.template(base: "https://w.example/wms", layers: "x")
+        let r = try TileTemplate.resolve(TileSourceSpec(id: "w", name: "w", urlTemplate: t))
+        #expect(r.urls[0].contains("{bbox-epsg-3857}"))
+    }
+}
