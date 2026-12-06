@@ -10,6 +10,13 @@ struct ContentView: View {
     }
 
     var body: some View {
+        TabView {
+            mapTab.tabItem { Label("海图", systemImage: "map") }
+            SourcesView().tabItem { Label("数据源", systemImage: "antenna.radiowaves.left.and.right") }
+        }
+    }
+
+    private var mapTab: some View {
         ZStack(alignment: .bottom) {
             MapShellView()
                 .ignoresSafeArea()

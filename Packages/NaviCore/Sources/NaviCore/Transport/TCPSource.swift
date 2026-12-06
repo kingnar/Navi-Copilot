@@ -84,7 +84,7 @@ public enum TCPSource {
                         if !ready.with({ $0 }) {
                             if started.duration(to: .now) > .seconds(cfg.connectTimeout) { finish(.disconnected(reason: "连接超时")); return }
                         } else {
-                            let quiet = lastData.with { $0.duration(to: .now) }.seconds
+                            let quiet = lastData.with { $0.duration(to: .now) }.inSeconds
                             if quiet >= cfg.silenceTimeout, quiet - silentReportedAt >= cfg.silenceTimeout {
                                 silentReportedAt = quiet
                                 cont.yield(.silent(seconds: quiet))
@@ -119,5 +119,5 @@ public enum TCPSource {
 }
 
 extension Duration {
-    var seconds: Double { Double(components.seconds) + Double(components.attoseconds) / 1e18 }
+    public var inSeconds: Double { Double(components.seconds) + Double(components.attoseconds) / 1e18 }
 }

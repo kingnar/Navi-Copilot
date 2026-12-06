@@ -63,7 +63,7 @@ import Foundation
         let deadline = t0 + .seconds(15)
 
         loop: for await ev in TCPSource.events(cfg) {
-            let now = t0.duration(to: .now).seconds
+            let now = t0.duration(to: .now).inSeconds
             switch ev {
             case .connected: connected = true
             case .data(let bytes):
@@ -81,7 +81,7 @@ import Foundation
         }
         #expect(connected)
         #expect(vdo >= 12 && nmea >= 100, "vdo=\(vdo) nmea=\(nmea)")
-        let snap = fusion.snapshot(at: t0.duration(to: .now).seconds)
+        let snap = fusion.snapshot(at: t0.duration(to: .now).inSeconds)
         #expect(snap.position?.origin == .gnss && snap.position?.fresh == true)
         #expect(snap.heading?.origin == .ownAIS)
         #expect(abs((snap.position?.value.latitude ?? 0) - 31.2) < 0.01)

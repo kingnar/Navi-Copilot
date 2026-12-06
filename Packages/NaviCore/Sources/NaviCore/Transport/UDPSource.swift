@@ -46,7 +46,7 @@ public enum UDPSource {
                 var reported = false
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(1))
-                    let quiet = last.with { $0.duration(to: .now) }.seconds
+                    let quiet = last.with { $0.duration(to: .now) }.inSeconds
                     if quiet >= cfg.silenceTimeout { if !reported { cont.yield(.silent(seconds: quiet)); reported = true } } else { reported = false }
                 }
             }

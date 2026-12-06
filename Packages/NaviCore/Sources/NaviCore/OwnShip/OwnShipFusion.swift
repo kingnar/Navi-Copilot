@@ -51,6 +51,7 @@ public struct OwnShipSnapshot: Sendable, Equatable {
     /// 滤波后的转首率；来源为 Kalman 的估计，origin 取决于输入。
     public var rot: Reading<ROTStatus>?
     public var rotSigmaDegPerMin: Double?
+    public init() {}
 }
 
 /// 本船数据融合：逐量选源 + 新鲜度 + 艏向/ROT 滤波。纯值类型，由调用方串行持有。

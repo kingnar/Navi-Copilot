@@ -20,7 +20,9 @@
 
 - M1 第 2 段完成：HeadingKalman([ψ,r]，含终端/AIS ROT 观测、跨 0° 回绕)、OwnShipFusion（逐量选源、按源类型新鲜度、无效不填充、HDT 默认不用、±127 快速转向）、DevicePresets（含私网/回环判定、子网推荐）、记录行格式与回放调度。纯逻辑，40 个单测全绿。
 
+- M1 第 3 段完成：TCPSource（连接超时、静默看门狗、指数退避、私网强制 WiFi/回环豁免、本地网络权限识别）、UDPSource、AISEncoder + Scenario + EmitterServer + `navi-emitter`、回环端到端测试（48 个单测）。App「数据源」页：预设、连接/演示船/断开、融合读数（来源+时龄+过期标记）、原始语句监视、记录到 Application Support。iPad 13 寸模拟器演示船验收通过（GNSS 位置/速度、VDO 艏向与 ROT±σ 均显示，62 句有效 0 错误）。
+
 ## 4. 下一步待办指令
 1. 已完成：真机重签启动通过（M0 退出标准达成）。
-2. M1 继续：传输层（NWConnection TCP + BSD UDP，放 App 层或 NaviCore 的 Transport 目标，需真实套接字测试）→ 演示船 / `navi-emitter` → 数据源与原始语句监视页 UI → 把 Recorder 接到传输层。
+2. M1 收尾：回放（把 .nmealog 经 ReplaySchedule 喂回 ConnectionModel，验证记录→回放逐行一致）→ UDP 接入 UI → iPhone 模拟器截图 → 读控制台 → 出 v0.2.0 IPA。
 3. 补黄金样本覆盖报文 2/4/19/21，再补 NMEA 标准语句的第三方样本（gpsd 的 NMEA 日志）；VDO 秒戳估时龄（P07）尚未实现。
