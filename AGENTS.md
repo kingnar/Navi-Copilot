@@ -35,4 +35,7 @@
 - 禁止只存在工具私有记忆里（Claude auto-memory、Antigravity Knowledge/Artifacts、Codex 会话）。
 
 ## 7. 项目经验（`/learn` P2 写入此处）
-- （暂无）
+- MapLibre iOS 7.1.0 的瓦片请求可被 `MLNNetworkConfiguration.sharedManager.sessionConfiguration` 里的自定义 `URLProtocol` 拦截（必须在创建首个 `MLNMapView` 前注册）；3395/4326 重投影与 MBTiles 都走 `App/Sources/Map/TileInterceptor.swift`（主机 `reproj.navi.invalid`）。
+- 模拟器验收注入：DEBUG 构建读 `ProcessInfo.arguments` 的 `-tileLayersJSON '<JSON>'`；不要用 `UserDefaults.string(forKey:)` 读以 `[` 开头的启动参数（会被解析成数组而取不到）。`simctl defaults write` 与改容器 plist 都不可靠。
+- 新增 App 源文件后必须重跑 `xcodegen generate --spec App/project.yml`，否则 xcodebuild 报「cannot find 类型」。
+- 在线条款事实（2026-12-07）：OSM 禁离线 / 预取；OpenFreeMap 离线 ≤3000 瓦片、≤50 MB、≤4 并发、唯一 UA、用户逐次发起（MapLibre 公共 API 无法限并发，故未做离线包）；NOAA 海图公有领域但服务声明不适用于航行；天地图无官方条款依据。详见 `docs/spec/TILE_SOURCES.md`。
