@@ -18,7 +18,9 @@
 
 - M1 第 1 段完成（2026-12-06，解析层；M1 整体未完成）：`LineFramer`、NMEA 校验与拆分、GGA/RMC/VTG/HDT/ROT/THS 解码（无效态不填默认值）、AIS 6-bit 位读取、VDM/VDO 多片组包、报文 1/2/3/5/18/24/27 解码；gpsd 黄金样本 1/3/5/18/24/27 全部逐字段一致。
 
+- M1 第 2 段完成：HeadingKalman([ψ,r]，含终端/AIS ROT 观测、跨 0° 回绕)、OwnShipFusion（逐量选源、按源类型新鲜度、无效不填充、HDT 默认不用、±127 快速转向）、DevicePresets（含私网/回环判定、子网推荐）、记录行格式与回放调度。纯逻辑，40 个单测全绿。
+
 ## 4. 下一步待办指令
 1. 已完成：真机重签启动通过（M0 退出标准达成）。
-2. M1 继续：OwnShipFusion（逐量选源、新鲜度、卡尔曼 [ψ,r]）→ 源管理（NWConnection TCP、BSD UDP、设备预设）→ Recorder/Replay → 演示船 → `navi-emitter` → 监视页 UI。
-3. 补黄金样本覆盖报文 2/4/19/21，再补 NMEA 标准语句的第三方样本（gpsd 的 NMEA 日志）。
+2. M1 继续：传输层（NWConnection TCP + BSD UDP，放 App 层或 NaviCore 的 Transport 目标，需真实套接字测试）→ 演示船 / `navi-emitter` → 数据源与原始语句监视页 UI → 把 Recorder 接到传输层。
+3. 补黄金样本覆盖报文 2/4/19/21，再补 NMEA 标准语句的第三方样本（gpsd 的 NMEA 日志）；VDO 秒戳估时龄（P07）尚未实现。
