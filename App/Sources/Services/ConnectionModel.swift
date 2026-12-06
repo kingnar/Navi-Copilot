@@ -234,6 +234,19 @@ final class ConnectionModel {
         return MapFrame(snapshot: snap, ownMotion: own, rows: rows)
     }
 
+    /// 靠泊计算输入：位置 / 速度 / 艏向任一不新鲜则返回 nil 并给出原因（不得用旧值填充）；ROT 不新鲜按「无 ROT」降级。
+    func berthInput() -> (input: BerthInput?, reason: String?) {
+        let s = fusion.snapshot(at: now)
+        guard let dims = ownDims else { return (nil, "未设置本船尺寸") }
+        guard let p = s.position, p.fresh else { return (nil, "位置过期") }
+        guard let v = s.velocity, v.fresh, let sog = v.value.sogKnots, let cog = v.value.cogTrue else { return (nil, "航速 / 航向过期") }
+        guard let h = s.heading, h.fresh else { return (nil, "艏向过期") }
+        let rot = (s.rot?.fresh == true) ? s.rot?.value : nil
+        let grade: BerthPrecision = (h.origin == .ownAIS && (s.rot?.origin ?? .ownAIS) == .ownAIS) ? .aisLevel : .uncalibrated
+        return (BerthInput(lat: p.value.latitude, lon: p.value.longitude, sogKnots: sog, cogDeg: cog, headingDeg: h.value, rot: rot,
+                           rotSigmaDegPerMin: s.rotSigmaDegPerMin, dims: dims, precision: grade), nil)
+    }
+
     /// 本船尺寸：M4 的「本船」设置页接入前用演示默认值（≈ 190 m × 32 m，天线在船中偏后）。
     var ownDims: ShipDimensions? { ShipDimensions(toBow: 120, toStern: 70, toPort: 16, toStarboard: 16) }
 }

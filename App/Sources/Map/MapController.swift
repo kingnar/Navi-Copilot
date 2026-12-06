@@ -36,6 +36,15 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     /// 在线样式加载失败：调用方据此退回离线并提示。
     var styleFailed: ((String) -> Void)?
     private var anchorID = "background"
+    var berthStore: BerthStore?
+    /// 画泊位线模式下的地图点击。
+    var onMapTap: ((CLLocationCoordinate2D) -> Void)?
+    private var berthSource: MLNShapeSource?
+    /// 本船当前位置（供建线时判定水域侧）。
+    var ownPosition: GeoPoint? {
+        guard let p = model?.snapshot.position?.value else { return nil }
+        return GeoPoint(lat: p.latitude, lon: p.longitude)
+    }
     var follow = true
     var frameLog: ((Double) -> Void)?
 
@@ -47,6 +56,8 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     func attach(_ map: MLNMapView) {
         mapView = map
         map.delegate = self
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+        map.addGestureRecognizer(tap)
         if baseStyle != .offline, let u = baseStyle.url { map.styleURL = u }   // 先于 attach 设置的样式
         map.preferredFramesPerSecond = .init(rawValue: 30)
         timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
@@ -56,6 +67,11 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     }
 
     func detach() { timer?.invalidate(); link?.invalidate() }
+
+    @objc private func handleTap(_ g: UITapGestureRecognizer) {
+        guard let map = mapView, berthStore?.drawing == true else { return }
+        onMapTap?(map.convert(g.location(in: map), toCoordinateFrom: map))
+    }
 
     @objc private func onFrame() {
         frames += 1
@@ -91,6 +107,18 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         [own, ais, vec].forEach { style.addSource($0) }
         ownSource = own; aisSource = ais; aisVecSource = vec
 
+        let berth = MLNShapeSource(identifier: "berth", shape: nil, options: nil)
+        style.addSource(berth); berthSource = berth
+        let bl = MLNLineStyleLayer(identifier: "berth-line", source: berth)
+        bl.predicate = NSPredicate(format: "kind != 'draftpt'")
+        bl.lineWidth = NSExpression(forConstantValue: 3)
+        style.addLayer(bl)
+        let bp = MLNCircleStyleLayer(identifier: "berth-draft", source: berth)
+        bp.predicate = NSPredicate(format: "kind == 'draftpt'")
+        bp.circleRadius = NSExpression(forConstantValue: 6)
+        bp.circleStrokeWidth = NSExpression(forConstantValue: 2)
+        style.addLayer(bp)
+
         for lvl in ["danger", "caution"] {
             let vl = MLNLineStyleLayer(identifier: "ais-vec-\(lvl)", source: vec)
             vl.predicate = NSPredicate(format: "level == %@", lvl)
@@ -119,6 +147,18 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
             l.lineWidth = NSExpression(forConstantValue: width)
             if dash { l.lineDashPattern = NSExpression(forConstantValue: [2, 2]) }
             style.addLayer(l)
+        }
+        let ph = MLNLineStyleLayer(identifier: "own-predhull", source: own)
+        ph.predicate = NSPredicate(format: "kind == 'predhull'")
+        ph.lineWidth = NSExpression(forConstantValue: 1.5)
+        ph.lineDashPattern = NSExpression(forConstantValue: [3, 2])
+        style.addLayer(ph)
+        for a in ["ok", "caution", "danger"] {
+            let k = MLNCircleStyleLayer(identifier: "own-kp-\(a)", source: own)
+            k.predicate = NSPredicate(format: "kind == 'kp' AND alert == %@", a)
+            k.circleRadius = NSExpression(forConstantValue: 5)
+            k.circleStrokeWidth = NSExpression(forConstantValue: 1.5)
+            style.addLayer(k)
         }
         let dot = MLNCircleStyleLayer(identifier: "own-dot", source: own)
         dot.predicate = NSPredicate(format: "kind == 'pos'")
@@ -198,6 +238,17 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
             r?.maximumRasterBrightness = NSExpression(forConstantValue: dim.0)
             r?.rasterSaturation = NSExpression(forConstantValue: dim.1)
         }
+        let berthColor = p.caution
+        let bl = style.layer(withIdentifier: "berth-line") as? MLNLineStyleLayer
+        bl?.lineColor = NSExpression(forConstantValue: berthColor)
+        bl?.lineDashPattern = nil
+        (style.layer(withIdentifier: "berth-draft") as? MLNCircleStyleLayer)?.circleColor = NSExpression(forConstantValue: berthColor)
+        (style.layer(withIdentifier: "berth-draft") as? MLNCircleStyleLayer)?.circleStrokeColor = NSExpression(forConstantValue: p.water)
+        (style.layer(withIdentifier: "own-predhull") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.prediction)
+        for (a, col) in [("ok", p.safe), ("caution", p.caution), ("danger", p.danger)] {
+            let k = style.layer(withIdentifier: "own-kp-\(a)") as? MLNCircleStyleLayer
+            k?.circleColor = NSExpression(forConstantValue: col); k?.circleStrokeColor = NSExpression(forConstantValue: p.water)
+        }
         (style.layer(withIdentifier: "ais-vec-danger") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.danger)
         (style.layer(withIdentifier: "ais-vec-caution") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.caution)
     }
@@ -231,7 +282,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         guard doOwn || doAIS else { return }
         let frame = model.mapFrame(includeTargets: doAIS)
         if doOwn { writeOwn(frame, map: map) }
-        if doAIS { writeAIS(frame) }
+        if doAIS { writeAIS(frame); writeBerthLines() }
     }
 
     private func writeOwn(_ f: MapFrame, map: MLNMapView) {
@@ -273,6 +324,20 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
                 feats.append(line(Prediction.arc(sogKnots: sog, cogDeg: c, rotDegPerMin: rot), kind: "pred"))
             }
         }
+        if model?.berthMode == true, let m = model, let bi = m.berthInput().input,
+           let ln = berthStore?.active(near: bi.lat, lon: bi.lon), let res = Berthing.evaluate(bi, line: ln) {
+            for k in res.points {
+                let kp = MLNPointFeature(); kp.coordinate = ll(k.position)
+                let a = Berthing.pointAlert(k)
+                kp.attributes = ["kind": "kp", "alert": a == .danger ? "danger" : (a == .caution ? "caution" : "ok")]
+                feats.append(kp)
+            }
+            if res.degradation != .fastTurn, bi.sogKnots >= 0.05 || abs(f.snapshot.rot.flatMap { if case .degPerMin(let d) = $0.value { d } else { nil } } ?? 0) >= 2 {
+                var ring = Berthing.predictHull(bi, after: 60).map(ll); ring.append(ring[0])
+                let pl = MLNPolylineFeature(coordinates: &ring, count: UInt(ring.count)); pl.attributes = ["kind": "predhull"]
+                feats.append(pl)
+            }
+        }
         ownSource?.shape = MLNShapeCollectionFeature(shapes: feats)
         follow(o.lat, o.lon, heading: hdg, map: map)
     }
@@ -283,6 +348,22 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         if map.centerCoordinate.latitude != c.latitude || map.centerCoordinate.longitude != c.longitude { map.setCenter(c, animated: false) }
         let dir = (orientation == .headUp ? (heading ?? 0) : 0)
         if abs(map.direction - dir) > 0.5 { map.setDirection(dir, animated: false) }
+    }
+
+    private func writeBerthLines() {
+        guard let st = berthStore else { return }
+        var feats: [MLNShape & MLNFeature] = []
+        for l in st.lines {
+            var c = l.points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+            let pl = MLNPolylineFeature(coordinates: &c, count: UInt(c.count)); pl.attributes = ["kind": l.kind.rawValue, "id": l.id]
+            feats.append(pl)
+        }
+        if st.drawing, !st.draft.isEmpty {
+            var c = st.draft.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+            if c.count >= 2 { let pl = MLNPolylineFeature(coordinates: &c, count: UInt(c.count)); pl.attributes = ["kind": "draft"]; feats.append(pl) }
+            for p in c { let pt = MLNPointFeature(); pt.coordinate = p; pt.attributes = ["kind": "draftpt"]; feats.append(pt) }
+        }
+        berthSource?.shape = MLNShapeCollectionFeature(shapes: feats)
     }
 
     private func writeAIS(_ f: MapFrame) {

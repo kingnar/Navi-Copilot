@@ -119,16 +119,20 @@ public enum Berthing {
         var worst = out[0], worstScore = -Double.infinity
         for k in out {
             let lim = config.limit(at: k.distance)
-            var a = BerthAlert.ok
-            if k.distance < 0 { a = .danger }
-            else if k.approachSpeed > lim { a = .danger }
-            else if k.approachSpeed > lim * config.cautionFraction { a = .caution }
+            let a = pointAlert(k, config: config)
             alert = max(alert, a)
             let score = k.distance < 0 ? 1e6 - k.distance : k.approachSpeed / lim
             if score > worstScore { worstScore = score; worst = k }
         }
         return BerthResult(lineID: line.id, points: out, controlling: worst, angleDeg: angle, longitudinalSpeed: lon,
                            degradation: degr, precision: inp.precision, alert: alert, crossed: out.contains { $0.distance < 0 })
+    }
+
+    /// 单个关键点的告警等级。
+    public static func pointAlert(_ k: KeyPointResult, config: BerthAlertConfig = BerthAlertConfig()) -> BerthAlert {
+        let lim = config.limit(at: k.distance)
+        if k.distance < 0 || k.approachSpeed > lim { return .danger }
+        return k.approachSpeed > lim * config.cautionFraction ? .caution : .ok
     }
 
     /// 最小有符号距离最近的泊位线（SIDE 优先对象由调用方选）。

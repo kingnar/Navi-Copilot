@@ -1,0 +1,84 @@
+import SwiftUI
+import NaviCore
+
+/// 靠泊仪表。10 Hz 用 `TimelineView` 自取最新帧，不经 `@Observable` 观察（SPEC：10 Hz 不经 SwiftUI 观察）。
+struct BerthGaugeView: View {
+    let model: ConnectionModel
+    let store: BerthStore
+    let settings: AppSettings
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+            content
+        }
+    }
+
+    private static let names: [KeyPointID: String] = [
+        .bow: "船首", .stern: "船尾", .bowPort: "首左肩", .bowStarboard: "首右肩", .sternPort: "尾左肩", .sternStarboard: "尾右肩"]
+    private static let order: [KeyPointID] = [.bow, .bowPort, .bowStarboard, .stern, .sternPort, .sternStarboard]
+
+    @ViewBuilder private var content: some View {
+        let pal = Palette.of(settings.theme)
+        let (input, reason) = model.berthInput()
+        let line = input.flatMap { store.active(near: $0.lat, lon: $0.lon) } ?? store.active(near: nil, lon: nil)
+        let result = (input != nil && line != nil) ? Berthing.evaluate(input!, line: line!) : nil
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(line?.name ?? "未选泊位线").font(.headline)
+                Spacer()
+                if let r = result { precisionChip(r.precision) }
+            }
+            if let reason { banner("数据不可用：\(reason)（不使用旧值）", .orange) }
+            else if line == nil { banner("请先在「泊位线」里新建或选择泊位线", .orange) }
+            if let r = result {
+                if r.degradation == .noROT { banner("无有效 ROT：各点速度相同，仅为天线处横移速度", .orange) }
+                if r.degradation == .fastTurn { banner("快速转向（ROT ±127）：无定量，已停用预测与首尾速度差", .red) }
+                if r.crossed { banner("越线！关键点已越过泊位线", .red) }
+                Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 4) {
+                    GridRow {
+                        Text("").gridColumnAlignment(.leading); Text("距离"); Text("速度")
+                    }.font(.caption).foregroundStyle(.secondary)
+                    ForEach(Self.order, id: \.self) { id in
+                        if let k = r.points.first(where: { $0.id == id }) { row(k, pal) }
+                    }
+                }
+                HStack(spacing: 16) {
+                    Text(String(format: "夹角 %.0f°", r.angleDeg))
+                    Text(String(format: "纵向 %+.0f cm/s", r.longitudinalSpeed * 100))
+                    Text("不含流").foregroundStyle(.secondary)
+                }.font(.callout.monospacedDigit())
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: 430, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .opacity(reason == nil ? 1 : 0.6)
+    }
+
+    private func row(_ k: KeyPointResult, _ pal: Palette) -> some View {
+        let a = Berthing.pointAlert(k)
+        let col = Color(a == .danger ? pal.danger : (a == .caution ? pal.caution : pal.safe))
+        let cm = k.approachSpeed * 100
+        return GridRow {
+            Text(Self.names[k.id] ?? "").frame(maxWidth: .infinity, alignment: .leading)
+            Text(String(format: "%.1f m", k.distance)).font(.title3.bold().monospacedDigit())
+                .foregroundStyle(k.distance < 0 ? Color(pal.danger) : .primary)
+            HStack(spacing: 3) {
+                Image(systemName: cm >= 0 ? "arrow.down.to.line" : "arrow.up.to.line")
+                Text(String(format: "%.0f cm/s", abs(cm))).font(.title3.bold().monospacedDigit()).lineLimit(1).fixedSize()
+                Text(abs(cm) < 0.5 ? "—" : (cm > 0 ? "靠拢" : "离开")).font(.caption)
+                if let s = k.approachSigma { Text(String(format: "±%.0f", s * 100)).font(.caption2).foregroundStyle(.secondary) }
+            }.foregroundStyle(col)
+        }
+    }
+
+    private func precisionChip(_ p: BerthPrecision) -> some View {
+        let t: String = switch p { case .aisLevel: "AIS 级"; case .terminalLevel: "终端级"; case .uncalibrated: "未校核" }
+        return Text(t + "｜未经实测标定").font(.caption2).padding(.horizontal, 6).padding(.vertical, 2)
+            .background(.thinMaterial, in: Capsule())
+    }
+
+    private func banner(_ t: String, _ c: Color) -> some View {
+        Text(t).font(.caption.weight(.semibold)).foregroundStyle(c)
+    }
+}

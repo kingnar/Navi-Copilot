@@ -12,6 +12,8 @@ struct ContentView: View {
     @State private var fps = 0.0
     @State private var showDisclaimer = true
     @State private var showSettings = false
+    @State private var berths = BerthStore()
+    @State private var showBerths = false
 
     private var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
@@ -28,13 +30,14 @@ struct ContentView: View {
         }
         .tint(pal.accent(settings.theme))
         .preferredColorScheme(settings.theme == .day ? nil : .dark)
-        .onAppear { MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; sync(); controller.setTileLayers(tiles.resolved()) }
+        .onAppear { MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; controller.berthStore = berths; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()) }
         .onChange(of: tiles.layers) { controller.setTileLayers(tiles.resolved()) }
         .onChange(of: settings.theme) { sync() }
         .onChange(of: settings.orientation) { sync() }
         .onChange(of: settings.follow) { sync() }
         .onChange(of: settings.baseStyle) { sync() }
         .sheet(isPresented: $showLayers) { LayersView(store: tiles, controller: controller, userAgent: NaviUserAgent.value) }
+        .sheet(isPresented: $showBerths) { BerthView(store: berths, controller: controller, startDraw: { berths.startDrawing() }) }
         .sheet(isPresented: $showSettings) { SettingsView(settings: settings).presentationDetents([.medium, .large]) }
     }
 
@@ -57,6 +60,8 @@ struct ContentView: View {
                     controls
                 }
                 Spacer()
+                if berths.drawing { drawBar }
+                if model.berthMode { BerthGaugeView(model: model, store: berths, settings: settings).frame(maxWidth: .infinity, alignment: .leading) }
                 if let a = attribution { HStack { Spacer(); Text(a).font(.caption2).padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6)) }.padding(.bottom, 2) }
                 if showDisclaimer { disclaimer }
             }
@@ -94,9 +99,25 @@ struct ContentView: View {
             }
             ctl(settings.follow ? "scope" : "location.slash") { settings.follow.toggle() }
             ctl(model.berthMode ? "ferry.fill" : "ferry") { model.berthMode.toggle() }
+            ctl("ruler") { showBerths = true }
             ctl("square.3.layers.3d") { showLayers = true }
             ctl("gearshape") { showSettings = true }
         }
+    }
+
+    private var drawBar: some View {
+        HStack {
+            Text("点选泊位线端点：已选 \(berths.draft.count) 点").font(.callout)
+            Spacer()
+            Button("撤销") { _ = berths.draft.popLast() }.disabled(berths.draft.isEmpty)
+            Button("完成") {
+                let c = controller.centerAndZoom
+                let water = controller.ownPosition ?? c.map { GeoPoint(lat: $0.lat, lon: $0.lon) } ?? berths.draft.first ?? GeoPoint(lat: 0, lon: 0)
+                berths.finishDrawing(kind: berths.drawKind, waterPoint: water)
+            }.disabled(berths.draft.count < 2)
+            Button("取消", role: .destructive) { berths.cancelDrawing() }
+        }
+        .padding(10).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func ctl(_ icon: String, _ action: @escaping () -> Void) -> some View {
