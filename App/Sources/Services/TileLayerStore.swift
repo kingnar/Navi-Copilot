@@ -42,6 +42,17 @@ final class TileLayerStore {
         if let i = layers.firstIndex(where: { $0.id == spec.id }) { layers[i].spec = spec } else { layers.append(ActiveLayer(spec: spec, isCustom: true)) }
     }
 
+    /// 导入 MBTiles：复制进 Application Support，读元数据后加为自定义图层。
+    func importMBTiles(from url: URL) throws {
+        let spec = try MBTilesLibrary.importFile(url)
+        upsertCustom(spec)
+    }
+
+    func removeCustom(_ spec: TileSourceSpec) {
+        layers.removeAll { $0.id == spec.id }
+        if spec.urlTemplate.hasPrefix(MBTilesLibrary.scheme) { MBTilesLibrary.deleteFile(spec.urlTemplate) }
+    }
+
     func setOpacity(_ id: String, _ v: Double) {
         if let i = layers.firstIndex(where: { $0.id == id }) { layers[i].spec.opacity = v }
     }
@@ -54,6 +65,15 @@ final class TileLayerStore {
         var out: [(TileSourceSpec, ResolvedTiles)] = []
         var errs: [String: String] = [:]
         for l in layers {
+            if l.spec.urlTemplate.hasPrefix(MBTilesLibrary.scheme) {
+                do {
+                    let mb = try MBTilesLibrary.open(l.spec.urlTemplate)
+                    TileInterceptor.register(id: l.id, .init(urls: [], tms: false, projection: .webMercator, tileSize: l.spec.tileSize,
+                                                             userAgent: "", referer: nil, mbtiles: mb))
+                    out.append((l.spec, ResolvedTiles(urls: [TileInterceptor.template(id: l.id)], tms: false)))
+                } catch { errs[l.id] = "MBTiles 无法打开：文件缺失或已损坏" }
+                continue
+            }
             do { out.append((l.spec, try TileTemplate.resolve(l.spec, key: Keychain.get(l.id), subdomains: TileCatalog.subdomains(for: l.id)))) }
             catch { errs[l.id] = Self.describe(error) }
         }

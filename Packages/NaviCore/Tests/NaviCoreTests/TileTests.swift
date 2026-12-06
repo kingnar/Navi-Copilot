@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import SQLite3
 @testable import NaviCore
 
 private func spec(_ t: String) -> TileSourceSpec { TileSourceSpec(id: "t", name: "t", urlTemplate: t) }
@@ -158,5 +159,39 @@ private func spec(_ t: String) -> TileSourceSpec { TileSourceSpec(id: "t", name:
         #expect(out[mid] == 200 && out[mid + 3] == 255)
         let left = (128 * 256 + 10) * 4                      // 经度约 −174°，源 (0,0) 缺失
         #expect(out[left + 3] == 0)
+    }
+}
+
+@Suite struct MBTilesTests {
+    static func makeDB(format: String = "png", withTiles: Bool = true) throws -> String {
+        let path = NSTemporaryDirectory() + "t-\(UUID().uuidString).mbtiles"
+        var db: OpaquePointer?
+        #expect(sqlite3_open(path, &db) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+        var sql = "CREATE TABLE metadata (name TEXT, value TEXT); INSERT INTO metadata VALUES ('name','测试港区'),('format','\(format)'),('minzoom','3'),('maxzoom','12'),('attribution','自测');"
+        if withTiles {
+            // XYZ (z=3,x=5,y=2) → TMS 行 = 7−2 = 5
+            sql += "CREATE TABLE tiles (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_data BLOB);"
+            sql += "INSERT INTO tiles VALUES (3,5,5,x'89504E470D0A1A0A');"
+        }
+        #expect(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
+        return path
+    }
+
+    @Test("读取元数据与瓦片，XYZ→TMS 行号换算正确")
+    func readsTiles() throws {
+        let m = try MBTiles(path: try Self.makeDB())
+        #expect(m.name == "测试港区" && m.minZoom == 3 && m.maxZoom == 12 && m.attribution == "自测")
+        let d = try #require(m.tile(z: 3, x: 5, y: 2))
+        #expect(MBTiles.mimeType(of: d) == "image/png")
+        #expect(m.tile(z: 3, x: 5, y: 5) == nil)        // 错行号取不到
+        #expect(m.tile(z: 3, x: 99, y: 2) == nil)       // 越界
+    }
+
+    @Test("缺 tiles 表与矢量格式被拒绝")
+    func rejects() throws {
+        #expect(throws: MBTilesError.notMBTiles) { try MBTiles(path: try Self.makeDB(withTiles: false)) }
+        #expect(throws: MBTilesError.vectorNotSupported) { try MBTiles(path: try Self.makeDB(format: "pbf")) }
+        #expect(throws: MBTilesError.self) { try MBTiles(path: "/nonexistent/x.mbtiles") }
     }
 }

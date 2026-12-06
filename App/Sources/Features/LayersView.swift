@@ -1,5 +1,6 @@
 import SwiftUI
 import NaviCore
+import UniformTypeIdentifiers
 
 /// 在线海图目录 + 自定义瓦片服务器。
 struct LayersView: View {
@@ -10,6 +11,8 @@ struct LayersView: View {
     @State private var probe: [String: TileProbeResult] = [:]
     @State private var probing: Set<String> = []
     @State private var showCustom = false
+    @State private var showImporter = false
+    @State private var importError: String?
 
     var body: some View {
         NavigationStack {
@@ -25,9 +28,21 @@ struct LayersView: View {
                         row(CatalogEntry(spec: l.spec, group: .builtin, termsVerified: false, offlineAllowed: false, coverage: "自定义", note: l.spec.urlTemplate), custom: true)
                     }
                     Button("添加自定义源…") { showCustom = true }
+                    Button("导入 MBTiles 文件…") { showImporter = true }
+                    if let e = importError { Text(e).font(.caption).foregroundStyle(.red) }
                 }
             }
             .navigationTitle("海图图层")
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data]) { r in
+                switch r {
+                case .success(let u):
+                    do { try store.importMBTiles(from: u); importError = nil; refresh() }
+                    catch MBTilesError.vectorNotSupported { importError = "暂不支持矢量 MBTiles（pbf）" }
+                    catch MBTilesError.notMBTiles { importError = "不是有效的 MBTiles 文件（缺少 tiles 表）" }
+                    catch { importError = "导入失败：\(error.localizedDescription)" }
+                case .failure(let e): importError = e.localizedDescription
+                }
+            }
             .sheet(isPresented: $showCustom) { CustomSourceForm(store: store, probeFn: runProbe) }
         }
     }
@@ -58,7 +73,7 @@ struct LayersView: View {
                 HStack {
                     Button(probing.contains(id) ? "测试中…" : "测试当前视野") { Task { await runProbe(e.spec) } }
                         .buttonStyle(.bordered).disabled(probing.contains(id))
-                    if custom { Button("删除", role: .destructive) { store.toggle(e.spec, custom: true) } }
+                    if custom { Button("删除", role: .destructive) { store.removeCustom(e.spec) } }
                 }
                 if let r = probe[id] { probeView(r) }
             }
@@ -116,10 +131,10 @@ struct CustomSourceForm: View {
                 Stepper("最大级别 \(maxZ)", value: $maxZ, in: 0...22)
                 Picker("投影", selection: $proj) {
                     Text("Web 墨卡托 3857").tag(TileProjection.webMercator)
-                    Text("椭球墨卡托 3395（暂不可用）").tag(TileProjection.mercator3395)
-                    Text("ArcGIS 经纬度 4326（暂不可用）").tag(TileProjection.geographic4326)
+                    Text("椭球墨卡托 3395").tag(TileProjection.mercator3395)
+                    Text("ArcGIS 经纬度 4326").tag(TileProjection.geographic4326)
                 }
-                if proj != .webMercator { Text("选错投影会让海图整体偏移（31°N 处约 10 nm）。重投影功能尚未实现，此类源暂时无法显示。").font(.caption).foregroundStyle(.orange) }
+                if proj != .webMercator { Text("选错投影会让海图整体偏移（31°N 处约 10 nm）。非 3857 源由本机重采样后显示，缩放较慢。").font(.caption).foregroundStyle(.orange) }
                 Button("测试当前视野") { Task { if !key.isEmpty { store.setKey(key, for: spec.id) }; result = await probeFn(spec) } }
                 if let r = result { Text(r.message).font(.caption); if let d = r.image, let ui = UIImage(data: d) { Image(uiImage: ui).resizable().frame(width: 128, height: 128) } }
             }

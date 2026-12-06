@@ -10,6 +10,7 @@ final class TileInterceptor: URLProtocol {
     struct Entry: Sendable {
         var urls: [String]; var tms: Bool; var projection: TileProjection
         var tileSize: Int; var userAgent: String; var referer: String?
+        var mbtiles: MBTiles? = nil          // 本地 MBTiles：直接读库，不走网络
     }
 
     private static let lock = NSLock()
@@ -38,6 +39,15 @@ final class TileInterceptor: URLProtocol {
               let y = Int(parts[3].replacingOccurrences(of: ".png", with: "")),
               let e = Self.entry(parts[0]) else { return fail(404) }
         let target = TileMath.XYZ(z: z, x: x, y: y)
+        if let mb = e.mbtiles {
+            guard let d = mb.tile(z: z, x: x, y: y) else { return fail(404) }
+            let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": MBTiles.mimeType(of: d), "Cache-Control": "max-age=3600"])!
+            client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .allowedInMemoryOnly)
+            client?.urlProtocol(self, didLoad: d)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         work = Task { [weak self] in
             let png = await Self.compose(target, e)
             guard let self, !Task.isCancelled else { return }
