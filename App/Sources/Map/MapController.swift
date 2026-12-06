@@ -57,6 +57,19 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     // MARK: 样式
 
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+        // 离线底图：全球 50m 垫底 + 中国周边 10m（z≥6）；同色填充，10m 裁剪边不可见。
+        if let bg = style.layer(withIdentifier: "background"),
+           let u50 = Bundle.main.url(forResource: "land50", withExtension: "geojson", subdirectory: "style/basemap"),
+           let u10 = Bundle.main.url(forResource: "land10_cn", withExtension: "geojson", subdirectory: "style/basemap") {
+            let s50 = MLNShapeSource(identifier: "land50", url: u50, options: nil)
+            let s10 = MLNShapeSource(identifier: "land10", url: u10, options: nil)
+            style.addSource(s50); style.addSource(s10)
+            let l50 = MLNFillStyleLayer(identifier: "land", source: s50)
+            style.insertLayer(l50, above: bg)
+            let l10 = MLNFillStyleLayer(identifier: "land10", source: s10)
+            l10.minimumZoomLevel = 6
+            style.insertLayer(l10, above: l50)
+        }
         let own = MLNShapeSource(identifier: "own", shape: nil, options: nil)
         let ais = MLNShapeSource(identifier: "ais", shape: nil, options: nil)
         let vec = MLNShapeSource(identifier: "ais-vec", shape: nil, options: nil)
@@ -105,7 +118,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         guard styleReady, let style = mapView?.style else { return }
         let p = Palette.of(theme)
         (style.layer(withIdentifier: "background") as? MLNBackgroundStyleLayer)?.backgroundColor = NSExpression(forConstantValue: p.water)
-        (style.layer(withIdentifier: "land") as? MLNFillStyleLayer)?.fillColor = NSExpression(forConstantValue: p.land)
+        for id in ["land", "land10"] { (style.layer(withIdentifier: id) as? MLNFillStyleLayer)?.fillColor = NSExpression(forConstantValue: p.land) }
         let fill = (style.layer(withIdentifier: "own-hull") as? MLNFillStyleLayer)
         fill?.fillColor = NSExpression(forConstantValue: p.own); fill?.fillOpacity = NSExpression(forConstantValue: 0.35)
         (style.layer(withIdentifier: "own-hull-line") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.ownLine)

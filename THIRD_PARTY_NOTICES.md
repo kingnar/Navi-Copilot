@@ -5,5 +5,6 @@
 | MapLibre Native（iOS，SPM） | 7.1.0 | BSD-2-Clause（待核实，以上游 LICENSE 为准） | https://github.com/maplibre/maplibre-gl-native-distribution | M0 引入 |
 | XcodeGen | 2.49.0 | MIT | Homebrew | 仅构建工具，不入包 |
 | gpsd 测试样本（AIS 日志 + 期望 JSON） | master（2026-12-06 下载） | BSD-2-Clause | https://gitlab.com/gpsd/gpsd | 仅测试用，见 docs/testdata/README.md |
+| Natural Earth 陆地（ne_50m_land、ne_10m_land） | master（2026-12-06 下载） | 公有领域（Natural Earth 条款，以其官网为准【待核实】） | https://github.com/nvkelso/natural-earth-vector（geojson/） | 内置离线底图；原始文件 SHA256：50m `e874b27a51d146452be360cafb3cc50c86001074a67d534113e6534682f9826b`，10m `1ac90796408bc6ad6911d69448485d3c4dbf2190370080368a09976e1c9f7416`；由 `scripts/prep_basemap.py` 精简（坐标 4 位小数、10m 裁到 105–135°E / 15–45°N），产物 `App/Resources/style/basemap/` SHA256：land50 `0757733c8020f3fa60bb7f3c3786052315efa39c42ee6eea7bd1506699fae02e`，land10_cn `56e0314ce4f89390ceac74dc2e6c797a78e161aefa05a8e651eb041d5a03dae8`。1:1000 万 / 1:5000 万比例尺，岸线误差可达公里级，仅作概览底图，不得用于判断离岸距离 |
 
-后续下载的数据（字形、Natural Earth、S-57 码表、NOAA 样例、测试样本）在引入时追加：来源 URL、许可、SHA256。
+后续下载的数据（字形、S-57 码表、NOAA 样例、测试样本）在引入时追加：来源 URL、许可、SHA256。
