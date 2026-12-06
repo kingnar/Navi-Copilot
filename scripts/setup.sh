@@ -24,4 +24,9 @@ if [[ -f pyproject.toml ]]; then
 fi
 
 # 在此追加本项目的其他初始化步骤（保持幂等）
+if ! command -v xcodegen >/dev/null 2>&1; then
+  command -v brew >/dev/null 2>&1 || { echo "[setup] 缺少 Homebrew，无法安装 xcodegen" >&2; exit 1; }
+  brew install xcodegen
+fi
+echo "[setup] xcodegen $(xcodegen --version | head -1)"
 echo "[setup] 完成"

@@ -6,3 +6,4 @@
 
 ### Added
 - 初始化跨端项目契约 v1（创建端：claude-code）
+- M0 骨架：NaviCore / S57Kit 两个 Swift 包、XcodeGen 工程、MapLibre 7.1.0 空壳（本地 style.json）、`build_ipa.sh` 无签名打包与自检、SPEC 初稿（含 FMEA）、`navi-ios-build` Runbook 技能

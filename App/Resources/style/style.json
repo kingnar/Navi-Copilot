@@ -1,0 +1,8 @@
+{
+  "version": 8,
+  "name": "navi-empty",
+  "sources": {},
+  "layers": [
+    { "id": "background", "type": "background", "paint": { "background-color": "#0B1F33" } }
+  ]
+}

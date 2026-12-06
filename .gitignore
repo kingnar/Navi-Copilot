@@ -25,3 +25,9 @@ build/
 
 # —— 系统 ——
 .DS_Store
+
+# —— iOS / Swift ——
+.build/
+*.xcodeproj/
+xcuserdata/
+DerivedData/
