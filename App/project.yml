@@ -2,7 +2,7 @@ name: NaviCopilot
 options:
   bundleIdPrefix: com.kingnar
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "27.0"
   defaultConfig: Release
 
 settings:
@@ -11,7 +11,7 @@ settings:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: complete
     TARGETED_DEVICE_FAMILY: "1,2"
-    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "27.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""

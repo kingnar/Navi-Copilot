@@ -6,7 +6,7 @@
 ## 2. 已锁定数据与约束
 - 方案已获用户批准（2026-12-06），v1.0 范围全部保留；每里程碑有会话上限，超 1.5 倍停手报告并把 ◇ 项移 v1.1。
 - 拟购设备 KSN11-WB / CP3-BW 大概率是纯插头 → v1 靠泊必须在「AIS 级」可用；带 ROT 终端是另一分支。
-- iPad / iPhone 同等精修；部署目标 iOS 17.0 暂定，待用户给设备型号与 iOS 版本后在 M0 定稿。
+- iPad / iPhone 同等精修；部署目标已定稿 iOS 27.0。用户设备：iPhone 15 Pro Max、iPad Pro 11 寸一代（仅 WiFi，无蜂窝），均 iOS 27.0.1，企业证书自签（无 7 天过期）。M0 真机重签启动已通过。iPad 无蜂窝 → 船上按完全离线设计。
 - 不解密 FairPlay / SENC / S-63；竞品笔记不入库（在 `~/Developer/_research/navi-copilot/`）。
 - 工具链：Xcode 27.2、Swift 6.4.2、XcodeGen 2.49.0、MapLibre 7.1.0（exactVersion）；iOS 27.2 模拟器运行时已装（无需下载）。
 
@@ -17,6 +17,6 @@
 - M1 第 1 段完成（2026-12-06，解析层；M1 整体未完成）：`LineFramer`、NMEA 校验与拆分、GGA/RMC/VTG/HDT/ROT/THS 解码（无效态不填默认值）、AIS 6-bit 位读取、VDM/VDO 多片组包、报文 1/2/3/5/18/24/27 解码；gpsd 黄金样本 1/3/5/18/24/27 全部逐字段一致。
 
 ## 4. 下一步待办指令
-1. 用户拿 `build/NaviCopilot-0.1.0.ipa` 真机重签启动并回报；提供设备型号 / iOS 版本 / 重签账号类型。
+1. 已完成：真机重签启动通过（M0 退出标准达成）。
 2. M1 继续：OwnShipFusion（逐量选源、新鲜度、卡尔曼 [ψ,r]）→ 源管理（NWConnection TCP、BSD UDP、设备预设）→ Recorder/Replay → 演示船 → `navi-emitter` → 监视页 UI。
 3. 补黄金样本覆盖报文 2/4/19/21，再补 NMEA 标准语句的第三方样本（gpsd 的 NMEA 日志）。

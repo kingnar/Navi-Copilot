@@ -5,7 +5,7 @@
 
 ## 1. 项目概览
 - **目标**：净室自研 iOS 引航 / 辅助靠泊 App（领航助手），接 AIS 引航插头与引航终端，含在线海图、靠泊仪表、航线潮汐、S-57；产出无签名 IPA，用户自行重签。完整方案见 `HANDOFF.md` 指向的计划与 `docs/spec/SPEC.md`。
-- **技术栈**：Swift（iOS 17.0 暂定）+ SwiftUI + MapLibre Native 7.1.0；XcodeGen；两个 SPM 包（NaviCore、S57Kit，Swift 6），App 壳 Swift 5 模式。
+- **技术栈**：Swift（iOS 27.0（已定稿））+ SwiftUI + MapLibre Native 7.1.0；XcodeGen；两个 SPM 包（NaviCore、S57Kit，Swift 6），App 壳 Swift 5 模式。
 - **目录地图**：`App/` 应用壳 · `Packages/NaviCore` `Packages/S57Kit` 纯逻辑包 · `docs/spec/SPEC.md` 净室规格 · `scripts/` 命令契约（含 `build_ipa.sh`） · `.agents/skills/` 项目技能（三端共享，含 `navi-ios-build`） · `HANDOFF.md` 进行中状态 · `CHANGELOG.md` 发布记录
 
 ## 2. 接手协议（任何一端开新会话的前 3 步）
