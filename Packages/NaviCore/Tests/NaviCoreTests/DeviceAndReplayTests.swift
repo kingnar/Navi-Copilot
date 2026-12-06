@@ -46,3 +46,36 @@ import Testing
         #expect(fast.items.map(\.at) == [0, 0.5, 1.5, 6.5])
     }
 }
+
+@Suite struct RecordReplayConsistencyTests {
+    private func pipeline(_ rawLines: [(Double, String)]) -> OwnShipSnapshot {
+        var asm = AISAssembler(), fusion = OwnShipFusion()
+        var last = 0.0
+        for (t, line) in rawLines {
+            last = t
+            guard case .success(let s) = NMEA.parse(line) else { continue }
+            if let d = NMEAStandardDecoder.decode(s) { fusion.ingest(d, source: "plug", at: t) }
+            else if let pkt = asm.accept(s), pkt.isOwnShip, let bits = AISBits(payload: pkt.payload, fillBits: pkt.fillBits),
+                    case .position(let p)? = AISDecoder.decode(bits) { fusion.ingest(ownAIS: p, source: "vdo", at: t) }
+        }
+        return fusion.snapshot(at: last)
+    }
+
+    @Test func recordedThenReplayedGivesIdenticalLinesAndFusion() {
+        var original: [(Double, String)] = []
+        for tick in 0..<120 {
+            let truth = Scenario.berthing.truth(at: Double(tick))
+            var lines = ScenarioSentences.gnss(truth, utcSecondOfDay: 8 * 3600 + tick)
+            if tick % 10 == 0 { lines.append(ScenarioSentences.vdo(truth, second: tick)) }
+            lines.append("$GPGGA,garbage*00")     // 故意夹一条错误语句
+            for l in lines { original.append((Double(tick), l)) }
+        }
+        let text = original.map { RecordLine(monotonic: $0.0, utc: "u", source: "plug", raw: $0.1).encoded() }.joined(separator: "\n")
+        let parsed = Recording.parse(text)
+        #expect(parsed.skipped == 0 && parsed.lines.count == original.count)
+        #expect(parsed.lines.map(\.raw) == original.map(\.1))
+        let replayed = ReplaySchedule(lines: parsed.lines, speed: 1).items.map { ($0.line.monotonic, $0.line.raw) }
+        #expect(pipeline(replayed) == pipeline(original))
+        #expect(pipeline(original).position?.fresh == true)
+    }
+}

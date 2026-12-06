@@ -26,6 +26,11 @@ final class ConnectionModel {
     var recording = false
     var recordingPath: String?
     var demoRunning = false
+    var useUDP = false
+    var replayFiles: [URL] = []
+    var replaying = false
+    var replayProgress = ""
+    private var replayTask: Task<Void, Never>?
 
     private let maxRaw = 300
     private var nextID = 0
@@ -49,7 +54,12 @@ final class ConnectionModel {
 
     func connect() {
         guard let p = UInt16(port), !host.isEmpty else { link = .disconnected("地址或端口无效"); return }
-        start(TCPSourceConfig(host: host, port: p))
+        if useUDP {
+            sourceName = "UDP \(p)"
+            start(UDPSource.events(.init(port: p)))
+        } else {
+            start(TCPSource.events(TCPSourceConfig(host: host, port: p)))
+        }
     }
 
     func startDemo() {
@@ -60,14 +70,15 @@ final class ConnectionModel {
                 demoServer = server
                 demoRunning = true
                 sourceName = "演示船"
-                start(TCPSourceConfig(host: "127.0.0.1", port: server.port))
+                start(TCPSource.events(TCPSourceConfig(host: "127.0.0.1", port: server.port)))
             } catch { link = .disconnected("演示船启动失败：\(error.localizedDescription)") }
         }
     }
 
     func disconnect() {
         streamTask?.cancel(); streamTask = nil
-        uiTask?.cancel(); uiTask = nil
+        // uiTask 保持运行：断开后读数的时龄继续增长并标「过期」，不能冻结成看似新鲜的数字。
+        replayTask?.cancel(); replayTask = nil; replaying = false; replayProgress = ""
         demoServer?.stop(); demoServer = nil; demoRunning = false
         stopRecording()
         link = .idle
@@ -95,21 +106,57 @@ final class ConnectionModel {
 
     // MARK: 内部
 
-    private func start(_ cfg: TCPSourceConfig) {
-        streamTask?.cancel(); uiTask?.cancel()
+    private func resetPipeline() {
         framer = LineFramer(); assembler = AISAssembler(); fusion = OwnShipFusion()
-        let events = TCPSource.events(cfg)
-        streamTask = Task { [weak self] in
-            for await ev in events {
-                guard let self, !Task.isCancelled else { return }
-                self.handle(ev)
-            }
-        }
+        uiTask?.cancel()
         uiTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(500))
                 guard let self else { return }
                 self.snapshot = self.fusion.snapshot(at: self.now)
+            }
+        }
+    }
+
+    // MARK: 回放
+
+    func refreshReplayFiles() {
+        let dir = URL.applicationSupportDirectory.appending(path: "NaviCopilot/recordings", directoryHint: .isDirectory)
+        let urls = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        replayFiles = urls.filter { $0.pathExtension == "nmealog" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+
+    func startReplay(_ url: URL, speed: Double) {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { link = .disconnected("读不到记录文件"); return }
+        let parsed = Recording.parse(text)
+        guard !parsed.lines.isEmpty else { link = .disconnected("记录文件为空或格式不对（跳过 \(parsed.skipped) 行）"); return }
+        streamTask?.cancel(); replayTask?.cancel()
+        resetPipeline(); clear()
+        link = .connected; replaying = true
+        let schedule = ReplaySchedule(lines: parsed.lines, speed: speed)
+        let total = schedule.items.count
+        replayTask = Task { [weak self] in
+            var last = 0.0
+            for (i, item) in schedule.items.enumerated() {
+                try? await Task.sleep(for: .seconds(max(0, item.at - last)))
+                last = item.at
+                guard let self, !Task.isCancelled else { return }
+                self.sourceName = item.line.source
+                self.handle(.data(Array((item.line.raw + "\r\n").utf8)))
+                self.replayProgress = "\(i + 1)/\(total)"
+            }
+            self?.replaying = false
+            self?.link = .idle
+        }
+    }
+
+    private func start(_ events: AsyncStream<TransportEvent>) {
+        streamTask?.cancel(); replayTask?.cancel(); replaying = false
+        resetPipeline()
+        streamTask = Task { [weak self] in
+            for await ev in events {
+                guard let self, !Task.isCancelled else { return }
+                self.handle(ev)
             }
         }
     }

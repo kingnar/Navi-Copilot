@@ -13,8 +13,12 @@ struct SourcesView: View {
                             Button("\(p.name)（\(p.transport.rawValue.uppercased())）") { model.applyPreset(p) }
                         }
                     }
+                    Picker("协议", selection: $model.useUDP) {
+                        Text("TCP").tag(false)
+                        Text("UDP 单播").tag(true)
+                    }.pickerStyle(.segmented)
                     HStack {
-                        TextField("地址", text: $model.host).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        TextField("地址", text: $model.host).disabled(model.useUDP).textInputAutocapitalization(.never).autocorrectionDisabled()
                         TextField("端口", text: $model.port).keyboardType(.numberPad).frame(width: 80)
                     }
                     HStack {
@@ -29,6 +33,19 @@ struct SourcesView: View {
                     }
                     Text("连接引航插头的 WiFi 期间，WiFi 版 iPad 没有互联网，在线底图不可用。")
                         .font(.footnote).foregroundStyle(.secondary)
+                }
+                Section("回放") {
+                    if model.replayFiles.isEmpty { Text("暂无记录文件").foregroundStyle(.secondary) }
+                    ForEach(model.replayFiles, id: \.self) { url in
+                        HStack {
+                            Text(url.lastPathComponent).font(.footnote.monospaced()).lineLimit(1)
+                            Spacer()
+                            Button("1×") { model.startReplay(url, speed: 1) }.buttonStyle(.bordered)
+                            Button("4×") { model.startReplay(url, speed: 4) }.buttonStyle(.bordered)
+                        }
+                    }
+                    if model.replaying { Text("回放中 \(model.replayProgress)").font(.footnote) }
+                    Button("刷新记录列表") { model.refreshReplayFiles() }
                 }
                 Section("本船（融合）") { ReadoutView(snap: model.snapshot) }
                 Section("记录") {

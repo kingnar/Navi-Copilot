@@ -26,7 +26,7 @@ struct ContentView: View {
                 Text(NaviCoreInfo.disclaimer)
                     .font(.footnote)
                     .multilineTextAlignment(.center)
-                Text("M0 空壳｜\(S57KitInfo.supportedEdition)｜MapLibre 已链接")
+                Text("v0.2 数据链路｜\(S57KitInfo.supportedEdition)｜MapLibre 已链接")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
