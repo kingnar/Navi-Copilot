@@ -3,6 +3,13 @@ import NaviCore
 import S57Kit
 
 struct ContentView: View {
+    @State private var model = ConnectionModel()
+    @State private var settings = AppSettings()
+    @State private var controller = MapController()
+    @State private var fps = 0.0
+    @State private var showDisclaimer = true
+    @State private var showSettings = false
+
     private var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
@@ -10,31 +17,89 @@ struct ContentView: View {
     }
 
     var body: some View {
+        let pal = Palette.of(settings.theme)
         TabView {
             mapTab.tabItem { Label("海图", systemImage: "map") }
-            SourcesView().tabItem { Label("数据源", systemImage: "antenna.radiowaves.left.and.right") }
+            TargetListView(model: model, settings: settings).tabItem { Label("目标", systemImage: "triangle") }
+            SourcesView(model: model).tabItem { Label("数据源", systemImage: "antenna.radiowaves.left.and.right") }
         }
+        .tint(pal.accent(settings.theme))
+        .preferredColorScheme(settings.theme == .day ? nil : .dark)
+        .onAppear { controller.model = model; sync() }
+        .onChange(of: settings.theme) { sync() }
+        .onChange(of: settings.orientation) { sync() }
+        .onChange(of: settings.follow) { sync() }
+        .sheet(isPresented: $showSettings) { SettingsView(settings: settings).presentationDetents([.medium]) }
+    }
+
+    private func sync() {
+        controller.theme = settings.theme
+        controller.orientation = settings.orientation
+        controller.follow = settings.follow
+        controller.frameLog = { fps = $0 }
     }
 
     private var mapTab: some View {
-        ZStack(alignment: .bottom) {
-            MapShellView()
-                .ignoresSafeArea()
-            VStack(spacing: 6) {
-                Text("领航助手 \(version)")
-                    .font(.headline)
-                Text(NaviCoreInfo.disclaimer)
-                    .font(.footnote)
-                    .multilineTextAlignment(.center)
-                Text("v0.2 数据链路｜\(S57KitInfo.supportedEdition)｜MapLibre 已链接")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+        ZStack {
+            NaviMapView(controller: controller).ignoresSafeArea()
+            VStack {
+                HStack(alignment: .top) {
+                    readout
+                    Spacer()
+                    controls
+                }
+                Spacer()
+                if showDisclaimer { disclaimer }
             }
-            .padding(12)
-            .frame(maxWidth: 520)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-            .padding(.horizontal)
-            .padding(.bottom, 56) // 避开 MapLibre 的 logo 与归属按钮（许可要求保持可见）
+            .padding(10)
         }
+    }
+
+    private var readout: some View {
+        let s = model.snapshot
+        return VStack(alignment: .leading, spacing: 2) {
+            line("HDG", s.heading.map { String(format: "%.0f°", $0.value) })
+            line("COG", s.velocity?.value.cogTrue.map { String(format: "%.0f°", $0) })
+            line("SOG", s.velocity?.value.sogKnots.map { Fmt.speed($0, settings.speed) })
+            Text(String(format: "%.0f fps", fps)).font(.caption2).foregroundStyle(.secondary)
+        }
+        .font(.callout.monospacedDigit())
+        .padding(8)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func line(_ k: String, _ v: String?) -> some View {
+        HStack { Text(k).foregroundStyle(.secondary).frame(width: 36, alignment: .leading); Text(v ?? "—") }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 8) {
+            ctl(settings.orientation == .north ? "safari" : "location.north.line") {
+                settings.orientation = settings.orientation == .north ? .headUp : .north
+            }
+            ctl(settings.follow ? "scope" : "location.slash") { settings.follow.toggle() }
+            ctl(model.berthMode ? "ferry.fill" : "ferry") { model.berthMode.toggle() }
+            ctl("gearshape") { showSettings = true }
+        }
+    }
+
+    private func ctl(_ icon: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: icon).frame(width: 44, height: 44) }
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var disclaimer: some View {
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("领航助手 \(version)｜\(S57KitInfo.supportedEdition)").font(.caption.weight(.semibold))
+                Text(NaviCoreInfo.disclaimer).font(.caption2)
+            }
+            Spacer()
+            Button { showDisclaimer = false } label: { Image(systemName: "xmark.circle.fill") }.foregroundStyle(.secondary)
+        }
+        .padding(10)
+        .frame(maxWidth: 560)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .padding(.bottom, 44) // 避开 MapLibre 的 logo 与归属按钮（许可要求保持可见）
     }
 }

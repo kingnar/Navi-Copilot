@@ -159,3 +159,32 @@ private let own0 = MotionState(lat: 31.2, lon: 121.5, sogKnots: 10, cogDeg: 0)
         #expect(berth[0].level <= .safe && berth[0].rawLevel == normal[0].rawLevel)
     }
 }
+
+@Suite struct PredictionTests {
+    @Test func arcMatchesSmallStepIntegration() {
+        let sog = 6.0, cog = 40.0, rot = 30.0                                // 30°/min 右转
+        let arc = Prediction.arc(sogKnots: sog, cogDeg: cog, rotDegPerMin: rot, horizon: 120, step: 120)
+        var e = 0.0, n = 0.0; let dt = 0.01
+        for i in 0..<12_000 {
+            let c = (cog + rot / 60 * Double(i) * dt) * .pi / 180
+            e += sog * Units.mpsPerKnot * sin(c) * dt; n += sog * Units.mpsPerKnot * cos(c) * dt
+        }
+        #expect(abs(arc[1].e - e) < 0.5 && abs(arc[1].n - n) < 0.5)
+    }
+
+    @Test func straightWhenNoRotAndRadiusMatches() {
+        let a = Prediction.arc(sogKnots: 10, cogDeg: 90, rotDegPerMin: 0, horizon: 60, step: 60)
+        #expect(abs(a[1].e - 10 * Units.mpsPerKnot * 60) < 1e-6 && abs(a[1].n) < 1e-6)
+        // 半径 = v / ω：180° 转向后横向偏移 = 直径
+        let rot = 60.0, v = 5.0
+        let half = Prediction.arc(sogKnots: v, cogDeg: 0, rotDegPerMin: rot, horizon: 180 / (rot / 60), step: 180 / (rot / 60))
+        let diameter = 2 * v * Units.mpsPerKnot / (rot * .pi / 10800)
+        #expect(abs(half[1].e - diameter) < 1e-6)
+    }
+
+    @Test func visibility() {
+        #expect(!Prediction.isVisible(sogKnots: 0.1, rotDegPerMin: 1))
+        #expect(Prediction.isVisible(sogKnots: 0.1, rotDegPerMin: 3))
+        #expect(Prediction.isVisible(sogKnots: 0.2, rotDegPerMin: 0))
+    }
+}

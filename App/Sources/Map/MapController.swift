@@ -1,0 +1,228 @@
+import UIKit
+import SwiftUI
+import NaviCore
+@preconcurrency import MapLibre
+
+enum OrientationMode: String, CaseIterable, Identifiable {
+    case north, headUp
+    var id: String { rawValue }
+    var title: String { self == .north ? "北向上" : "艏向上" }
+}
+
+/// 地图控制器：自管本船与 AIS 的 `MLNShapeSource`，按层节流写入（SPEC：本船靠泊模式 10 Hz、其余 2 Hz；AIS ≤ 2 Hz）。
+/// 不经 SwiftUI 观察，直接定时取模型最新帧。
+@MainActor
+final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
+    weak var model: ConnectionModel?
+    private(set) var mapView: MLNMapView?
+    private var ownSource: MLNShapeSource?
+    private var aisSource: MLNShapeSource?
+    private var aisVecSource: MLNShapeSource?
+    private var timer: Timer?
+    private var tickCount = 0
+    private var styleReady = false
+
+    var theme: ThemeMode = .day { didSet { if oldValue != theme { applyTheme() } } }
+    var orientation: OrientationMode = .north
+    var follow = true
+    var frameLog: ((Double) -> Void)?
+
+    // 帧率统计（主线程 CADisplayLink）
+    private var link: CADisplayLink?
+    private var frames = 0
+    private var fpsStart = CACurrentMediaTime()
+
+    func attach(_ map: MLNMapView) {
+        mapView = map
+        map.delegate = self
+        map.preferredFramesPerSecond = .init(rawValue: 30)
+        timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+        RunLoop.main.add(timer!, forMode: .common)
+        link = CADisplayLink(target: self, selector: #selector(onFrame))
+        link?.add(to: .main, forMode: .common)
+    }
+
+    func detach() { timer?.invalidate(); link?.invalidate() }
+
+    @objc private func onFrame() {
+        frames += 1
+        let now = CACurrentMediaTime()
+        if now - fpsStart >= 2 {
+            let fps = Double(frames) / (now - fpsStart)
+            frames = 0; fpsStart = now
+            frameLog?(fps)
+        }
+    }
+
+    // MARK: 样式
+
+    func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+        let own = MLNShapeSource(identifier: "own", shape: nil, options: nil)
+        let ais = MLNShapeSource(identifier: "ais", shape: nil, options: nil)
+        let vec = MLNShapeSource(identifier: "ais-vec", shape: nil, options: nil)
+        [own, ais, vec].forEach { style.addSource($0) }
+        ownSource = own; aisSource = ais; aisVecSource = vec
+
+        for lvl in ["danger", "caution"] {
+            let vl = MLNLineStyleLayer(identifier: "ais-vec-\(lvl)", source: vec)
+            vl.predicate = NSPredicate(format: "level == %@", lvl)
+            vl.lineWidth = NSExpression(forConstantValue: 1.2)
+            style.addLayer(vl)
+        }
+
+        let sym = MLNSymbolStyleLayer(identifier: "ais", source: ais)
+        sym.iconImageName = NSExpression(forKeyPath: "icon")
+        sym.iconRotation = NSExpression(forKeyPath: "rot")
+        sym.iconRotationAlignment = NSExpression(forConstantValue: "map")
+        sym.iconAllowsOverlap = NSExpression(forConstantValue: true)
+        sym.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+        style.addLayer(sym)
+
+        let hull = MLNFillStyleLayer(identifier: "own-hull", source: own)
+        hull.predicate = NSPredicate(format: "kind == 'hull'")
+        style.addLayer(hull)
+        let hullLine = MLNLineStyleLayer(identifier: "own-hull-line", source: own)
+        hullLine.predicate = NSPredicate(format: "kind == 'hull'")
+        hullLine.lineWidth = NSExpression(forConstantValue: 1.5)
+        style.addLayer(hullLine)
+        for (id, kind, width, dash) in [("own-heading", "heading", 1.5, false), ("own-cog", "cog", 1.5, true), ("own-pred", "pred", 2.0, false)] {
+            let l = MLNLineStyleLayer(identifier: id, source: own)
+            l.predicate = NSPredicate(format: "kind == %@", kind)
+            l.lineWidth = NSExpression(forConstantValue: width)
+            if dash { l.lineDashPattern = NSExpression(forConstantValue: [2, 2]) }
+            style.addLayer(l)
+        }
+        let dot = MLNCircleStyleLayer(identifier: "own-dot", source: own)
+        dot.predicate = NSPredicate(format: "kind == 'pos'")
+        dot.circleRadius = NSExpression(forConstantValue: 5)
+        dot.circleStrokeWidth = NSExpression(forConstantValue: 1.5)
+        style.addLayer(dot)
+        styleReady = true
+        applyTheme()
+    }
+
+    private func applyTheme() {
+        guard styleReady, let style = mapView?.style else { return }
+        let p = Palette.of(theme)
+        (style.layer(withIdentifier: "background") as? MLNBackgroundStyleLayer)?.backgroundColor = NSExpression(forConstantValue: p.water)
+        (style.layer(withIdentifier: "land") as? MLNFillStyleLayer)?.fillColor = NSExpression(forConstantValue: p.land)
+        let fill = (style.layer(withIdentifier: "own-hull") as? MLNFillStyleLayer)
+        fill?.fillColor = NSExpression(forConstantValue: p.own); fill?.fillOpacity = NSExpression(forConstantValue: 0.35)
+        (style.layer(withIdentifier: "own-hull-line") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.ownLine)
+        for id in ["own-heading", "own-cog"] { (style.layer(withIdentifier: id) as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.ownLine) }
+        (style.layer(withIdentifier: "own-pred") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.prediction)
+        let dot = style.layer(withIdentifier: "own-dot") as? MLNCircleStyleLayer
+        dot?.circleColor = NSExpression(forConstantValue: p.own); dot?.circleStrokeColor = NSExpression(forConstantValue: p.water)
+        for l in [RiskLevel.danger, .caution, .safe, .receding] {
+            style.setImage(Self.triangle(color: p.color(l), outline: p.water), forName: "tri-\(Self.name(l))")
+        }
+        (style.layer(withIdentifier: "ais-vec-danger") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.danger)
+        (style.layer(withIdentifier: "ais-vec-caution") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.caution)
+    }
+
+    nonisolated static func name(_ l: RiskLevel) -> String {
+        switch l { case .danger: "danger"; case .caution: "caution"; case .safe: "safe"; case .receding: "receding" }
+    }
+
+    static func triangle(color: UIColor, outline: UIColor) -> UIImage {
+        let size = CGSize(width: 18, height: 22)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            let path = UIBezierPath()
+            path.move(to: CGPoint(x: 9, y: 1)); path.addLine(to: CGPoint(x: 17, y: 21))
+            path.addLine(to: CGPoint(x: 9, y: 16.5)); path.addLine(to: CGPoint(x: 1, y: 21)); path.close()
+            color.setFill(); path.fill(); outline.setStroke(); path.lineWidth = 1; path.stroke()
+        }
+    }
+
+    // MARK: 定时写入
+
+    private var lastCenter: CLLocationCoordinate2D?
+
+    private func tick() {
+        guard styleReady, let model, let map = mapView else { return }
+        tickCount += 1
+        let berth = model.berthMode
+        let ownEvery = berth ? 1 : 5          // 10 Hz / 2 Hz
+        let aisEvery = 5                      // 2 Hz
+        let doOwn = tickCount % ownEvery == 0
+        let doAIS = tickCount % aisEvery == 0
+        guard doOwn || doAIS else { return }
+        let frame = model.mapFrame(includeTargets: doAIS)
+        if doOwn { writeOwn(frame, map: map) }
+        if doAIS { writeAIS(frame) }
+    }
+
+    private func writeOwn(_ f: MapFrame, map: MLNMapView) {
+        guard let o = f.ownMotion, let hdgReading = f.snapshot.heading else {
+            // 无艏向：只画位置点
+            if let pos = f.snapshot.position?.value {
+                let pt = MLNPointFeature(); pt.coordinate = CLLocationCoordinate2D(latitude: pos.latitude, longitude: pos.longitude)
+                pt.attributes = ["kind": "pos"]
+                ownSource?.shape = pt
+                follow(pos.latitude, pos.longitude, heading: nil, map: map)
+            } else { ownSource?.shape = nil }
+            return
+        }
+        let hdg = hdgReading.value
+        let frame = LocalFrame(lat0: o.lat, lon0: o.lon)
+        var feats: [MLNShape & MLNFeature] = []
+        func ll(_ v: Vec2) -> CLLocationCoordinate2D { let p = frame.toLatLon(v); return CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon) }
+        func line(_ pts: [Vec2], kind: String) -> MLNPolylineFeature {
+            var c = pts.map(ll); let l = MLNPolylineFeature(coordinates: &c, count: UInt(c.count)); l.attributes = ["kind": kind]; return l
+        }
+        let pt = MLNPointFeature(); pt.coordinate = CLLocationCoordinate2D(latitude: o.lat, longitude: o.lon); pt.attributes = ["kind": "pos"]
+        feats.append(pt)
+        if let dims = o.dims {
+            var ring = ShipGeometry.hull(ref: Vec2(0, 0), headingDeg: hdg, dims: dims).map(ll)
+            let poly = MLNPolygonFeature(coordinates: &ring, count: UInt(ring.count)); poly.attributes = ["kind": "hull"]
+            feats.append(poly)
+        }
+        let h = hdg * .pi / 180
+        feats.append(line([Vec2(0, 0), Vec2(sin(h) * 600, cos(h) * 600)], kind: "heading"))
+        let sog = o.sogKnots
+        var rot = 0.0, rotFast = false
+        if let r = f.snapshot.rot?.value {
+            switch r { case .degPerMin(let v): rot = v; case .fastTurn: rotFast = true }
+        }
+        if sog >= 0.15 || abs(rot) >= 2 {
+            let c = o.cogDeg
+            feats.append(line(Prediction.arc(sogKnots: sog, cogDeg: c, rotDegPerMin: 0, horizon: 360, step: 360), kind: "cog"))
+            if !rotFast, abs(rot) >= 2, Prediction.isVisible(sogKnots: sog, rotDegPerMin: rot) {
+                feats.append(line(Prediction.arc(sogKnots: sog, cogDeg: c, rotDegPerMin: rot), kind: "pred"))
+            }
+        }
+        ownSource?.shape = MLNShapeCollectionFeature(shapes: feats)
+        follow(o.lat, o.lon, heading: hdg, map: map)
+    }
+
+    private func follow(_ lat: Double, _ lon: Double, heading: Double?, map: MLNMapView) {
+        guard follow else { return }
+        let c = CLLocationCoordinate2D(latitude: lat, longitude: lon)
+        if map.centerCoordinate.latitude != c.latitude || map.centerCoordinate.longitude != c.longitude { map.setCenter(c, animated: false) }
+        let dir = (orientation == .headUp ? (heading ?? 0) : 0)
+        if abs(map.direction - dir) > 0.5 { map.setDirection(dir, animated: false) }
+    }
+
+    private func writeAIS(_ f: MapFrame) {
+        var pts: [MLNShape & MLNFeature] = []
+        var vecs: [MLNShape & MLNFeature] = []
+        for r in f.rows where r.ageSeconds < 600 {
+            let lvl = r.assessment?.level ?? .receding
+            let f1 = MLNPointFeature()
+            f1.coordinate = CLLocationCoordinate2D(latitude: r.lat, longitude: r.lon)
+            let rot = r.target.headingDeg ?? (((r.target.sogKnots ?? 0) >= 1) ? r.target.cogDeg : nil) ?? 0
+            f1.attributes = ["icon": "tri-\(Self.name(lvl))", "rot": rot, "mmsi": r.target.mmsi]
+            pts.append(f1)
+            if lvl >= .caution, let sog = r.target.sogKnots, sog >= 0.5, let cog = r.target.cogDeg {
+                let fr = LocalFrame(lat0: r.lat, lon0: r.lon)
+                let end = fr.toLatLon(Prediction.arc(sogKnots: sog, cogDeg: cog, rotDegPerMin: 0, horizon: 360, step: 360)[1])
+                var c = [CLLocationCoordinate2D(latitude: r.lat, longitude: r.lon), CLLocationCoordinate2D(latitude: end.lat, longitude: end.lon)]
+                let l = MLNPolylineFeature(coordinates: &c, count: 2)
+                l.attributes = ["level": Self.name(lvl)]
+                vecs.append(l)
+            }
+        }
+        aisSource?.shape = MLNShapeCollectionFeature(shapes: pts)
+        aisVecSource?.shape = MLNShapeCollectionFeature(shapes: vecs)
+    }
+}

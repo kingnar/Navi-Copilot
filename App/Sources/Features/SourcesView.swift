@@ -2,7 +2,7 @@ import SwiftUI
 import NaviCore
 
 struct SourcesView: View {
-    @State private var model = ConnectionModel()
+    @Bindable var model: ConnectionModel
 
     var body: some View {
         NavigationStack {
@@ -24,6 +24,7 @@ struct SourcesView: View {
                     HStack {
                         Button("连接") { model.connect() }.buttonStyle(.borderedProminent)
                         Button("演示船") { model.startDemo() }.buttonStyle(.bordered)
+                        Button("演示 +200 船") { model.startDemo(targets: 200) }.buttonStyle(.bordered)
                         Button("断开") { model.disconnect() }.buttonStyle(.bordered)
                     }
                     LabeledContent("状态", value: statusText)

@@ -30,6 +30,9 @@ final class ConnectionModel {
     var replayFiles: [URL] = []
     var replaying = false
     var replayProgress = ""
+    /// 2 Hz 节流后的目标评估（列表用）；地图用 `mapFrame()` 自取最新值。
+    var rows: [TargetRow] = []
+    var berthMode = false
     private var replayTask: Task<Void, Never>?
 
     private let maxRaw = 300
@@ -37,6 +40,7 @@ final class ConnectionModel {
     private var framer = LineFramer()
     private var assembler = AISAssembler()
     private var fusion = OwnShipFusion()
+    private var store = AISTargetStore()
     private var streamTask: Task<Void, Never>?
     private var uiTask: Task<Void, Never>?
     private var demoServer: EmitterServer?
@@ -62,10 +66,10 @@ final class ConnectionModel {
         }
     }
 
-    func startDemo() {
+    func startDemo(targets: Int = 0) {
         Task {
             do {
-                let server = try EmitterServer(scenario: .berthing, timeScale: 1)
+                let server = try EmitterServer(scenario: .berthing, timeScale: 1, targetCount: targets)
                 try await server.start()
                 demoServer = server
                 demoRunning = true
@@ -107,13 +111,14 @@ final class ConnectionModel {
     // MARK: 内部
 
     private func resetPipeline() {
-        framer = LineFramer(); assembler = AISAssembler(); fusion = OwnShipFusion()
+        framer = LineFramer(); assembler = AISAssembler(); fusion = OwnShipFusion(); store = AISTargetStore(); rows = []
         uiTask?.cancel()
         uiTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(500))
                 guard let self else { return }
                 self.snapshot = self.fusion.snapshot(at: self.now)
+                self.rows = self.mapFrame().rows
             }
         }
     }
@@ -181,9 +186,12 @@ final class ConnectionModel {
         case .success(let s):
             valid = true
             if let d = NMEAStandardDecoder.decode(s) { fusion.ingest(d, source: sourceName, at: t) }
-            else if let pkt = assembler.accept(s), pkt.isOwnShip,
+            else if let pkt = assembler.accept(s),
                     let bits = AISBits(payload: pkt.payload, fillBits: pkt.fillBits),
-                    case .position(let p)? = AISDecoder.decode(bits) { fusion.ingest(ownAIS: p, source: "VDO", at: t) }
+                    let msg = AISDecoder.decode(bits) {
+                if pkt.isOwnShip, case .position(let p) = msg { fusion.ingest(ownAIS: p, source: "VDO", at: t) }
+                store.ingest(msg, fromOwnChannel: pkt.isOwnShip, at: t)
+            }
         case .failure: break
         }
         if valid { okCount += 1 } else { badCount += 1 }
@@ -194,4 +202,52 @@ final class ConnectionModel {
             try? h.write(contentsOf: Data((rec.encoded() + "\n").utf8))
         }
     }
+
+    // MARK: 地图帧
+
+    /// 地图与列表取的最新一帧：本船快照 + 目标评估。可在 10 Hz 下调用，纯内存计算。
+    func mapFrame(includeTargets: Bool = true) -> MapFrame {
+        let t = now
+        if includeTargets { store.prune(now: t) }
+        let snap = fusion.snapshot(at: t)
+        var rows: [TargetRow] = []
+        var own: MotionState?
+        if let pos = snap.position?.value {
+            own = MotionState(lat: pos.latitude, lon: pos.longitude,
+                              sogKnots: snap.velocity?.value.sogKnots ?? 0, cogDeg: snap.velocity?.value.cogTrue ?? 0,
+                              headingDeg: snap.heading?.value, dims: ownDims)
+            let list = includeTargets ? Array(store.targets.values) : []
+            let assess = Dictionary(uniqueKeysWithValues: RiskAssessor.assess(own: own!, targets: list, berthMode: berthMode).map { ($0.mmsi, $0) })
+            rows = list.compactMap { tg in
+                guard let a = assess[tg.mmsi], let la = tg.lat, let lo = tg.lon else { return nil }
+                return TargetRow(target: tg, lat: la, lon: lo, assessment: a, ageSeconds: t - (tg.lastPositionAt ?? tg.lastSeen))
+            }.sorted { a, b in
+                guard let x = a.assessment, let y = b.assessment else { return a.assessment != nil }
+                return x.level != y.level ? x.level > y.level : x.cpa.cpaMeters < y.cpa.cpaMeters
+            }
+        } else if includeTargets {
+            rows = store.targets.values.compactMap { tg in
+                guard let la = tg.lat, let lo = tg.lon else { return nil }
+                return TargetRow(target: tg, lat: la, lon: lo, assessment: nil, ageSeconds: t - (tg.lastPositionAt ?? tg.lastSeen))
+            }
+        }
+        return MapFrame(snapshot: snap, ownMotion: own, rows: rows)
+    }
+
+    /// 本船尺寸：M4 的「本船」设置页接入前用演示默认值（≈ 190 m × 32 m，天线在船中偏后）。
+    var ownDims: ShipDimensions? { ShipDimensions(toBow: 120, toStern: 70, toPort: 16, toStarboard: 16) }
+}
+
+struct TargetRow: Identifiable {
+    var id: Int { target.mmsi }
+    let target: AISTarget
+    let lat: Double, lon: Double
+    let assessment: TargetAssessment?
+    let ageSeconds: Double
+}
+
+struct MapFrame {
+    let snapshot: OwnShipSnapshot
+    let ownMotion: MotionState?
+    let rows: [TargetRow]
 }

@@ -7,13 +7,15 @@ public final class EmitterServer: @unchecked Sendable {
     private let listener: NWListener
     private let scenario: Scenario
     private let timeScale: Double
+    private let targetCount: Int
     private let queue = DispatchQueue(label: "navi.emitter")
     private let conns = LockedBox<[NWConnection]>([])
     private var task: Task<Void, Never>?
 
     public var port: UInt16 { listener.port?.rawValue ?? 0 }
 
-    public init(port: UInt16 = 0, scenario: Scenario, timeScale: Double = 1) throws {
+    public init(port: UInt16 = 0, scenario: Scenario, timeScale: Double = 1, targetCount: Int = 0) throws {
+        self.targetCount = targetCount
         self.scenario = scenario
         self.timeScale = timeScale
         listener = try NWListener(using: .tcp, on: port == 0 ? .any : NWEndpoint.Port(rawValue: port)!)
@@ -37,6 +39,7 @@ public final class EmitterServer: @unchecked Sendable {
             listener.start(queue: queue)
         }
         let scale = timeScale, sc = scenario
+        let others = SimTargets.make(count: targetCount, around: sc.start)
         task = Task { [weak self] in
             var tick = 0
             while !Task.isCancelled {
@@ -45,6 +48,10 @@ public final class EmitterServer: @unchecked Sendable {
                 let truth = sc.truth(at: t)
                 var lines = ScenarioSentences.gnss(truth, utcSecondOfDay: 8 * 3600 + tick)
                 if tick % 10 == 0 { lines.append(ScenarioSentences.vdo(truth, second: tick)) }
+                // 他船：每艘每 3 个场景秒报一次（轮转），VDM 通道
+                for (i, o) in others.enumerated() where (tick + i) % 3 == 0 {
+                    lines.append(o.vdm(at: t, second: tick))
+                }
                 self.broadcast(lines.joined(separator: "\r\n") + "\r\n")
                 tick += 1
                 try? await Task.sleep(for: .seconds(1 / scale))
