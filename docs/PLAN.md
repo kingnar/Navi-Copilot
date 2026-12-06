@@ -20,6 +20,13 @@
 | 设备 | iPad 与 iPhone 同等精修，两套布局（你锁定；审核建议改单端精修，已驳回）。部署目标定稿 iOS 27.0（用户设备：iPhone 15 Pro Max、iPad Pro 11 寸一代 WiFi 版，均 iOS 27.0.1，企业证书自签）（weather-briefing 为 16.0）〔审 P14〕 |
 | 范围 | v1.0 全部保留，含 S-57 与 3395/4326 重投影（你 2026-12-06 拍板）；每个里程碑设会话上限与超期裁剪规则〔审 P13/P15/P16〕 |
 
+## 设备事实更新（2026-12-06，用户确认）
+- KSN11-WB 与 CP3-BW 都**不带 ROT 传感器**，支持 WiFi 与蓝牙，**带 GNSS**。（厂家书面确认仍未拿到，蓝牙是 BLE 还是经典蓝牙未知。）
+- 结论：两台设备都走「纯插头」分支。艏向与 ROT 只能来自船上 AIS 的 VDO，靠泊精度上限是「AIS 级」，「终端级」与 ROT 零偏校核在 v1 无设备可用，降为有条件实现（有带 ROT 终端时再做，原 M5 中该部分标 ◇ 并默认移到 v1.1）。
+- 设备自带 GNSS 带来的变化：位置、SOG、COG 可取插头 GNSS（预计 1 Hz，比 VDO 的约 10 s 新鲜得多），艏向和 ROT 仍取 VDO。插头 GNSS 天线不在船上固定位置，**必须做天线位置标定**（M5 的「安装位置辅助标定」从 ◇ 升为必做：用插头 GNSS 与 VDO 位置的长时间差值反推）。
+- 蓝牙：iOS 只能用 BLE；若是经典蓝牙，对本 App 无用，只用 WiFi。BLE 接入仍放 v2。
+- 融合默认组合改为：位置/SOG/COG = 插头 GNSS（需天线标定），艏向/ROT = VDO；插头 GNSS 失效时回退 VDO 位置。
+
 ## 净室与合规边界
 1. 不做 FairPlay 解密，不解密 CMNS 的 SENC（`SEFF1079`）/ `s52lookup.dat`，不碰 S-63，不复用 CaptMate 的 `tides.bin` / `world.bin`、不调用 captmate.com 的任何服务，不拷贝 OpenCPN 符号库（GPL），不复制任何代码、文案、图标、商标。
 2. CaptMate 的功能信息已从 dex 字符串表还原；JADX 仅在核对个别交互细节时用，产物只放 scratchpad，不入库、不逐行移植。实现依据公开标准与自推公式：IEC 61162-1（NMEA 0183）、ITU-R M.1371-5、IHO S-57 Ed 3.1、IEC 61174 RTZ、GPX 1.1、OGC WMS/WMTS。

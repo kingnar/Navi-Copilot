@@ -10,6 +10,8 @@
 - 不解密 FairPlay / SENC / S-63；竞品笔记不入库（在 `~/Developer/_research/navi-copilot/`）。
 - 工具链：Xcode 27.2、Swift 6.4.2、XcodeGen 2.49.0、MapLibre 7.1.0（exactVersion）；iOS 27.2 模拟器运行时已装（无需下载）。
 
+- 设备事实（用户确认 2026-12-06）：KSN11-WB / CP3-BW 无 ROT、有 GNSS、WiFi+蓝牙。融合默认：位置/SOG/COG 取插头 GNSS（必须标定天线位置），艏向/ROT 取 VDO；终端级与零偏校核降为 v1.1。详见 docs/PLAN.md「设备事实更新」。
+
 ## 3. 当前完成进度
 - M0 骨架：契约、两个 Swift 包（各 1 个单测）、XcodeGen 工程、MapLibre 空壳（本地 style.json）、`build_ipa.sh` / `check.sh` / `setup.sh`、SPEC 初稿含 FMEA、Runbook 技能。iPad 模拟器已验证能启动并渲染地图背景。
 - 实测：SPM 的 MapLibre 动态框架在 `CODE_SIGNING_ALLOWED=NO` 下会自动嵌入 `Frameworks/`。
