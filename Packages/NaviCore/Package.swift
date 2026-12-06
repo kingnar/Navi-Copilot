@@ -6,9 +6,11 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "NaviCore", targets: ["NaviCore"]),
+        .executable(name: "navi-emitter", targets: ["navi-emitter"]),
     ],
     targets: [
         .target(name: "NaviCore"),
+        .executableTarget(name: "navi-emitter", dependencies: ["NaviCore"]),
         .testTarget(name: "NaviCoreTests", dependencies: ["NaviCore"]),
     ]
 )

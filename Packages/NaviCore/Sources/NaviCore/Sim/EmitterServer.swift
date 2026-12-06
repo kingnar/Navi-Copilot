@@ -1,0 +1,65 @@
+import Foundation
+import Network
+
+/// 本机 TCP 场景发生器：模拟插头 WiFi 透传（GNSS 1 Hz + VDO 约 10 s 一报）。
+/// `timeScale` > 1 时墙钟间隔缩短、场景时间同比加快，供测试使用。
+public final class EmitterServer: @unchecked Sendable {
+    private let listener: NWListener
+    private let scenario: Scenario
+    private let timeScale: Double
+    private let queue = DispatchQueue(label: "navi.emitter")
+    private let conns = LockedBox<[NWConnection]>([])
+    private var task: Task<Void, Never>?
+
+    public var port: UInt16 { listener.port?.rawValue ?? 0 }
+
+    public init(port: UInt16 = 0, scenario: Scenario, timeScale: Double = 1) throws {
+        self.scenario = scenario
+        self.timeScale = timeScale
+        listener = try NWListener(using: .tcp, on: port == 0 ? .any : NWEndpoint.Port(rawValue: port)!)
+    }
+
+    /// 启动并等待监听就绪。
+    public func start() async throws {
+        let readyFlag = LockedBox(false)
+        listener.newConnectionHandler = { [conns, queue] c in
+            c.start(queue: queue)
+            conns.with { $0.append(c) }
+        }
+        try await withCheckedThrowingContinuation { (k: CheckedContinuation<Void, Error>) in
+            listener.stateUpdateHandler = { st in
+                switch st {
+                case .ready: if readyFlag.with({ let f = $0; $0 = true; return !f }) { k.resume() }
+                case .failed(let e): if readyFlag.with({ let f = $0; $0 = true; return !f }) { k.resume(throwing: e) }
+                default: break
+                }
+            }
+            listener.start(queue: queue)
+        }
+        let scale = timeScale, sc = scenario
+        task = Task { [weak self] in
+            var tick = 0
+            while !Task.isCancelled {
+                guard let self else { return }
+                let t = Double(tick)                      // 场景秒
+                let truth = sc.truth(at: t)
+                var lines = ScenarioSentences.gnss(truth, utcSecondOfDay: 8 * 3600 + tick)
+                if tick % 10 == 0 { lines.append(ScenarioSentences.vdo(truth, second: tick)) }
+                self.broadcast(lines.joined(separator: "\r\n") + "\r\n")
+                tick += 1
+                try? await Task.sleep(for: .seconds(1 / scale))
+            }
+        }
+    }
+
+    private func broadcast(_ text: String) {
+        let data = Data(text.utf8)
+        for c in conns.with({ $0 }) { c.send(content: data, completion: .contentProcessed { _ in }) }
+    }
+
+    public func stop() {
+        task?.cancel()
+        listener.cancel()
+        conns.with { $0.forEach { $0.cancel() }; $0.removeAll() }
+    }
+}
