@@ -23,7 +23,7 @@ final class ThemeVeil {
         switch mode {
         case .day: colour = nil
         case .dusk: colour = UIColor(red: l, green: l * 0.95, blue: l * 0.82, alpha: 1)   // 去蓝：保暗适应
-        case .night: colour = UIColor(red: min(1, l * 1.5 + 0.15), green: 0, blue: 0, alpha: 1)   // 红光：绿、蓝通道全关
+        case .night: colour = UIColor(red: 0.12 + 0.60 * l, green: 0, blue: 0, alpha: 1)   // 红光：绿、蓝通道全关
         }
         guard let colour else { view?.removeFromSuperview(); view = nil; return }
         let v: PassthroughView
