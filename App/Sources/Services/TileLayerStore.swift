@@ -84,6 +84,7 @@ final class TileLayerStore {
 
     /// 自定义源：保存（新建或修改），并指定它是底图还是叠加层。
     func upsertCustom(_ spec: TileSourceSpec, isBase: Bool) {
+        if let i = layers.firstIndex(where: { $0.id == spec.id }), layers[i].isBase == isBase { layers[i].spec = spec; return }   // 只是编辑：不改变启用状态
         if isBase { selectBase(spec, custom: true); return }
         if let i = layers.firstIndex(where: { $0.id == spec.id }) { layers[i].spec = spec; layers[i].isBase = false }
         else { layers.append(ActiveLayer(spec: spec, isCustom: true)) }

@@ -12,6 +12,8 @@ struct LayersView: View {
     @State private var probe: [String: TileProbeResult] = [:]
     @State private var probing: Set<String> = []
     @State private var showCustom = false
+    @State private var editing: ActiveLayer?
+    @State private var pendingDelete: TileSourceSpec?
     @State private var showImporter = false
     @State private var importError: String?
 
@@ -52,6 +54,11 @@ struct LayersView: View {
                 }
             }
             .sheet(isPresented: $showCustom) { CustomSourceForm(store: store, probeFn: runProbe) }
+            .sheet(item: $editing) { l in CustomSourceForm(store: store, probeFn: runProbe, editing: l) }
+            .confirmationDialog("删除自定义源「\(pendingDelete?.name ?? "")」？", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible) {
+                Button("删除", role: .destructive) { if let s = pendingDelete { store.removeCustom(s) }; pendingDelete = nil }
+                Button("取消", role: .cancel) { pendingDelete = nil }
+            } message: { Text("删除后需要重新添加；MBTiles 文件也会一并删除。") }
         }
     }
 
@@ -96,7 +103,15 @@ struct LayersView: View {
                 }
                 if let r = probe[id] { probeView(r) }
             }
-            if custom { Button("删除", role: .destructive) { store.removeCustom(e.spec) }.font(.caption) }
+            if custom {
+                HStack {
+                    if !e.spec.urlTemplate.hasPrefix(MBTilesLibrary.scheme) {
+                        Button("编辑") { editing = store.layers.first { $0.id == id } }.buttonStyle(.bordered)
+                    }
+                    Button("删除", role: .destructive) { pendingDelete = e.spec }.buttonStyle(.bordered)
+                }
+                .font(.caption)
+            }
             Text(e.note).font(.caption2).foregroundStyle(.secondary)
         }
     }
@@ -124,24 +139,39 @@ struct LayersView: View {
 struct CustomSourceForm: View {
     let store: TileLayerStore
     let probeFn: (TileSourceSpec) async -> TileProbeResult
+    var editing: ActiveLayer?
     @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var url = ""
+    @State private var name: String
+    @State private var url: String
     @State private var key = ""
-    @State private var minZ = 0
-    @State private var maxZ = 18
-    @State private var proj = TileProjection.webMercator
+    @State private var minZ: Int
+    @State private var maxZ: Int
+    @State private var proj: TileProjection
     @State private var result: TileProbeResult?
     @State private var arcgisNote: String?
     @State private var arcgisBusy = false
     @State private var wmsLayers = ""
     @State private var wms130 = true
-    @State private var asBase = false
     @State private var wmsNote: String?
+    @State private var asBase: Bool
 
+    init(store: TileLayerStore, probeFn: @escaping (TileSourceSpec) async -> TileProbeResult, editing: ActiveLayer? = nil) {
+        self.store = store; self.probeFn = probeFn; self.editing = editing
+        _name = State(initialValue: editing?.spec.name ?? "")
+        _url = State(initialValue: editing?.spec.urlTemplate ?? "")
+        _minZ = State(initialValue: editing?.spec.minZoom ?? 0)
+        _maxZ = State(initialValue: editing?.spec.maxZoom ?? 18)
+        _proj = State(initialValue: editing?.spec.projection ?? .webMercator)
+        _asBase = State(initialValue: editing?.isBase ?? false)
+    }
+
+    /// 编辑时沿用原 id（改名不会变成另一个源，密钥也跟着原 id）；其余字段（透明度、署名、UA、Referer）保留。
     private var spec: TileSourceSpec {
-        TileSourceSpec(id: "custom-" + (name.isEmpty ? "x" : name), name: name.isEmpty ? "自定义" : name, urlTemplate: url,
-                       projection: proj, minZoom: minZ, maxZoom: maxZ)
+        var sp = editing?.spec ?? TileSourceSpec(id: "custom-" + (name.isEmpty ? "x" : name), name: "", urlTemplate: "")
+        if editing == nil { sp.id = "custom-" + (name.isEmpty ? "x" : name) }
+        sp.name = name.isEmpty ? "自定义" : name
+        sp.urlTemplate = url; sp.projection = proj; sp.minZoom = minZ; sp.maxZoom = maxZ
+        return sp
     }
 
     var body: some View {
@@ -177,7 +207,7 @@ struct CustomSourceForm: View {
                 Button("测试当前视野") { Task { if !key.isEmpty { store.setKey(key, for: spec.id) }; result = await probeFn(spec) } }
                 if let r = result { Text(r.message).font(.caption); if let d = r.image, let ui = UIImage(data: d) { Image(uiImage: ui).resizable().frame(width: 128, height: 128) } }
             }
-            .navigationTitle("自定义源")
+            .navigationTitle(editing == nil ? "自定义源" : "编辑自定义源")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
