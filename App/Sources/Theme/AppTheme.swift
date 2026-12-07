@@ -5,7 +5,14 @@ import NaviCore
 enum ThemeMode: String, CaseIterable, Identifiable {
     case day, dusk, night
     var id: String { rawValue }
-    var title: String { switch self { case .day: "白天"; case .dusk: "黄昏"; case .night: "夜间" } }
+    var title: String { switch self { case .day: "白天"; case .dusk: "夜晚"; case .night: "红光" } }
+}
+
+/// 用户选的显示模式：白天 / 夜晚（深色）/ 红光（全红保暗适应）/ 自动（随系统深浅色）。
+enum ThemeChoice: String, CaseIterable, Identifiable {
+    case day, night, red, auto
+    var id: String { rawValue }
+    var title: String { switch self { case .day: "白天"; case .night: "夜晚"; case .red: "红光"; case .auto: "自动" } }
 }
 
 /// 昼 / 暮 / 夜只改配色，不重载 style。夜间全红单色（保暗适应），不使用系统蓝。

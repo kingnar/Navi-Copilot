@@ -9,7 +9,7 @@ struct SettingsView: View {
     }
     var body: some View {
         Form {
-            Picker("主题", selection: $settings.theme) { ForEach(ThemeMode.allCases) { Text($0.title).tag($0) } }
+            Picker("显示模式", selection: $settings.themeChoice) { ForEach(ThemeChoice.allCases) { Text($0.title).tag($0) } }
                 .pickerStyle(.segmented)
             Section("单位") {
                 Picker("距离", selection: $settings.distance) { ForEach(DistanceUnit.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)

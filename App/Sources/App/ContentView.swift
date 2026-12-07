@@ -20,6 +20,7 @@ struct ContentView: View {
     @State private var showCharts = false
     @State private var showAbout = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var systemScheme
     @State private var bgTask = UIBackgroundTaskIdentifier.invalid
     @State private var chartHint: String?
 
@@ -38,8 +39,9 @@ struct ContentView: View {
             SourcesView(model: model).tabItem { Label("数据源", systemImage: "antenna.radiowaves.left.and.right") }
         }
         .tint(pal.accent(settings.theme))
-        .preferredColorScheme(settings.theme == .day ? nil : .dark)
-        .onAppear { MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; controller.berthStore = berths; controller.routeStore = routes; controller.chartHint = { chartHint = $0 }; controller.chartStore = charts; model.onTick = { [routes, alarm] snap in if routes.tick(snap, at: ProcessInfo.processInfo.systemUptime) { alarm.beepOnce() } }; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()) }
+        .preferredColorScheme(settings.themeChoice == .auto ? nil : (settings.theme == .day ? .light : .dark))
+        .onChange(of: systemScheme) { settings.systemDark = systemScheme == .dark }
+        .onAppear { settings.systemDark = systemScheme == .dark; MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; controller.berthStore = berths; controller.routeStore = routes; controller.chartHint = { chartHint = $0 }; controller.chartStore = charts; model.onTick = { [routes, alarm] snap in if routes.tick(snap, at: ProcessInfo.processInfo.systemUptime) { alarm.beepOnce() } }; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()) }
         .onChange(of: scenePhase) { handlePhase(scenePhase) }
         .onChange(of: model.link) { UIApplication.shared.isIdleTimerDisabled = model.isLive }
         .onChange(of: charts.revision) { controller.applyCharts() }

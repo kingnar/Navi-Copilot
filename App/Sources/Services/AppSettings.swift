@@ -5,7 +5,13 @@ import Observation
 @MainActor
 @Observable
 final class AppSettings {
-    var theme: ThemeMode { didSet { UserDefaults.standard.set(theme.rawValue, forKey: "theme") } }
+    var themeChoice: ThemeChoice { didSet { UserDefaults.standard.set(themeChoice.rawValue, forKey: "themeChoice") } }
+    /// 系统当前是否深色（由界面层同步，「自动」模式用）。
+    var systemDark = false
+    /// 实际生效的配色：自动 = 系统深色用夜晚、浅色用白天。
+    var theme: ThemeMode {
+        switch themeChoice { case .day: .day; case .night: .dusk; case .red: .night; case .auto: systemDark ? .dusk : .day }
+    }
     var distance: DistanceUnit { didSet { UserDefaults.standard.set(distance.rawValue, forKey: "distUnit") } }
     var speed: SpeedUnit { didSet { UserDefaults.standard.set(speed.rawValue, forKey: "speedUnit") } }
     var orientation: OrientationMode { didSet { UserDefaults.standard.set(orientation.rawValue, forKey: "orient") } }
@@ -26,7 +32,10 @@ final class AppSettings {
 
     init() {
         let d = UserDefaults.standard
-        theme = ThemeMode(rawValue: d.string(forKey: "theme") ?? "") ?? .day
+        if let c = ThemeChoice(rawValue: d.string(forKey: "themeChoice") ?? "") { themeChoice = c }
+        else {   // 迁移旧版：day / dusk / night → 白天 / 夜晚 / 红光；从未设过则自动
+            switch d.string(forKey: "theme") { case "day": themeChoice = .day; case "dusk": themeChoice = .night; case "night": themeChoice = .red; default: themeChoice = .auto }
+        }
         distance = DistanceUnit(rawValue: d.string(forKey: "distUnit") ?? "") ?? .nm
         speed = SpeedUnit(rawValue: d.string(forKey: "speedUnit") ?? "") ?? .kn
         cacheMB = d.object(forKey: "cacheMB") as? Int ?? 500
