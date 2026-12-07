@@ -66,3 +66,5 @@
 - v0.8.4（2026-12-07，未打 tag）：按用户决定把 CaptMate 前 5 项在线海图纳入内置——Open Waters Seamap / Seascape 作为矢量底图样式（模拟器验证可渲染，带「不得用于航行」警告），MapTiler 卫星入目录需自备密钥；NOAA 与 OpenFreeMap 早已内置。OpenSeaMap / OSM / Esri 由用户自行添加自定义源。
 - v0.8.6（2026-12-07，未打 tag）：底图选择抽成 BaseStylePicker（设置页与海图图层页共用）；Open Waters 两开关可同时开（Seamap 样式内含 Seascape 图层，按 id 切显隐）；MapTiler 8 项 + Keychain 密钥 + 保存。**MapTiler 未用真实密钥实测**，真机填密钥后需逐项看一遍（尤其 Vector、Custom 与 ocean-v4/topo-v4/base-v4 是否可用）。
 - v0.8.7（2026-12-07，未打 tag）：潮汐页补齐 weather-briefing 的日期查询、农历潮汛（NaviCore `LunarTide`，3 个单测）、乘潮窗口。**未移植**：国家海洋信息中心 485 站在线数据（需联网与数据条款，未核）、手动纸质潮汐表余弦推演、InteractiveTideChartView 的手势交互。潮汛分级是源项目的经验表，未对照官方核验。
+- 485 站官方潮汐数据条款核对（2026-12-07）：数据来自 `publictide.nmdis.org.cn`（国家海洋信息中心网页平台的内部 POST 接口，非公开 API）。其首页、潮汐页均无声明 / 条款 / 版权文字，常见声明路径 404，国家海洋信息中心官网首页也没找到版权声明入口；搜索未得到该平台条款。weather-briefing 的做法是带伪装 Referer 直连、未登录仅可看近 7 天（登录 30 天）。结论：**无书面授权依据，不移植进 App**；如要用，应先向国家海洋信息中心书面询问，或改用离线调和推算。
+
