@@ -19,17 +19,27 @@ struct WeatherView: View {
                     layerToggle("风", "风向箭头 + 风速 kn（箭头指向风吹去的方向）", \.wind)
                     layerToggle("气压", "格点海平面气压 hPa（不画等压线）", \.pressure)
                     layerToggle("浪", "浪高 m + 浪向箭头", \.waves)
-                    layerToggle("海流", "流向箭头 + 流速 kn（模式海流，含潮流成分【待核实】）", \.currents)
+                    layerToggle("海流", "流向箭头 + 流速 kn（表层总流，含潮流）", \.currents)
+                    Picker("风 / 气压模式", selection: Binding(get: { weather.model }, set: { weather.model = $0 })) {
+                        ForEach(ForecastModel.allCases) { Text($0.title).tag($0) }
+                    }
                     VStack(alignment: .leading) {
                         Text("预报时刻：现在 + \(weather.hourOffset) h").font(.callout.monospacedDigit())
                         Slider(value: Binding(get: { Double(weather.hourOffset) }, set: { weather.hourOffset = Int($0 / 3) * 3 }), in: 0...72, step: 3)
                     }
                 }
                 Section("数据来源") {
-                    source("Open-Meteo 预报 · 风 / 气压", weather.forecastUpdated, weather.forecastError, used: weather.needsForecast)
-                    source("Open-Meteo Marine · 浪 / 海流", weather.marineUpdated, weather.marineError, used: weather.needsMarine)
+                    source("\(weather.model.title) · 风 / 气压", weather.forecastUpdated, weather.forecastError, used: weather.needsForecast)
+                    source("\(weather.marineSource) · 浪 / 海流", weather.marineUpdated, weather.marineError, used: weather.needsMarine)
+                    if let n = weather.marineFallbackNote { Text(n).font(.caption).foregroundStyle(.orange) }
+                    DisclosureGroup("浪 / 海流中转地址") {
+                        TextField("https://…/api/v1/ocean", text: Binding(get: { weather.oceanRelay }, set: { weather.oceanRelay = $0.trimmingCharacters(in: .whitespaces) }))
+                            .textInputAutocapitalization(.never).autocorrectionDisabled().font(.footnote.monospaced())
+                        Button("恢复默认") { weather.oceanRelay = WeatherModel.defaultRelay }
+                        Text("留空或不通时自动回退到 Open-Meteo Marine。只接受 https。").font(.caption).foregroundStyle(.secondary)
+                    }
                     if weather.busy { ProgressView("获取中…") }
-                    Text("原型使用 Open-Meteo 公共接口（非商业免费，条款与署名要求【待核实】）；只发送格点经纬度。船上无互联网时不可用。风向 / 浪向为来向。").font(.caption).foregroundStyle(.secondary)
+                    Text("风 / 气压：经 Open-Meteo 取所选模式（非商业免费，条款与署名要求【待核实】）。浪 / 海流：Copernicus Marine 全球分析预报（浪 0.083° 每 3 h；海流为含潮流与波浪漂流的表层总流速，0.083° 每 1 h），经新加坡服务器中转，Generated using E.U. Copernicus Marine Service Information。只发送格点经纬度与时刻；船上无互联网时不可用。风向 / 浪向为来向，流向为去向。").font(.caption).foregroundStyle(.secondary)
                 }
                 routeSection
             }

@@ -5,6 +5,8 @@
 ## [Unreleased]
 
 ### Added
+- 风 / 气压预报模式可选（ECMWF IFS 默认，另有 ECMWF AIFS、GFS、ICON、CMA GRAPES）
+- 浪 / 海流改用 Copernicus Marine 全球分析预报（浪 VHM0/VMDR，海流 utotal/vtotal 含潮流与波浪漂流），经新加坡服务器 `ocean-relay` 中转（账号只存服务器）；中转不可用时自动回退 Open-Meteo Marine 并在天气面板提示。服务端代码见 `server/ocean-relay/`
 - 天气图层（地图右侧云图标）：风（箭头 + kn）、气压（hPa 数值，不画等压线）、浪（浪高 + 浪向）、海流（流向 + kn），4×5 格点读数，可选预报时刻（现在 + 0–72 h）；数据来自 Open-Meteo 预报与 Marine 公共接口，面板显示各来源更新状态
 - 航线天气与 ETA：对激活航线取 8 个采样点，按当前 SOG（≥ 1 kn）或计划航速推算到达时刻并取该时刻的风 / 浪 / 压 / 流，大风大浪标橙
 - 航线：反转航线、指定下一航路点、清除（取消激活）、到达圈半径、终点到达告警、计划航速、目标到达时刻与所需航速、本船轨迹（关 / 1 / 6 / 24 h，海图上画线）

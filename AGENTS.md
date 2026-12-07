@@ -44,3 +44,4 @@
 - MapLibre Native 7.1.0 与新版样式规范的差异（2026-12-07，Open Waters Seamap 实测）：① 图层 `filter` 里出现 `["zoom"]`（含 step / `>=`）→ 该层解析失败且**静默丢弃**（日志无报错，只能用 `style.layer(withIdentifier:)` 查是否存在），改法是按阈值拆成 minzoom/maxzoom 级别段并代入常数；② `sprite` 若是数组只取第一个；③ `icon-overlap` / `text-overlap`（always/never）不识别，要转成 `*-allow-overlap` 布尔。补丁逻辑在 `App/Sources/Map/BaseStyle.swift` 的 `OpenWatersStyle`。排查方法：加载后遍历检查关键图层 id 是否存在。
 - 官方 485 站潮汐（NMDIS）在国内网络下常空白 / 超时 / 半截响应；weather-briefing 的新加坡中转 `https://relay.example.com:8443/api/v1/tide/{ports,data}` 不需要客户端口令，返回已解析 JSON；官方不可达或超出可查范围时它会改回「调和推算」（字段 `offline_harmonic`），Navi 端必须识别并拒收，不能当官方数据。
 - DEBUG 验收钩子：`-debugCamera "lat,lon,zoom"` 把镜头摆到指定位置；`-owSeascape YES` 等 Bool 参数要写 YES/NO 且 UserDefaults 持久值会覆盖默认，截图前先确认设置。
+- Copernicus Marine（2026-12-07）：STAC 元数据公开，但 ARCO Zarr 数据块无凭证即 403，手机端不可直连（Zarr+blosc+临时凭证），故走服务器中转（`server/ocean-relay/`）；旧域名 `my.cmems-du.eu` 已被他人占用，勿用。海流选 merged-uv 的 utotal/vtotal（含潮流）；浪向 VMDR 为来向，流向为去向。

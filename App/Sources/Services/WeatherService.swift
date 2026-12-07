@@ -17,6 +17,18 @@ struct RouteWxRow: Identifiable {
     var wx: WxPoint
 }
 
+/// 风 / 气压的预报模式（Open-Meteo `models` 参数）。
+enum ForecastModel: String, CaseIterable, Identifiable {
+    case ecmwf = "ecmwf_ifs", aifs = "ecmwf_aifs025_single", gfs = "gfs_seamless", icon = "icon_seamless", cma = "cma_grapes_global"
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .ecmwf: "ECMWF IFS（默认）"; case .aifs: "ECMWF AIFS（AI 模式）"; case .gfs: "NCEP GFS"
+        case .icon: "DWD ICON"; case .cma: "CMA GRAPES（中国）"
+        }
+    }
+}
+
 /// 天气：风 / 气压来自 Open-Meteo 预报，浪 / 海流来自 Open-Meteo Marine（均为模式预报，不可用于导航）。
 /// 请求只含格点经纬度，不带任何个人信息；失败不影响海图。
 @MainActor
@@ -28,6 +40,8 @@ final class WeatherModel {
     var waves: Bool { didSet { UserDefaults.standard.set(waves, forKey: "wxWaves"); revision += 1; refreshSoon() } }
     var currents: Bool { didSet { UserDefaults.standard.set(currents, forKey: "wxCurrents"); revision += 1; refreshSoon() } }
     /// 预报时刻 = 现在 + N 小时（0…72，步长 3）。
+    /// 风 / 气压用哪个预报模式；浪 / 海流不受影响。
+    var model: ForecastModel { didSet { UserDefaults.standard.set(model.rawValue, forKey: "wxModel"); forecastUpdated = nil; refreshSoon() } }
     var hourOffset = 0 { didSet { if oldValue != hourOffset { refreshSoon() } } }
 
     private(set) var points: [WxPoint] = []
@@ -36,7 +50,13 @@ final class WeatherModel {
     private(set) var marineUpdated: Date?
     private(set) var forecastError: String?
     private(set) var marineError: String?
+    /// 浪 / 海流实际来自哪里："Copernicus Marine" 或回退的 "Open-Meteo Marine"。
+    private(set) var marineSource = "Copernicus Marine"
+    /// 中转地址（与气象导航同一台新加坡服务器）。只发送格点经纬度与时刻；设为空则直接用 Open-Meteo Marine。
+    var oceanRelay: String { didSet { UserDefaults.standard.set(oceanRelay, forKey: "oceanRelayURL"); marineUpdated = nil; refreshSoon() } }
+    static let defaultRelay = "https://relay.example.com:8443/api/v1/ocean"
     private(set) var busy = false
+    private(set) var marineFallbackNote: String?
 
     private(set) var routeRows: [RouteWxRow] = []
     private(set) var routeBusy = false
@@ -47,6 +67,8 @@ final class WeatherModel {
 
     init() {
         let d = UserDefaults.standard
+        model = ForecastModel(rawValue: d.string(forKey: "wxModel") ?? "") ?? .ecmwf
+        oceanRelay = d.string(forKey: "oceanRelayURL") ?? Self.defaultRelay
         show = d.object(forKey: "wxShow") as? Bool ?? false
         wind = d.object(forKey: "wxWind") as? Bool ?? true
         pressure = d.object(forKey: "wxPressure") as? Bool ?? false
@@ -82,12 +104,13 @@ final class WeatherModel {
     }()
 
     /// 逐小时数据 → 每个位置一个字典（`time` 为 unix 秒数组）。
-    private func fetch(base: String, lats: [Double], lons: [Double], vars: [String]) async throws -> [[String: [Any]]] {
+    private func fetch(base: String, lats: [Double], lons: [Double], vars: [String], models: String? = nil) async throws -> [[String: [Any]]] {
         func j(_ a: [Double]) -> String { a.map { String(format: "%.3f", $0) }.joined(separator: ",") }
         var u = URLComponents(string: base)!
         u.queryItems = [.init(name: "latitude", value: j(lats)), .init(name: "longitude", value: j(lons)),
                         .init(name: "hourly", value: vars.joined(separator: ",")), .init(name: "timeformat", value: "unixtime"),
                         .init(name: "forecast_days", value: "5"), .init(name: "wind_speed_unit", value: "kn")]
+        if let models { u.queryItems?.append(.init(name: "models", value: models)) }
         let (data, resp) = try await Self.session.data(from: u.url!)
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         let obj = try JSONSerialization.jsonObject(with: data)
@@ -111,7 +134,7 @@ final class WeatherModel {
         var fErr: String?, mErr: String?
         if forecast {
             do {
-                let hs = try await fetch(base: "https://api.open-meteo.com/v1/forecast", lats: lats, lons: lons, vars: ["wind_speed_10m", "wind_direction_10m", "pressure_msl"])
+                let hs = try await fetch(base: "https://api.open-meteo.com/v1/forecast", lats: lats, lons: lons, vars: ["wind_speed_10m", "wind_direction_10m", "pressure_msl"], models: model.rawValue)
                 for (i, h) in hs.enumerated() where i < pts.count {
                     guard let t = h["time"], let k = Self.idx(t, at: dates[i]) else { continue }
                     pts[i].windKn = Self.val(h, "wind_speed_10m", k); pts[i].windFrom = Self.val(h, "wind_direction_10m", k)
@@ -119,17 +142,58 @@ final class WeatherModel {
                 }
             } catch { fErr = "获取失败：\(error.localizedDescription)" }
         }
+        var marineNote: String?
         if marine {
-            do {
-                let hs = try await fetch(base: "https://marine-api.open-meteo.com/v1/marine", lats: lats, lons: lons, vars: ["wave_height", "wave_direction", "ocean_current_velocity", "ocean_current_direction"])
-                for (i, h) in hs.enumerated() where i < pts.count {
-                    guard let t = h["time"], let k = Self.idx(t, at: dates[i]) else { continue }
-                    pts[i].waveM = Self.val(h, "wave_height", k); pts[i].waveFrom = Self.val(h, "wave_direction", k)
-                    pts[i].curKn = Self.val(h, "ocean_current_velocity", k).map { $0 / 1.852 }; pts[i].curTo = Self.val(h, "ocean_current_direction", k)
-                }
-            } catch { mErr = "获取失败：\(error.localizedDescription)" }
+            var done = false
+            if let base = URL(string: oceanRelay), base.scheme == "https" {
+                do {
+                    try await relay(base, &pts, dates)
+                    done = true; marineSource = "Copernicus Marine"
+                } catch { marineNote = "Copernicus 中转不可用（\(Self.short(error))），已回退 Open-Meteo Marine" }
+            }
+            if !done {
+                do {
+                    let hs = try await fetch(base: "https://marine-api.open-meteo.com/v1/marine", lats: lats, lons: lons, vars: ["wave_height", "wave_direction", "ocean_current_velocity", "ocean_current_direction"])
+                    for (i, h) in hs.enumerated() where i < pts.count {
+                        guard let t = h["time"], let k = Self.idx(t, at: dates[i]) else { continue }
+                        pts[i].waveM = Self.val(h, "wave_height", k); pts[i].waveFrom = Self.val(h, "wave_direction", k)
+                        pts[i].curKn = Self.val(h, "ocean_current_velocity", k).map { $0 / 1.852 }; pts[i].curTo = Self.val(h, "ocean_current_direction", k)
+                    }
+                    marineSource = "Open-Meteo Marine"
+                } catch { mErr = "获取失败：\(error.localizedDescription)" }
+            }
+            if mErr == nil { marineFallbackNote = marineNote }
         }
         return (pts, fErr, mErr)
+    }
+
+    private static func short(_ e: Error) -> String {
+        if let u = e as? URLError { return u.code == .badServerResponse ? "服务端错误" : "网络不通" }
+        return (e as? RelayError)?.message ?? "解析失败"
+    }
+
+    struct RelayError: Error { var message: String }
+
+    /// Copernicus Marine 中转：GET points?lat=&lon=&t=（t 为 unix 秒），返回浪高 / 浪向 / 流速 / 流向。
+    private func relay(_ base: URL, _ pts: inout [WxPoint], _ dates: [Date]) async throws {
+        func j(_ a: [Double]) -> String { a.map { String(format: "%.3f", $0) }.joined(separator: ",") }
+        var u = URLComponents(url: base.appendingPathComponent("points"), resolvingAgainstBaseURL: false)!
+        u.queryItems = [.init(name: "lat", value: j(pts.map(\.lat))), .init(name: "lon", value: j(pts.map(\.lon))),
+                        .init(name: "t", value: dates.map { String(Int($0.timeIntervalSince1970)) }.joined(separator: ","))]
+        var req = URLRequest(url: u.url!, timeoutInterval: 45)
+        req.setValue(NaviUserAgent.value, forHTTPHeaderField: "User-Agent")
+        let (data, resp) = try await Self.session.data(for: req)
+        guard let h = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard h.statusCode == 200 else {
+            let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["detail"] as? String
+            throw RelayError(message: msg ?? "HTTP \(h.statusCode)")
+        }
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any], let arr = obj["points"] as? [[String: Any]], arr.count == pts.count
+        else { throw RelayError(message: "返回格式不对") }
+        func d(_ x: Any?) -> Double? { (x as? NSNumber)?.doubleValue }
+        for (i, p) in arr.enumerated() {
+            pts[i].waveM = d(p["waveM"]); pts[i].waveFrom = d(p["waveFrom"]); pts[i].curKn = d(p["curKn"]); pts[i].curTo = d(p["curTo"])
+        }
     }
 
     func refresh() async {

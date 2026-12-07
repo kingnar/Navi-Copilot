@@ -1,0 +1,50 @@
+import math
+import sys, pathlib
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+import pytest
+import ocean_core as oc
+
+NOW = 1_800_000_000.0
+
+def test_parse_ok_and_broadcast_time():
+    p = oc.parse_points("31.2,30.5", "122.5,123.5", str(NOW + 3600), now=NOW)
+    assert len(p) == 2 and p[0][2] == NOW + 3600 and p[1][1] == 123.5
+
+@pytest.mark.parametrize("lat,lon,t", [
+    ("1,2", "3", "1800000000"), ("x", "3", "1800000000"), ("95", "3", "1800000000"),
+    ("1", "190", "1800000000"), ("1", "3", str(NOW + 7 * 86400)), ("1", "3", str(NOW - 2 * 86400)),
+    ("1,2", "3,4", "1,2,3"), (",".join(["1"] * 41), ",".join(["2"] * 41), "1800000000"),
+])
+def test_parse_rejects(lat, lon, t):
+    with pytest.raises(oc.BadRequest):
+        oc.parse_points(lat, lon, t, now=NOW)
+
+def test_current_conversion():
+    kn, to = oc.current_to_kn_dir(0.0, 1.0)      # 向北 1 m/s
+    assert abs(kn - 1.94) < 0.01 and to == 0
+    kn, to = oc.current_to_kn_dir(1.0, 0.0)      # 向东
+    assert to == 90
+    kn, to = oc.current_to_kn_dir(-1.0, -1.0)    # 向西南
+    assert to == 225 and abs(kn - math.sqrt(2) * 1.944) < 0.01
+    assert oc.current_to_kn_dir(None, 1.0) == (None, None)
+    assert oc.current_to_kn_dir(float("nan"), 1.0) == (None, None)
+
+def test_time_key_rounds_to_step():
+    assert oc.time_key(10800 * 5 + 5000, 10800) == 10800 * 5
+    assert oc.time_key(10800 * 5 + 6000, 10800) == 10800 * 6
+
+def test_cache_ttl_and_ratelimit():
+    c = oc.TTLCache(ttl=10); c.put("a", 1, now=100)
+    assert c.get("a", now=105) == 1 and c.get("a", now=111) is None
+    r = oc.RateLimiter(2)
+    assert r.allow(now=0) and r.allow(now=1) and not r.allow(now=2) and r.allow(now=61)
+
+def test_compute_with_fake_sampler():
+    import app
+    app._cache = oc.TTLCache()
+    def fake(ds, vars_, pts):
+        if ds == oc.WAV_DATASET:
+            return [{"VHM0": 1.234, "VMDR": 200.0} for _ in pts]
+        return [{"utotal": 0.0, "vtotal": 0.5} for _ in pts]
+    r = app.compute([(31.0, 122.0, NOW)], sampler=fake)
+    assert r == [{"lat": 31.0, "lon": 122.0, "waveM": 1.23, "waveFrom": 200.0, "curKn": 0.97, "curTo": 0.0}]
