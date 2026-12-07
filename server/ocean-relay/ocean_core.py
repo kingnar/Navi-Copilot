@@ -13,6 +13,8 @@ import time
 from dataclasses import dataclass, field
 
 MAX_POINTS = 40
+MAX_SPAN_DEG = 25.0   # 单次请求经 / 纬度跨度上限，防一次拉取全球网格（审 P03）
+MAX_SLICES = 12
 MAX_AHEAD_S = 6 * 86400
 MAX_BEHIND_S = 86400
 MS_TO_KN = 1.0 / 0.514444
@@ -51,6 +53,10 @@ def parse_points(lat: str, lon: str, t: str, now: float | None = None) -> list[t
         if not (now - MAX_BEHIND_S <= c <= now + MAX_AHEAD_S):
             raise BadRequest("时间超出可查范围（过去 1 天到未来 6 天）")
         out.append((a, b, c))
+    if max(a for a, _, _ in out) - min(a for a, _, _ in out) > MAX_SPAN_DEG or max(b for _, b, _ in out) - min(b for _, b, _ in out) > MAX_SPAN_DEG:
+        raise BadRequest(f"请求范围过大（经纬度跨度须 ≤ {MAX_SPAN_DEG}°）")
+    if len({c for _, _, c in out}) > MAX_SLICES:
+        raise BadRequest(f"时间片过多（≤ {MAX_SLICES}）")
     return out
 
 

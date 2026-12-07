@@ -155,14 +155,14 @@ public struct OwnShipFusion: Sendable {
         if let hOrigin = kalmanOrigin, kalman.initialized, let tr = headings[hOrigin] {
             let age = now - tr.t
             let fresh = age <= Freshness.threshold(isVDO: hOrigin.isVDO, medianInterval: tr.median)
-            s.heading = Reading(value: kalman.headingExtrapolated(to: now), origin: hOrigin, source: tr.source,
+            s.heading = Reading(value: kalman.headingExtrapolated(to: fresh ? now : tr.t), origin: hOrigin, source: tr.source,
                                 ageSeconds: age, fresh: fresh)
         }
         // ROT：优先终端 ROT 语句；VDO 的 ±127 / 无值时不给定量；都没有则用滤波估计（仅当艏向新鲜）。
-        if let r = pick(rots, .rot, now), case .degPerMin = r.value {
+        if let r = pick(rots, .rot, now), r.fresh, case .degPerMin = r.value {
             s.rot = r
             s.rotSigmaDegPerMin = kalman.initialized ? kalman.rateSigmaDegPerMin : nil
-        } else if let r = pick(rots, .rot, now), case .fastTurn = r.value {
+        } else if let r = pick(rots, .rot, now), r.fresh, case .fastTurn = r.value {
             s.rot = r
         } else if let h = s.heading, h.fresh, kalman.initialized {
             s.rot = Reading(value: .degPerMin(kalman.rateDegPerMin), origin: h.origin, source: h.source,

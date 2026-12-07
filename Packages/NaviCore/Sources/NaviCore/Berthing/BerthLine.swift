@@ -37,7 +37,7 @@ public struct BerthLine: Codable, Sendable, Equatable, Identifiable {
 
     // MARK: 几何
 
-    struct Hit { var q: Vec2; var dir: Vec2; var dist: Double }
+    struct Hit { var q: Vec2; var dir: Vec2; var dist: Double; var beyondEnd: Bool }
 
     /// 最近线段上的最近点与该线段单位方向；退化线段（长度 0）跳过。
     static func nearest(_ pts: [Vec2], _ p: Vec2) -> Hit? {
@@ -48,7 +48,9 @@ public struct BerthLine: Codable, Sendable, Equatable, Identifiable {
             let t = max(0, min(1, (p - a).dot(ab) / l2))
             let q = a + ab * t
             let d = (p - q).length
-            if best == nil || d < best!.dist { best = Hit(q: q, dir: ab * (1 / l2.squareRoot()), dist: d) }
+            // 落在整条折线两端之外（沿延长线方向）：不是「穿越」泊位线
+            let beyond = (i == 0 && (p - a).dot(ab) / l2 < 0) || (i == pts.count - 2 && (p - a).dot(ab) / l2 > 1)
+            if best == nil || d < best!.dist { best = Hit(q: q, dir: ab * (1 / l2.squareRoot()), dist: d, beyondEnd: beyond) }
         }
         return best
     }
@@ -59,6 +61,10 @@ public struct BerthLine: Codable, Sendable, Equatable, Identifiable {
         guard let h = Self.nearest(pts, p) else { return nil }
         let n = Vec2(-h.dir.n, h.dir.e) * Double(waterSide)
         let mag = h.dist
+        if h.beyondEnd && mag > 1e-9 {
+            // 端点外：距离取到端点的欧氏距离（恒正，不因跨过延长线而变号），法线取端点指向 P 的方向，使接近速度 = 距离缩短速率（审 P04）
+            return (mag, h.dir, (p - h.q) * (1 / mag))
+        }
         let sign = (p - h.q).dot(n) >= 0 ? 1.0 : -1.0
         return (sign * mag, h.dir, n)
     }

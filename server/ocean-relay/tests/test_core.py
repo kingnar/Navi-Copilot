@@ -48,3 +48,16 @@ def test_compute_with_fake_sampler():
         return [{"utotal": 0.0, "vtotal": 0.5} for _ in pts]
     r = app.compute([(31.0, 122.0, NOW)], sampler=fake)
     assert r == [{"lat": 31.0, "lon": 122.0, "waveM": 1.23, "waveFrom": 200.0, "curKn": 0.97, "curTo": 0.0}]
+
+
+def test_parse_rejects_global_span():
+    # 审 P03：两个对角点不得换来整张全球网格
+    with pytest.raises(oc.BadRequest):
+        oc.parse_points("-80,90", "-180,180", "1000", now=1000)
+
+
+def test_parse_rejects_too_many_slices():
+    ts = ",".join(str(1000 + i * 3600) for i in range(13))
+    la = ",".join(["30"] * 13); lo = ",".join(["120"] * 13)
+    with pytest.raises(oc.BadRequest):
+        oc.parse_points(la, lo, ts, now=1000)

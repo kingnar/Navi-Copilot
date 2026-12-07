@@ -72,8 +72,7 @@ struct ContentView: View {
         case .background:
             guard model.isLive, bgTask == .invalid else { return }
             bgTask = UIApplication.shared.beginBackgroundTask(withName: "navi-link") { [model] in
-                MainActor.assumeIsolated { model.suspendForBackground() }
-                MainActor.assumeIsolated { endBG() }
+                Task { @MainActor in model.suspendForBackground(); endBG() }   // 回调不保证在主线程（审 P08）
             }
         case .active:
             endBG()
@@ -118,13 +117,13 @@ struct ContentView: View {
                 if let g = model.backgroundGap {
                     Label(g == .reconnecting ? "后台期间已断线，正在重连——读数为空或过期，勿使用" : "已重连：刚才有一段数据空档，读数已恢复",
                           systemImage: g == .reconnecting ? "wifi.exclamationmark" : "checkmark.circle.fill")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        .font(.caption.weight(.semibold)).foregroundStyle(settings.theme == .day ? Color.white : Color.black)
                         .padding(8).frame(maxWidth: .infinity, alignment: .leading)
                         .background(g == .reconnecting ? Color.red : Color.green.opacity(0.8), in: RoundedRectangle(cornerRadius: 8))
                 }
                 RoutePanelView(store: routes, settings: settings).frame(maxWidth: .infinity, alignment: .leading)
                 if model.berthMode && alarm.enabled && alarm.lowVolume {
-                    Label("系统音量过低，告警声音可能听不到——以画面告警为准", systemImage: "speaker.slash.fill").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                    Label("系统音量过低，告警声音可能听不到——以画面告警为准", systemImage: "speaker.slash.fill").font(.caption.weight(.semibold)).foregroundStyle(settings.theme == .day ? Color.white : Color.black)
                         .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.orange, in: RoundedRectangle(cornerRadius: 8))
                 }
                 if model.berthMode { BerthGaugeView(model: model, store: berths, settings: settings, alarm: alarm).frame(maxWidth: .infinity, alignment: .leading) }
@@ -145,19 +144,22 @@ struct ContentView: View {
     private var readout: some View {
         let s = model.snapshot
         return VStack(alignment: .leading, spacing: 2) {
-            line("HDG", s.heading.map { String(format: "%.0f°", $0.value) })
-            line("COG", s.velocity?.value.cogTrue.map { String(format: "%.0f°", $0) })
-            line("SOG", s.velocity?.value.sogKnots.map { Fmt.speed($0, settings.speed) })
+            // 过期读数不显示数值（FMEA #1：不得用旧值冒充当前）
+            line("HDG", s.heading.flatMap { $0.fresh ? String(format: "%.0f°", $0.value) : nil }, stale: s.heading.map { !$0.fresh } ?? false)
+            line("COG", s.velocity.flatMap { $0.fresh ? $0.value.cogTrue.map { String(format: "%.0f°", $0) } : nil }, stale: s.velocity.map { !$0.fresh } ?? false)
+            line("SOG", s.velocity.flatMap { $0.fresh ? $0.value.sogKnots.map { Fmt.speed($0, settings.speed) } : nil }, stale: s.velocity.map { !$0.fresh } ?? false)
             if let w = model.stwKnots { line("STW", Fmt.speed(w, settings.speed)) }
+            #if DEBUG
             Text(String(format: "%.0f fps", fps)).font(.caption2).foregroundStyle(.secondary)
+            #endif
         }
         .font(.callout.monospacedDigit())
         .padding(8)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
     }
 
-    private func line(_ k: String, _ v: String?) -> some View {
-        HStack { Text(k).foregroundStyle(.secondary).frame(width: 36, alignment: .leading); Text(v ?? "—") }
+    private func line(_ k: String, _ v: String?, stale: Bool = false) -> some View {
+        HStack { Text(k).foregroundStyle(.secondary).frame(width: 36, alignment: .leading); Text(v ?? (stale ? "过期" : "—")).foregroundStyle(stale ? Color.orange : Color.primary) }
     }
 
     private var controls: some View {
@@ -184,7 +186,7 @@ struct ContentView: View {
                 Image(systemName: berth ? "ferry.fill" : "steeringwheel").font(.system(size: 20))
                 Text(berth ? "靠泊" : "航行").font(.system(size: 10, weight: .bold))
             }
-            .foregroundStyle(berth ? Color.white : Color.primary)
+            .foregroundStyle(berth ? (settings.theme == .day ? Color.white : Color.black) : Color.primary)
             .frame(width: 44, height: 44)
             .background(berth ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.regularMaterial), in: RoundedRectangle(cornerRadius: 10))
         }

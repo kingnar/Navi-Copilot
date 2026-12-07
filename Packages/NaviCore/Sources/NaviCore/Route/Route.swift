@@ -63,7 +63,8 @@ public enum RouteImporter {
         let p = XMLParser(data: data)
         p.shouldResolveExternalEntities = false
         p.delegate = h
-        guard p.parse() || h.failure == nil, h.failure == nil else { throw h.failure ?? .notXML }
+        let ok = p.parse()
+        guard ok, h.failure == nil else { throw h.failure ?? .notXML }   // 截断 / 语法错误不得静默放行（审 P12）
         guard !h.routes.isEmpty else { throw RouteImportError.noWaypoints }
         return h.routes
     }

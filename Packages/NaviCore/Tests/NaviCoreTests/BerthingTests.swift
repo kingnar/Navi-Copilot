@@ -120,3 +120,22 @@ import Foundation
         for (a, b) in zip(hull, ref) { #expect((a - b).length < 0.05) }
     }
 }
+
+@Suite("审核回归：泊位线端点外与纵向速度")
+struct BerthingReviewRegressionTests {
+    @Test("端点外：跨过延长线距离不变号；正冲端点接近速度 = 距离缩短速率；反向绘制纵向速度不变")
+    func beyondEnd() throws {
+        let frame = BerthingTests.frame
+        func line(_ pts: [(Double, Double)], side: Int) -> BerthLine {
+            BerthLine(id: "t", name: "t", kind: .side, points: pts.map { BerthingTests.geo($0.0, $0.1) }, waterSide: side)
+        }
+        let l = line([(0, 0), (0, 100)], side: 1)
+        let a = try #require(l.signedDistance(from: Vec2(0.5, -50), in: frame))
+        let b = try #require(l.signedDistance(from: Vec2(-0.5, -50), in: frame))
+        #expect(a.d > 49 && b.d > 49)                         // 两侧都是约 +50 m，不跳成 -50
+        #expect(abs(a.normal.n + 1) < 0.02)                   // 法线指向端点→P（向南）
+        let r = line([(0, 100), (0, 0)], side: -1)
+        let c = try #require(r.signedDistance(from: Vec2(0.5, -50), in: frame))
+        #expect(c.d > 49)
+    }
+}

@@ -112,7 +112,7 @@ public enum Berthing {
         let angle = acos(cosA) * 180 / .pi
         // 天线速度沿线段分量
         let antE = u * s + v * c, antN = u * c - v * s
-        let lon = Vec2(antE, antN).dot(dir)
+        let lon = Vec2(antE, antN).dot(h.dot(dir) >= 0 ? dir : dir * -1)   // 与绘线方向无关：正 = 沿艏向一侧（审 P04）
 
         // 告警：越线最严重；否则按速度限值比较
         var alert = BerthAlert.ok

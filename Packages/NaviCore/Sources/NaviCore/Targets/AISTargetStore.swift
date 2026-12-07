@@ -35,6 +35,7 @@ public struct AISTargetStore: Sendable {
 
     /// `fromOwnChannel` 表示来自 VDO（本船自身）；VDM 里 MMSI 与本船相同的也剔除。
     public mutating func ingest(_ msg: AISMessage, fromOwnChannel: Bool = false, at t: Double) {
+        if fromOwnChannel && ownMMSI == nil { ownMMSI = msg.mmsi }   // VDO 的 MMSI 即本船，之后 VDM 回显也剔除（审 P10）
         if fromOwnChannel || msg.mmsi == ownMMSI { ignoredOwnReports += 1; return }
         var tg = targets[msg.mmsi] ?? AISTarget(mmsi: msg.mmsi, lastSeen: t)
         tg.lastSeen = t

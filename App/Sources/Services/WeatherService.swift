@@ -171,7 +171,7 @@ final class WeatherModel {
                     for (i, h) in hs.enumerated() where i < pts.count {
                         guard let t = h["time"], let k = Self.idx(t, at: dates[i]) else { continue }
                         pts[i].waveM = Self.val(h, "wave_height", k); pts[i].waveFrom = Self.val(h, "wave_direction", k)
-                        pts[i].curKn = Self.val(h, "ocean_current_velocity", k).map { $0 / 1.852 }; pts[i].curTo = Self.val(h, "ocean_current_direction", k)
+                        pts[i].curKn = Self.val(h, "ocean_current_velocity", k)   /* wind_speed_unit=kn 已使海流为节，勿再换算（审 P05） */; pts[i].curTo = Self.val(h, "ocean_current_direction", k)
                     }
                     marineSource = "Open-Meteo Marine"
                 } catch { mErr = "获取失败：\(error.localizedDescription)" }

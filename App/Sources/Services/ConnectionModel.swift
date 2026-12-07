@@ -70,6 +70,7 @@ final class ConnectionModel {
         host = p.host ?? host
         port = String(p.port)
         sourceName = p.name
+        useUDP = (p.transport == .udp)
     }
 
     func connect() {
@@ -277,10 +278,11 @@ final class ConnectionModel {
         let snap = fusion.snapshot(at: t)
         var rows: [TargetRow] = []
         var own: MotionState?
-        if let pos = snap.position?.value {
+        // 位置 / 速度任一过期则不做本船 CPA 评估，艏向过期按未知处理（FMEA #1，审 P01）
+        if let pos = snap.position?.value, snap.position?.fresh == true, snap.velocity?.fresh == true {
             own = MotionState(lat: pos.latitude, lon: pos.longitude,
                               sogKnots: snap.velocity?.value.sogKnots ?? 0, cogDeg: snap.velocity?.value.cogTrue ?? 0,
-                              headingDeg: snap.heading?.value, dims: ownDims)
+                              headingDeg: snap.heading?.fresh == true ? snap.heading?.value : nil, dims: ownDims)
             let list = includeTargets ? Array(store.targets.values) : []
             let assess = Dictionary(uniqueKeysWithValues: RiskAssessor.assess(own: own!, targets: list, berthMode: berthMode).map { ($0.mmsi, $0) })
             rows = list.compactMap { tg in
@@ -307,7 +309,7 @@ final class ConnectionModel {
         guard let v = s.velocity, v.fresh, let sog = v.value.sogKnots, let cog = v.value.cogTrue else { return (nil, "航速 / 航向过期") }
         guard let h = s.heading, h.fresh else { return (nil, "艏向过期") }
         let rot = (s.rot?.fresh == true) ? s.rot?.value : nil
-        let rotOrigin = s.rot?.origin ?? .ownAIS
+        let rotOrigin = (s.rot?.fresh == true ? s.rot?.origin : nil) ?? .ownAIS
         var grade: BerthPrecision = (h.origin == .ownAIS && rotOrigin == .ownAIS) ? .aisLevel : .uncalibrated
         // 终端级：终端 ROT 在线，且零偏校核已收敛并在容差内（SPEC 审 P08）
         if rotOrigin == .terminalROT, case .converged(_, _, true) = rotCheck.evaluate(at: now) { grade = .terminalLevel }
