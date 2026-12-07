@@ -45,3 +45,5 @@
 - 官方 485 站潮汐（NMDIS）在国内网络下常空白 / 超时 / 半截响应；weather-briefing 的新加坡中转 `https://relay.example.com:8443/api/v1/tide/{ports,data}` 不需要客户端口令，返回已解析 JSON；官方不可达或超出可查范围时它会改回「调和推算」（字段 `offline_harmonic`），Navi 端必须识别并拒收，不能当官方数据。
 - DEBUG 验收钩子：`-debugCamera "lat,lon,zoom"` 把镜头摆到指定位置；`-owSeascape YES` 等 Bool 参数要写 YES/NO 且 UserDefaults 持久值会覆盖默认，截图前先确认设置。
 - Copernicus Marine（2026-12-07）：STAC 元数据公开，但 ARCO Zarr 数据块无凭证即 403，手机端不可直连（Zarr+blosc+临时凭证），故走服务器中转（`server/ocean-relay/`）；旧域名 `my.cmems-du.eu` 已被他人占用，勿用。海流选 merged-uv 的 utotal/vtotal（含潮流）；浪向 VMDR 为来向，流向为去向。
+- ocean-relay 实测（2026-12-07）：venv 必须装 scipy（xarray `interp` 依赖，缺则报 ModuleNotFoundError 被包成「取数失败」）；`open_dataset` 是懒加载，逐点 `interp` 会逐点发请求（20 点 58 s），先 `sel(time).load()` 每时间片一次再内存插值降到 19 s；接口 `t` 是 Unix 秒（非 ISO）；App 中转请求超时设 90 s。登录凭证只由用户在服务器上自己输入。
+- `scripts/build_ipa.sh` 版本号是位置参数（`build_ipa.sh 0.9.2`），写 `--version` 或不传会产出错名 IPA；`release.sh` 要求工作区干净才能 dry-run。
