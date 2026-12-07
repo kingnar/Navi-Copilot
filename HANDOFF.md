@@ -66,6 +66,7 @@
 - v0.8.4（2026-12-07，未打 tag）：按用户决定把 CaptMate 前 5 项在线海图纳入内置——Open Waters Seamap / Seascape 作为矢量底图样式（模拟器验证可渲染，带「不得用于航行」警告），MapTiler 卫星入目录需自备密钥；NOAA 与 OpenFreeMap 早已内置。OpenSeaMap / OSM / Esri 由用户自行添加自定义源。
 - v0.8.6（2026-12-07，未打 tag）：底图选择抽成 BaseStylePicker（设置页与海图图层页共用）；Open Waters 两开关可同时开（Seamap 样式内含 Seascape 图层，按 id 切显隐）；MapTiler 8 项 + Keychain 密钥 + 保存。**MapTiler 未用真实密钥实测**，真机填密钥后需逐项看一遍（尤其 Vector、Custom 与 ocean-v4/topo-v4/base-v4 是否可用）。
 - v0.9.1（2026-12-07，未打 tag）：风/气压可选模式（默认 ECMWF）；浪/海流接 Copernicus Marine 中转（oci-sg:/opt/ocean-relay，已部署，**待用户在服务器执行 copernicusmarine login 后才有数据**，未登录时 App 回退 Open-Meteo）。
+- v0.9.2（2026-12-07，未打 tag）：Copernicus 中转已登录并实测通过（新加坡 / 长江口数值合理，20 点首次 ~19 s，缓存命中即时，内存峰值低）；补 scipy、改批量加载；App 超时 90 s。模拟器已确认 App 数据源「Copernicus Marine」显示绿色更新成功。
 - v0.9.0（2026-12-07，未打 tag）：补齐 CaptMate 对照缺项——天气图层 / 沿线天气与 ETA（Open-Meteo）、航线反转 / 下一点 / 到达圈 / 到达告警 / 目标 ETA、本船轨迹、STW、ROT 声音；模式按钮换图标。未做：Copernicus 海流（需账号）、等压线（仅格点读数）、MET Norway 源。
 - v0.8.12（2026-12-07，未打 tag）：显示模式 白天/夜晚/红光/自动（模拟器验证自动随系统深浅色、红光）。
 - v0.8.11（2026-12-07，未打 tag）：图层页统一为左侧圆圈选择，去掉右侧开关；自定义源「作为底图」移入编辑表单（模拟器已验证）。

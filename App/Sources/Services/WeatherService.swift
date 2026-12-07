@@ -180,7 +180,7 @@ final class WeatherModel {
         var u = URLComponents(url: base.appendingPathComponent("points"), resolvingAgainstBaseURL: false)!
         u.queryItems = [.init(name: "lat", value: j(pts.map(\.lat))), .init(name: "lon", value: j(pts.map(\.lon))),
                         .init(name: "t", value: dates.map { String(Int($0.timeIntervalSince1970)) }.joined(separator: ","))]
-        var req = URLRequest(url: u.url!, timeoutInterval: 45)
+        var req = URLRequest(url: u.url!, timeoutInterval: 90)
         req.setValue(NaviUserAgent.value, forHTTPHeaderField: "User-Agent")
         let (data, resp) = try await Self.session.data(for: req)
         guard let h = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }

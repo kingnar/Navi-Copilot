@@ -41,17 +41,22 @@ def sample_dataset(dataset_id: str, variables: list[str], pts: list[tuple[float,
     bbox = (min(lons) - pad, max(lons) + pad, min(lats) - pad, max(lats) + pad)
     ds = _open(dataset_id, variables, bbox, min(ts) - 7200, max(ts) + 7200)
     out: list[dict[str, float | None]] = []
+    slices: dict[float, object] = {}   # 每个时间片只下载一次，之后在内存里插值
     for la, lo, t in pts:
-        tt = np.datetime64(int(t), "s")
-        sl = ds.sel(time=tt, method="nearest")
-        if "elevation" in sl.dims:
-            sl = sl.isel(elevation=0)
+        if t not in slices:
+            sl = ds.sel(time=np.datetime64(int(t), "s"), method="nearest")
+            if "elevation" in sl.dims:
+                sl = sl.isel(elevation=0)
+            slices[t] = sl.load()
+        sl = slices[t]
         row: dict[str, float | None] = {}
         for v in variables:
             val = oc.clean(sl[v].interp(latitude=la, longitude=lo, method="linear").values)
             if val is None:
-                near = sl[v].sel(latitude=la, longitude=lo, method="nearest", tolerance=0.1) if True else None
-                val = oc.clean(near.values) if near is not None else None
+                try:
+                    val = oc.clean(sl[v].sel(latitude=la, longitude=lo, method="nearest", tolerance=0.1).values)
+                except KeyError:
+                    val = None
             row[v] = val
         out.append(row)
     return out
