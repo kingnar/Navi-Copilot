@@ -35,7 +35,7 @@ public struct OfficialDayData: Codable, Sendable, Equatable {
 }
 
 public enum OfficialTideError: Error, Equatable, LocalizedError {
-    case incompletePortList(Int), formatUnknown, limited7Days, limited30Days, serverCode(Int), noData, hourlyIncomplete, badPortCode
+    case incompletePortList(Int), formatUnknown, limited7Days, limited30Days, serverCode(Int), noData, hourlyIncomplete, badPortCode, relayUnavailableData
     public var errorDescription: String? {
         switch self {
         case .incompletePortList(let n): "官方港口清单响应不完整（只解析到 \(n) 个站点）"
@@ -46,6 +46,7 @@ public enum OfficialTideError: Error, Equatable, LocalizedError {
         case .noData: "官方暂无该港口当日潮汐数据"
         case .hourlyIncomplete: "官方逐时潮汐数据不完整"
         case .badPortCode: "站点代码格式无效"
+        case .relayUnavailableData: "中转服务只有离线推算、没有该日官方数据"
         }
     }
 }
@@ -146,5 +147,38 @@ public enum OfficialTideParser {
                                coordinate: str(report["Coordinate"])?.split(whereSeparator: \.isWhitespace).joined(separator: " "),
                                benchmark: str(report["Benchmark"]), timezoneOffsetMin: timezoneOffsetMin(fromTimeArea: area),
                                hourlyCm: hourly, extremes: extremes, fetchedAt: nil)
+    }
+
+    // MARK: 新加坡中转服务（weather-briefing 的 /api/v1/tide/*）
+
+    /// 中转服务的港口清单：`{"ok":true,"ports":[{"code","name","datatype"}]}`。
+    public static func parseRelayPorts(_ data: Data) throws -> [OfficialPort] {
+        guard let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let arr = j["ports"] as? [[String: Any]] else { throw OfficialTideError.formatUnknown }
+        var out: [OfficialPort] = [], seen = Set<String>()
+        for p in arr {
+            guard let c = (p["code"] as? String)?.trimmingCharacters(in: .whitespaces).uppercased(), validPortCode(c),
+                  let n = (p["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty, seen.insert(c).inserted else { continue }
+            out.append(OfficialPort(code: c, name: n))
+        }
+        guard out.count > 100 else { throw OfficialTideError.incompletePortList(out.count) }
+        return out
+    }
+
+    /// 中转服务的逐日数据。服务端在官方不可达或超出可查范围时会改用内置调和分潮推算（`offline_harmonic`），
+    /// 那不是官方数据，必须当作「无官方数据」处理，不能混进「官方」曲线。
+    public static func parseRelayDay(_ data: Data, portCode: String, isoDate: String) throws -> OfficialDayData {
+        guard let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw OfficialTideError.formatUnknown }
+        if (j["offline_harmonic"] as? Bool) == true || ((j["evidence_tag"] as? String)?.contains("调和推算") ?? false) { throw OfficialTideError.relayUnavailableData }
+        guard (j["ok"] as? Bool) == true, let hr = j["hourly_cm"] as? [Any], hr.count >= 24 else { throw OfficialTideError.formatUnknown }
+        let hourly: [Double?] = (0..<24).map { (hr[$0] as? NSNumber)?.doubleValue }
+        guard hourly.compactMap({ $0 }).count >= 12 else { throw OfficialTideError.hourlyIncomplete }
+        let ex: [OfficialExtreme] = ((j["extremes"] as? [[String: Any]]) ?? []).compactMap {
+            guard let t = $0["time"] as? String, let h = ($0["height_cm"] as? NSNumber)?.doubleValue, let ty = $0["type"] as? String else { return nil }
+            return OfficialExtreme(time: t, heightCm: h, isHigh: ty == "high")
+        }
+        func str(_ k: String) -> String? { (j[k] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return OfficialDayData(portCode: portCode, portName: str("port_name") ?? "", date: isoDate, coordinate: str("coordinate"),
+                               benchmark: str("benchmark"), timezoneOffsetMin: (j["timezone_offset_min"] as? NSNumber)?.intValue,
+                               hourlyCm: hourly, extremes: ex, fetchedAt: nil)
     }
 }

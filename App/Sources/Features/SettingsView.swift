@@ -15,9 +15,6 @@ struct SettingsView: View {
                 Picker("距离", selection: $settings.distance) { ForEach(DistanceUnit.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
                 Picker("速度", selection: $settings.speed) { ForEach(SpeedUnit.allCases) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
             }
-            Section("底图样式") {
-                BaseStylePicker(settings: settings)
-            }
             Section("缓存") {
                 Picker("环境缓存上限", selection: $settings.cacheMB) { ForEach([0, 50, 200, 500], id: \.self) { Text($0 == 0 ? "关闭" : "\($0) MB").tag($0) } }
                     .onChange(of: settings.cacheMB) { applyCache(settings.cacheMB) }

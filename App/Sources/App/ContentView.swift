@@ -43,7 +43,7 @@ struct ContentView: View {
         .onChange(of: scenePhase) { handlePhase(scenePhase) }
         .onChange(of: model.link) { UIApplication.shared.isIdleTimerDisabled = model.isLive }
         .onChange(of: charts.revision) { controller.applyCharts() }
-        .onChange(of: tiles.layers) { controller.setTileLayers(tiles.resolved()) }
+        .onChange(of: tiles.layers) { controller.setTileLayers(tiles.resolved()); sync() }
         .onChange(of: settings.theme) { sync() }
         .onChange(of: settings.orientation) { sync() }
         .onChange(of: settings.follow) { sync() }
@@ -88,7 +88,7 @@ struct ContentView: View {
             if let k = MapTilerKey.saved { m = m.replacingOccurrences(of: k, with: "***") }
             settings.styleNote = m; settings.baseStyle = .offline
         }
-        controller.selection = settings.styleSelection()
+        controller.selection = settings.styleSelection(rasterBase: tiles.baseLayer != nil)
         controller.frameLog = { fps = $0 }
     }
 
@@ -126,7 +126,7 @@ struct ContentView: View {
 
     /// 许可要求的署名：常显，不藏在开关后面。
     private var attribution: String? {
-        let a = Array(Set(tiles.layers.map(\.spec.attribution).filter { !$0.isEmpty } + [settings.styleSelection().attribution].compactMap { $0 })).sorted()
+        let a = Array(Set(tiles.activeLayers.map(\.spec.attribution).filter { !$0.isEmpty } + [settings.styleSelection(rasterBase: tiles.baseLayer != nil).attribution].compactMap { $0 })).sorted()
         return a.isEmpty ? nil : a.joined(separator: "｜")
     }
 

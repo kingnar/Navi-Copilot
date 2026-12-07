@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// 底图选择（设置页与「海图图层」页共用）：离线 / OpenFreeMap / Open Waters（两个样式可同时选）/ MapTiler（8 项，可保存）。
+/// 底图选择（只在「海图图层」页）：离线 / OpenFreeMap / Open Waters（两个样式可同时选）/ MapTiler（8 项，可保存）。
+/// 与目录里的栅格底图（OSM、天地图影像、自定义底图）互斥：选这里任何一项都会关掉栅格底图。
 struct BaseStylePicker: View {
     @Bindable var settings: AppSettings
+    let store: TileLayerStore
     @State private var keyDraft = ""
     @State private var mapDraft: MapTilerMap = .satellite
     @State private var customDraft = ""
@@ -10,12 +12,25 @@ struct BaseStylePicker: View {
     @State private var saved: String?
     @State private var loaded = false
 
+    private func selected(_ b: BaseStyle) -> Bool { store.baseLayer == nil && settings.baseStyle == b }
+
     var body: some View {
-        Picker("底图", selection: $settings.baseStyle) { ForEach(BaseStyle.allCases) { Text($0.title).tag($0) } }
-            .pickerStyle(.inline).labelsHidden()
-        if settings.baseStyle == .openWaters { openWaters }
-        if settings.baseStyle == .mapTiler { mapTiler }
-        if settings.baseStyle != .offline {
+        ForEach(BaseStyle.allCases) { b in
+            Button {
+                store.clearBase()
+                settings.baseStyle = b
+            } label: {
+                HStack {
+                    Image(systemName: selected(b) ? "largecircle.fill.circle" : "circle").foregroundStyle(selected(b) ? Color.accentColor : .secondary)
+                    Text(b.title).foregroundStyle(.primary)
+                    Spacer()
+                }
+            }
+            .buttonStyle(.plain)
+            if selected(b) && b == .openWaters { openWaters }
+            if selected(b) && b == .mapTiler { mapTiler }
+        }
+        if store.baseLayer == nil && settings.baseStyle != .offline {
             Text("在线矢量底图需要联网，船上连插头 WiFi 时不可用；夜间 / 暮色红光模式暂不作用于在线底图，夜航请用离线底图。").font(.caption).foregroundStyle(.orange)
         }
         if let n = settings.styleNote { Text(n).font(.caption).foregroundStyle(.red) }

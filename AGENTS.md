@@ -41,3 +41,6 @@
 - 在线条款事实（2026-12-07）：OSM 禁离线 / 预取；OpenFreeMap 离线 ≤3000 瓦片、≤50 MB、≤4 并发、唯一 UA、用户逐次发起（MapLibre 公共 API 无法限并发，故未做离线包）；NOAA 海图公有领域但服务声明不适用于航行；天地图无官方条款依据。详见 `docs/spec/TILE_SOURCES.md`。
 - S-57 实测事实（2026-12-07，NOAA 样例）：DR 前导的 fcl 位（字节 10–11）真实文件里是空格，解析须容错；DSSI 记录计数 NOGR 不含 NOMR，要素总数 = NOGR+NOMR+NOCR+NOLR；NOAA ENC 无 FACE 记录（NOFA=0），面几何全靠边拼环；MapLibre 7.1.0 的 symbol 图层在 `asset://` 字形缺失时静默不显示文字（无报错），字形目录名避免空格；GeoJSON 里 Polygon 要素也会被 line 图层描边，边界线须单独输出带标记属性的线要素再用 predicate 过滤。
 - 模拟器验收：`simctl` 不能点文件选择器，导入类功能用「播种 Application Support + 缓存版本过期触发重建」验证；App 启动后须等界面加载完再点，否则点击落空。
+- MapLibre Native 7.1.0 与新版样式规范的差异（2026-12-07，Open Waters Seamap 实测）：① 图层 `filter` 里出现 `["zoom"]`（含 step / `>=`）→ 该层解析失败且**静默丢弃**（日志无报错，只能用 `style.layer(withIdentifier:)` 查是否存在），改法是按阈值拆成 minzoom/maxzoom 级别段并代入常数；② `sprite` 若是数组只取第一个；③ `icon-overlap` / `text-overlap`（always/never）不识别，要转成 `*-allow-overlap` 布尔。补丁逻辑在 `App/Sources/Map/BaseStyle.swift` 的 `OpenWatersStyle`。排查方法：加载后遍历检查关键图层 id 是否存在。
+- 官方 485 站潮汐（NMDIS）在国内网络下常空白 / 超时 / 半截响应；weather-briefing 的新加坡中转 `https://relay.example.com:8443/api/v1/tide/{ports,data}` 不需要客户端口令，返回已解析 JSON；官方不可达或超出可查范围时它会改回「调和推算」（字段 `offline_harmonic`），Navi 端必须识别并拒收，不能当官方数据。
+- DEBUG 验收钩子：`-debugCamera "lat,lon,zoom"` 把镜头摆到指定位置；`-owSeascape YES` 等 Bool 参数要写 YES/NO 且 UserDefaults 持久值会覆盖默认，截图前先确认设置。

@@ -5,10 +5,26 @@ import NaviCore
 struct ActiveLayer: Codable, Identifiable, Equatable {
     var spec: TileSourceSpec
     var isCustom: Bool
+    /// 底图（互斥）还是叠加层。
+    var isBase = false
+    /// 自定义源关掉时不删除，只是停用；内置源关掉即移除。
+    var enabled = true
     var id: String { spec.id }
+
+    init(spec: TileSourceSpec, isCustom: Bool, isBase: Bool = false, enabled: Bool = true) {
+        self.spec = spec; self.isCustom = isCustom; self.isBase = isBase; self.enabled = enabled
+    }
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        spec = try c.decode(TileSourceSpec.self, forKey: .spec)
+        isCustom = try c.decode(Bool.self, forKey: .isCustom)
+        isBase = try c.decodeIfPresent(Bool.self, forKey: .isBase) ?? (TileCatalog.all.first { $0.id == spec.id }?.isBase ?? false)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+    }
 }
 
-/// 已启用的瓦片图层（自下而上）与自定义源。密钥不在这里，走 Keychain。
+/// 已启用的瓦片图层与自定义源。密钥不在这里，走 Keychain。
+/// 规则：底图互斥（含 App 内置的矢量底图——选了任何一个底图，其余自动关闭）；叠加层不互斥，自由叠在底图上。
 @MainActor
 @Observable
 final class TileLayerStore {
@@ -21,31 +37,68 @@ final class TileLayerStore {
         // 验收钩子：`-tileLayersJSON '<JSON>'` 启动参数可直接注入图层（仅 DEBUG 构建）。
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "-tileLayersJSON"), i + 1 < args.count, let d = args[i + 1].data(using: .utf8) {
-            do { layers = try JSONDecoder().decode([ActiveLayer].self, from: d); return }
+            do { layers = Self.normalized(try JSONDecoder().decode([ActiveLayer].self, from: d)); return }
             catch { NSLog("[TileLayerStore] tileLayersJSON 解码失败：%@", String(describing: error)) }
         }
         #endif
-        if let d = UserDefaults.standard.data(forKey: "tileLayers"), let l = try? JSONDecoder().decode([ActiveLayer].self, from: d) { layers = l }
+        if let d = UserDefaults.standard.data(forKey: "tileLayers"), let l = try? JSONDecoder().decode([ActiveLayer].self, from: d) { layers = Self.normalized(l) }
         else { layers = [] }
+    }
+
+    /// 旧版本可能同时开着多个「底图」类图层：只保留最后一个启用的。
+    private static func normalized(_ l: [ActiveLayer]) -> [ActiveLayer] {
+        var out = l
+        let enabledBases = out.indices.filter { out[$0].isBase && out[$0].enabled }
+        for i in enabledBases.dropLast() {
+            if out[i].isCustom { out[i].enabled = false } else { out[i].enabled = false }
+        }
+        return out.filter { $0.isCustom || $0.enabled }
     }
 
     private func save() { UserDefaults.standard.set(try? JSONEncoder().encode(layers), forKey: "tileLayers") }
 
-    func isOn(_ id: String) -> Bool { layers.contains { $0.id == id } }
+    func isOn(_ id: String) -> Bool { layers.contains { $0.id == id && $0.enabled } }
+    /// 当前启用的栅格底图（nil = 用上方的矢量 / 离线底图）。
+    var baseLayer: ActiveLayer? { layers.first { $0.isBase && $0.enabled } }
+    var activeLayers: [ActiveLayer] { layers.filter(\.enabled) }
 
-    func toggle(_ spec: TileSourceSpec, custom: Bool = false) {
-        if let i = layers.firstIndex(where: { $0.id == spec.id }) { layers.remove(at: i) }
-        else { layers.append(ActiveLayer(spec: spec, isCustom: custom)) }
+    /// 叠加层开关。
+    func toggleOverlay(_ spec: TileSourceSpec, custom: Bool = false) {
+        if let i = layers.firstIndex(where: { $0.id == spec.id }) {
+            if custom { layers[i].enabled.toggle() } else { layers.remove(at: i) }
+        } else { layers.append(ActiveLayer(spec: spec, isCustom: custom)) }
     }
 
-    func upsertCustom(_ spec: TileSourceSpec) {
-        if let i = layers.firstIndex(where: { $0.id == spec.id }) { layers[i].spec = spec } else { layers.append(ActiveLayer(spec: spec, isCustom: true)) }
+    /// 关掉所有栅格底图（切回矢量 / 离线底图时用）。
+    func clearBase() {
+        for i in layers.indices where layers[i].isBase && layers[i].enabled { layers[i].enabled = false }
+        layers.removeAll { $0.isBase && !$0.isCustom && !$0.enabled }
     }
 
-    /// 导入 MBTiles：复制进 Application Support，读元数据后加为自定义图层。
+    /// 选定栅格底图：其余底图（包括矢量底图，由调用方另行处理）自动关闭。
+    func selectBase(_ spec: TileSourceSpec, custom: Bool = false) {
+        clearBase()
+        if let i = layers.firstIndex(where: { $0.id == spec.id }) { layers[i].isBase = true; layers[i].enabled = true; layers[i].spec = spec }
+        else { layers.insert(ActiveLayer(spec: spec, isCustom: custom, isBase: true), at: 0) }
+    }
+
+    /// 自定义源：保存（新建或修改），并指定它是底图还是叠加层。
+    func upsertCustom(_ spec: TileSourceSpec, isBase: Bool) {
+        if isBase { selectBase(spec, custom: true); return }
+        if let i = layers.firstIndex(where: { $0.id == spec.id }) { layers[i].spec = spec; layers[i].isBase = false }
+        else { layers.append(ActiveLayer(spec: spec, isCustom: true)) }
+    }
+
+    /// 自定义源改类型（底图 ↔ 叠加）。改成底图且它正开着时，立即成为当前底图。
+    func setCustomRole(_ id: String, base: Bool) {
+        guard let i = layers.firstIndex(where: { $0.id == id && $0.isCustom }) else { return }
+        if base { selectBase(layers[i].spec, custom: true) } else { layers[i].isBase = false }
+    }
+
+    /// 导入 MBTiles：复制进 Application Support，读元数据后加为自定义叠加层。
     func importMBTiles(from url: URL) throws {
         let spec = try MBTilesLibrary.importFile(url)
-        upsertCustom(spec)
+        upsertCustom(spec, isBase: false)
     }
 
     func removeCustom(_ spec: TileSourceSpec) {
@@ -64,7 +117,7 @@ final class TileLayerStore {
     func resolved() -> [(spec: TileSourceSpec, tiles: ResolvedTiles)] {
         var out: [(TileSourceSpec, ResolvedTiles)] = []
         var errs: [String: String] = [:]
-        for l in layers {
+        for l in activeLayers.filter(\.isBase) + activeLayers.filter({ !$0.isBase }) {
             if l.spec.urlTemplate.hasPrefix(MBTilesLibrary.scheme) {
                 do {
                     let mb = try MBTilesLibrary.open(l.spec.urlTemplate)

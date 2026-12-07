@@ -12,10 +12,12 @@ public struct CatalogEntry: Sendable, Equatable, Identifiable, Codable {
     public var offlineAllowed: Bool
     public var coverage: String
     public var note: String
+    /// 底图（互斥，同一时刻只能选一个）还是叠加层（可任意多选，叠在底图上）。
+    public var isBase: Bool
 
-    public init(spec: TileSourceSpec, group: CatalogGroup, termsVerified: Bool, offlineAllowed: Bool, coverage: String, note: String) {
+    public init(spec: TileSourceSpec, group: CatalogGroup, termsVerified: Bool, offlineAllowed: Bool, coverage: String, note: String, isBase: Bool = false) {
         self.spec = spec; self.group = group; self.termsVerified = termsVerified
-        self.offlineAllowed = offlineAllowed; self.coverage = coverage; self.note = note
+        self.offlineAllowed = offlineAllowed; self.coverage = coverage; self.note = note; self.isBase = isBase
     }
 }
 
@@ -26,7 +28,7 @@ public enum TileCatalog {
                                  urlTemplate: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", maxZoom: 19,
                                  attribution: "© OpenStreetMap contributors"),
             group: .builtin, termsVerified: true, offlineAllowed: false, coverage: "全球",
-            note: "OSMF 瓦片政策（2026-12-06 核对）：须 HTTPS、稳定且可识别的 User-Agent；署名常显；遵守缓存头；禁止批量预取与离线包。"),
+            note: "OSMF 瓦片政策（2026-12-06 核对）：须 HTTPS、稳定且可识别的 User-Agent；署名常显；遵守缓存头；禁止批量预取与离线包。", isBase: true),
         CatalogEntry(
             spec: TileSourceSpec(id: "noaa-enc",
                                  name: "NOAA 电子海图（美国水域）",
@@ -39,7 +41,7 @@ public enum TileCatalog {
                                  urlTemplate: "https://t{s}.tianditu.gov.cn/img_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=img&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILECOL={x}&TILEROW={y}&TILEMATRIX={z}&tk={key}",
                                  maxZoom: 18, attribution: "天地图"),
             group: .userKey, termsVerified: false, offlineAllowed: false, coverage: "全球（国内最佳）",
-            note: "须自备 tk；子域 0–7；URL 形式来自公开接口说明、未实测；tk 类型与 Referer 校验、离线与缓存条款【待核实】。"),
+            note: "须自备 tk；子域 0–7；URL 形式来自公开接口说明、未实测；tk 类型与 Referer 校验、离线与缓存条款【待核实】。", isBase: true),
         CatalogEntry(
             spec: TileSourceSpec(id: "tianditu-cia", name: "天地图影像注记（需自备 tk）",
                                  urlTemplate: "https://t{s}.tianditu.gov.cn/cia_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=cia&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILECOL={x}&TILEROW={y}&TILEMATRIX={z}&tk={key}",

@@ -46,8 +46,10 @@ final class AppSettings {
     }
 
     /// 地图实际要加载的样式。MapTiler 未保存密钥或地址无效时退回离线。
-    func styleSelection() -> StyleSelection {
+    /// `rasterBase`：已选了栅格底图（OSM / 天地图影像 / 自定义底图）→ 矢量样式退回离线（它只在栅格下面垫陆地），互斥。
+    func styleSelection(rasterBase: Bool = false) -> StyleSelection {
         _ = mtRevision   // 保存密钥后让依赖本函数的视图重算
+        if rasterBase { return StyleSelection() }
         switch baseStyle {
         case .offline: return StyleSelection()
         case .liberty, .bright, .positron:

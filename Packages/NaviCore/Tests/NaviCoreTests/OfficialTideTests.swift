@@ -62,3 +62,34 @@ import Foundation
         #expect(c.safeIntervals(thresholdM: 9).isEmpty)
     }
 }
+
+
+@Suite struct RelayTideTests {
+    static let fixture = #"""
+{"ok":true,"port_code":"T001","port_name":"丹东","date":"2026-12-06","coordinate":"40° 7′N124°24′E","time_area_raw":"-0800","timezone_label":"UTC+8","timezone_offset_min":480,"benchmark":"在平均海面下167cm","hourly_cm":[152.0,116.0,90.0,69.0,50.0,39.0,80.0,170.0,238.0,236.0,190.0,151.0,118.0,84.0,62.0,50.0,36.0,27.0,74.0,197.0,311.0,344.0,296.0,241.0],"extremes":[{"time":"04:54","height_cm":39.0,"type":"low"},{"time":"08:28","height_cm":246.0,"type":"high"},{"time":"16:54","height_cm":26.0,"type":"low"},{"time":"20:49","height_cm":345.0,"type":"high"}],"max_cm":344.0,"min_cm":27.0,"catch_sea_start":"09:28","catch_sea_end":"16:54","warning":null,"source":"https://publictide.nmdis.org.cn/Tide/TideData?PortCode=T001&TideType=0&SiteGroup=3&DataType=1","fetched_at":"2026-12-07T07:33:32Z","freshness_badge":"[LIVE 实时]","evidence_tag":"[实测实况/官方预报]"}
+"""#
+
+    @Test func relayDayParses() throws {
+        let d = try OfficialTideParser.parseRelayDay(Data(Self.fixture.utf8), portCode: "T001", isoDate: "2026-12-06")
+        #expect(d.portName == "丹东")
+        #expect(d.hourlyCm.count == 24 && d.hourlyCm[21] == 344)
+        #expect(d.extremes.count == 4 && d.extremes[0].isHigh == false && d.extremes[1].isHigh == true)
+        #expect(d.timezoneOffsetMin == 480)
+        #expect(d.benchmark == "在平均海面下167cm")
+    }
+
+    @Test func relayHarmonicFallbackIsRejected() {
+        let j = #"{"ok":true,"hourly_cm":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24],"extremes":[],"offline_harmonic":true,"evidence_tag":"[调和推算]"}"#
+        #expect(throws: OfficialTideError.relayUnavailableData) { try OfficialTideParser.parseRelayDay(Data(j.utf8), portCode: "T001", isoDate: "2026-12-30") }
+    }
+
+    @Test func relayPortsNeedEnoughEntries() throws {
+        let items = (0..<120).map { i -> String in
+            let code = "T" + String(format: "%03d", i + 1)
+            return "{\"code\":\"" + code + "\",\"name\":\"站" + String(i) + "\",\"datatype\":\"1\"}"
+        }
+        let ok = "{\"ok\":true,\"ports\":[" + items.joined(separator: ",") + "]}"
+        #expect(try OfficialTideParser.parseRelayPorts(Data(ok.utf8)).count == 120)
+        #expect(throws: OfficialTideError.self) { try OfficialTideParser.parseRelayPorts(Data(#"{"ok":true,"ports":[{"code":"T001","name":"丹东"}]}"#.utf8)) }
+    }
+}

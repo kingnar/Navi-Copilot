@@ -51,6 +51,13 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
                     self?.styleFailed?("MapTiler 矢量样式生成失败：\(error.localizedDescription)")
                 }
             }
+        } else if selection.base == .openWaters, OpenWatersStyle.isSeamap(selection.url), let remote = selection.url {
+            MapTilerVectorStyle.cleanup()
+            styleTask = Task { [weak self] in
+                let u = (try? await OpenWatersStyle.build(from: remote)) ?? remote   // 取不到补丁版就用原样式（无航标图标）
+                guard !Task.isCancelled else { return }
+                self?.mapView?.styleURL = u
+            }
         } else {
             MapTilerVectorStyle.cleanup()
             m.styleURL = selection.url ?? BaseStyle.offlineURL
@@ -139,6 +146,13 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
             l10.minimumZoomLevel = 6
             style.insertLayer(l10, above: l50)
         }
+        #if DEBUG
+        // 验收钩子：`-debugCamera "lat,lon,zoom"` 启动参数把镜头摆到指定位置（仅 DEBUG 构建）
+        if let c = UserDefaults.standard.string(forKey: "debugCamera")?.split(separator: ",").compactMap({ Double($0) }), c.count == 3 {
+            follow = false
+            mapView.setCenter(CLLocationCoordinate2D(latitude: c[0], longitude: c[1]), zoomLevel: c[2], animated: false)
+        }
+        #endif
         // 叠加栅格图层的锚点 = 底图最上一层（离线时为 land10）
         anchorID = style.layers.last?.identifier ?? "background"
         // S-57 图层夹在底图与叠加栅格之间：叠加层 > S-57 > 底图（SPEC）

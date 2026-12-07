@@ -115,3 +115,122 @@ enum MapTilerVectorStyle {
         return fileURL
     }
 }
+
+/// Open Waters Seamap 的样式把 `sprite` 写成两张图集的数组（base + freenauticalchart），MapLibre Native 7.1.0 只取第一张，
+/// 浮标 / 灯桩 / 顶标等航标图标全在第二张里，于是只剩文字、看不到航标。
+/// 这里改成单一图集（freenauticalchart）并去掉图标名前缀；base 图集只含陆上 POI（商店、餐馆等），航海用不到。
+/// 样式不含密钥，缓存在 Caches，联网失败时用上次的缓存。
+enum OpenWatersStyle {
+    static let spriteURL = "https://tiles.openwaters.io/seamap/sprites/freenauticalchart"
+    static var cacheURL: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "navi-ow-seamap-style.json") }
+
+    static func isSeamap(_ u: URL?) -> Bool { u?.absoluteString.contains("/seamap/") == true }
+
+    /// 把官方样式 JSON 改成 MapLibre Native 7.1.0 能解析的版本：
+    /// 1. `sprite` 数组 → 单一图集（见上）。
+    /// 2. 24 个航标图层（灯、浮标、灯桩、顶标、岩石、沉船等）的过滤器里用了 `["zoom"]`（按级别抽稀 cell_rank），
+    ///    Native 的过滤器不支持 zoom，整层被丢弃——这才是「看不到航标」的主因。
+    ///    处理：按过滤器里出现的级别阈值把图层拆成若干「级别段」副本，每段把 zoom 代成常数、设 minzoom / maxzoom。
+    static func patch(_ data: Data) throws -> Data {
+        guard var j = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw URLError(.cannotParseResponse) }
+        j["sprite"] = spriteURL
+        if let layers = j["layers"] as? [[String: Any]] { j["layers"] = layers.map(legacyOverlap).flatMap(splitZoomFilter) }
+        let out = try JSONSerialization.data(withJSONObject: j)
+        guard var text = String(data: out, encoding: .utf8) else { throw URLError(.cannotParseResponse) }
+        text = text.replacingOccurrences(of: "\"freenauticalchart:", with: "\"")
+        return Data(text.utf8)
+    }
+
+    /// 新版样式规范的 `icon-overlap` / `text-overlap`（always / never / cooperate）→ 旧版布尔 `*-allow-overlap`。
+    private static func legacyOverlap(_ layer: [String: Any]) -> [String: Any] {
+        guard var lay = layer["layout"] as? [String: Any] else { return layer }
+        for k in ["icon", "text"] {
+            if let v = lay.removeValue(forKey: "\(k)-overlap") as? String {
+                if v == "always" { lay["\(k)-allow-overlap"] = true } else if v == "never" { lay["\(k)-allow-overlap"] = false }
+            }
+        }
+        var l = layer; l["layout"] = lay
+        return l
+    }
+
+    private static func isZoom(_ x: Any) -> Bool {
+        guard let a = x as? [Any], a.count == 1, (a[0] as? String) == "zoom" else { return false }
+        return true
+    }
+
+    private static func hasZoom(_ x: Any) -> Bool {
+        if isZoom(x) { return true }
+        if let a = x as? [Any] { return a.contains { hasZoom($0) } }
+        return false
+    }
+
+    /// 收集过滤器里的级别阈值：step 的断点、与 zoom 比较的常数。
+    private static func thresholds(_ x: Any, into set: inout Set<Double>) {
+        guard let a = x as? [Any] else { return }
+        if (a.first as? String) == "step", a.count >= 3, isZoom(a[1]) {
+            var i = 3
+            while i < a.count { if let t = (a[i] as? NSNumber)?.doubleValue { set.insert(t) }; i += 2 }
+        } else if a.count == 3, let op = a[0] as? String, ["<", "<=", ">", ">=", "==", "!="].contains(op) {
+            if isZoom(a[1]), let t = (a[2] as? NSNumber)?.doubleValue { set.insert(t) }
+            if isZoom(a[2]), let t = (a[1] as? NSNumber)?.doubleValue { set.insert(t) }
+        }
+        a.forEach { thresholds($0, into: &set) }
+    }
+
+    /// 把表达式里的 zoom 代成常数 z。
+    private static func resolve(_ x: Any, zoom z: Double) -> Any {
+        guard let a = x as? [Any] else { return x }
+        if (a.first as? String) == "step", a.count >= 3, isZoom(a[1]) {
+            var v = a[2]
+            var i = 3
+            while i + 1 < a.count { if let t = (a[i] as? NSNumber)?.doubleValue, z >= t { v = a[i + 1] }; i += 2 }
+            return resolve(v, zoom: z)
+        }
+        if a.count == 3, let op = a[0] as? String, ["<", "<=", ">", ">=", "==", "!="].contains(op) {
+            let l = isZoom(a[1]) ? z : (a[1] as? NSNumber)?.doubleValue
+            let r = isZoom(a[2]) ? z : (a[2] as? NSNumber)?.doubleValue
+            if (isZoom(a[1]) || isZoom(a[2])), let l, let r {
+                switch op {
+                case "<": return l < r
+                case "<=": return l <= r
+                case ">": return l > r
+                case ">=": return l >= r
+                case "==": return l == r
+                default: return l != r
+                }
+            }
+        }
+        return a.map { resolve($0, zoom: z) }
+    }
+
+    private static func splitZoomFilter(_ layer: [String: Any]) -> [[String: Any]] {
+        guard let f = layer["filter"], hasZoom(f) else { return [layer] }
+        let lo = (layer["minzoom"] as? NSNumber)?.doubleValue ?? 0
+        let hi = (layer["maxzoom"] as? NSNumber)?.doubleValue ?? 24
+        var t = Set<Double>(); thresholds(f, into: &t)
+        let edges = [lo] + t.filter { $0 > lo && $0 < hi }.sorted() + [hi]
+        var out: [[String: Any]] = []
+        for k in 0..<(edges.count - 1) {
+            var l = layer
+            l["filter"] = resolve(f, zoom: edges[k])
+            l["minzoom"] = edges[k]
+            if edges[k + 1] < 24 { l["maxzoom"] = edges[k + 1] }
+            if edges.count > 2 { l["id"] = "\(layer["id"] as? String ?? "layer")@z\(Int(edges[k]))" }
+            out.append(l)
+        }
+        return out
+    }
+
+    static func build(from remote: URL) async throws -> URL {
+        var r = URLRequest(url: remote)
+        r.setValue(NaviUserAgent.value, forHTTPHeaderField: "User-Agent"); r.timeoutInterval = 20
+        do {
+            let (d, resp) = try await URLSession.shared.data(for: r)
+            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            try patch(d).write(to: cacheURL, options: .atomic)
+        } catch {
+            if !FileManager.default.fileExists(atPath: cacheURL.path) { throw error }   // 无缓存才报错
+        }
+        return cacheURL
+    }
+}

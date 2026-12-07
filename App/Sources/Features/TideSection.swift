@@ -28,6 +28,8 @@ struct TideSectionView: View {
     // 官方在线
     @State private var officialDay: OfficialDayData?
     @State private var officialStale = false
+    @State private var officialRoute = ""
+    @AppStorage("tideRelayURL") private var relayURL = OfficialTideService.defaultRelay
     @State private var officialError: String?
     @State private var officialLoading = false
     @State private var refreshTick = 0
@@ -102,6 +104,15 @@ struct TideSectionView: View {
             .task { if stations.isEmpty { stations = (try? TideDatabase.bundled()) ?? [] } }
             if officialLoading { ProgressView("向国家海洋信息中心查询中…") }
             if officialStale { Text("联网失败，显示本地缓存（可能不是最新）。").font(.caption).foregroundStyle(.orange) }
+            if !officialRoute.isEmpty && officialDay != nil { Text("数据线路：\(officialRoute)").font(.caption).foregroundStyle(.secondary) }
+            DisclosureGroup("取数线路") {
+                TextField("中转服务地址（https，留空 = 只走官方直连）", text: $relayURL)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                Text("官方站在国内网络下常空白或超时，所以先经你自己的新加坡中转（与气象导航 App 同一服务，只收到港口代码与日期），不通再官方直连，最后用本地缓存。")
+                    .font(.caption2).foregroundStyle(.secondary)
+                Button("恢复默认") { relayURL = OfficialTideService.defaultRelay }.font(.caption)
+            }
+            .font(.caption)
             if let e = officialError {
                 Text(e + (fallbackStation != nil ? "；已回退到离线调和 37 港同名站。" : "")).font(.caption).foregroundStyle(.red)
             }
@@ -272,9 +283,9 @@ struct TideSectionView: View {
         officialLoading = true; officialError = nil; officialDay = nil; defer { officialLoading = false }
         do {
             let r = try await OfficialTideService.shared.day(code: officialCode, isoDate: isoDate, force: refreshTick > 0)
-            officialDay = r.data; officialStale = r.stale
+            officialDay = r.data; officialStale = r.stale; officialRoute = r.route
         } catch {
-            officialDay = nil; officialStale = false
+            officialDay = nil; officialStale = false; officialRoute = ""
             officialError = (error as? LocalizedError)?.errorDescription ?? "查询失败：\(error.localizedDescription)"
         }
     }

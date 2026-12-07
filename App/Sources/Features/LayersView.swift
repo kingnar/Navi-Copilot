@@ -22,11 +22,16 @@ struct LayersView: View {
                     Text("船上连接引航插头的 WiFi 时通常没有互联网，在线图层不可用；泊位线请在岸上联网时画好并存入泊位库。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                Section("底图（下方图层叠加在它上面）") { BaseStylePicker(settings: settings) }
-                Section("内置目录") { ForEach(TileCatalog.all.filter { $0.group == .builtin }) { row($0) } }
-                Section("需自备密钥（条款待核实）") { ForEach(TileCatalog.all.filter { $0.group == .userKey }) { row($0) } }
-                Section("自定义服务器") {
-                    ForEach(store.layers.filter(\.isCustom)) { l in
+                Section("底图（单选：选一个，其余自动关闭）") {
+                    BaseStylePicker(settings: settings, store: store)
+                    ForEach(TileCatalog.all.filter(\.isBase)) { row($0, base: true) }
+                    ForEach(store.layers.filter { $0.isCustom && $0.isBase }) { l in
+                        row(CatalogEntry(spec: l.spec, group: .builtin, termsVerified: false, offlineAllowed: false, coverage: "自定义", note: l.spec.urlTemplate, isBase: true), custom: true, base: true)
+                    }
+                }
+                Section("叠加层（可多选，叠在底图上：注记、航标、水深、海图等）") {
+                    ForEach(TileCatalog.all.filter { !$0.isBase }) { row($0) }
+                    ForEach(store.layers.filter { $0.isCustom && !$0.isBase }) { l in
                         row(CatalogEntry(spec: l.spec, group: .builtin, termsVerified: false, offlineAllowed: false, coverage: "自定义", note: l.spec.urlTemplate), custom: true)
                     }
                     Button("添加自定义源…") { showCustom = true }
@@ -35,6 +40,7 @@ struct LayersView: View {
                 }
             }
             .navigationTitle("海图图层")
+            .onChange(of: store.layers) { refresh() }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data]) { r in
                 switch r {
                 case .success(let u):
@@ -50,15 +56,24 @@ struct LayersView: View {
     }
 
     @ViewBuilder
-    private func row(_ e: CatalogEntry, custom: Bool = false) -> some View {
+    private func row(_ e: CatalogEntry, custom: Bool = false, base: Bool = false) -> some View {
         let id = e.spec.id
         VStack(alignment: .leading, spacing: 6) {
-            Toggle(isOn: Binding(get: { store.isOn(id) }, set: { _ in store.toggle(e.spec, custom: custom) })) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(e.spec.name)
-                    Text("\(e.coverage)｜\(e.termsVerified ? "条款已核对" : "条款待核实")｜\(e.offlineAllowed ? "可离线" : "不可离线")")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+            let header = VStack(alignment: .leading, spacing: 2) {
+                Text(e.spec.name)
+                Text("\(e.coverage)｜\(e.termsVerified ? "条款已核对" : "条款待核实")｜\(e.offlineAllowed ? "可离线" : "不可离线")")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if base {
+                Button { if !store.isOn(id) { store.selectBase(e.spec, custom: custom) } } label: {
+                    HStack {
+                        Image(systemName: store.isOn(id) ? "largecircle.fill.circle" : "circle").foregroundStyle(store.isOn(id) ? Color.accentColor : .secondary)
+                        header.foregroundStyle(.primary)
+                        Spacer()
+                    }
+                }.buttonStyle(.plain)
+            } else {
+                Toggle(isOn: Binding(get: { store.isOn(id) }, set: { _ in store.toggleOverlay(e.spec, custom: custom) })) { header }
             }
             if e.spec.urlTemplate.contains("{key}") {
                 SecureField("密钥（存入 Keychain）", text: Binding(
@@ -67,6 +82,9 @@ struct LayersView: View {
                     .textFieldStyle(.roundedBorder)
             }
             if let err = store.errors[id] { Text(err).font(.caption).foregroundStyle(.red) }
+            if custom {
+                Toggle("作为底图（与其他底图互斥）", isOn: Binding(get: { base }, set: { store.setCustomRole(id, base: $0) })).font(.caption)
+            }
             if store.isOn(id) {
                 HStack {
                     Text("透明度").font(.caption)
@@ -75,13 +93,12 @@ struct LayersView: View {
                 HStack {
                     Button(probing.contains(id) ? "测试中…" : "测试当前视野") { Task { await runProbe(e.spec) } }
                         .buttonStyle(.bordered).disabled(probing.contains(id))
-                    if custom { Button("删除", role: .destructive) { store.removeCustom(e.spec) } }
                 }
                 if let r = probe[id] { probeView(r) }
             }
+            if custom { Button("删除", role: .destructive) { store.removeCustom(e.spec) }.font(.caption) }
             Text(e.note).font(.caption2).foregroundStyle(.secondary)
         }
-        .onChange(of: store.layers) { refresh() }
     }
 
     private func probeView(_ r: TileProbeResult) -> some View {
@@ -119,6 +136,7 @@ struct CustomSourceForm: View {
     @State private var arcgisBusy = false
     @State private var wmsLayers = ""
     @State private var wms130 = true
+    @State private var asBase = false
     @State private var wmsNote: String?
 
     private var spec: TileSourceSpec {
@@ -147,6 +165,7 @@ struct CustomSourceForm: View {
                     }
                     if let n = wmsNote { Text(n).font(.caption).foregroundStyle(n.hasPrefix("已") ? Color.green : Color.red) }
                 }
+                Toggle("作为底图（与其他底图互斥；关闭 = 叠加层）", isOn: $asBase)
                 Stepper("最小级别 \(minZ)", value: $minZ, in: 0...22)
                 Stepper("最大级别 \(maxZ)", value: $maxZ, in: 0...22)
                 Picker("投影", selection: $proj) {
@@ -162,7 +181,7 @@ struct CustomSourceForm: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") { if !key.isEmpty { store.setKey(key, for: spec.id) }; store.upsertCustom(spec); dismiss() }.disabled(url.isEmpty)
+                    Button("保存") { if !key.isEmpty { store.setKey(key, for: spec.id) }; store.upsertCustom(spec, isBase: asBase); dismiss() }.disabled(url.isEmpty)
                 }
             }
         }
