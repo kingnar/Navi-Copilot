@@ -92,6 +92,21 @@ final class ConnectionModel {
         }
     }
 
+    /// 进入后台宽限期结束：断线并记住「回前台要重连」；读数继续按时龄变过期（uiTask 不停）。
+    private(set) var suspendedForBackground = false
+    var isLive: Bool { switch link { case .connecting, .connected, .silent: return true; default: return false } }
+    func suspendForBackground() {
+        guard isLive, !replaying, !demoRunning else { return }
+        suspendedForBackground = true
+        disconnect()
+        link = .disconnected("已在后台断开，回到前台将自动重连")
+    }
+    func resumeFromBackground() {
+        guard suspendedForBackground else { return }
+        suspendedForBackground = false
+        connect()
+    }
+
     func disconnect() {
         streamTask?.cancel(); streamTask = nil
         // uiTask 保持运行：断开后读数的时龄继续增长并标「过期」，不能冻结成看似新鲜的数字。

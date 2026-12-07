@@ -18,6 +18,9 @@ struct ContentView: View {
     @State private var routes = RouteStore()
     @State private var charts = ChartStore()
     @State private var showCharts = false
+    @State private var showAbout = false
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var bgTask = UIBackgroundTaskIdentifier.invalid
     @State private var chartHint: String?
 
     private var version: String {
@@ -37,6 +40,8 @@ struct ContentView: View {
         .tint(pal.accent(settings.theme))
         .preferredColorScheme(settings.theme == .day ? nil : .dark)
         .onAppear { MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; controller.berthStore = berths; controller.routeStore = routes; controller.chartHint = { chartHint = $0 }; controller.chartStore = charts; model.onTick = { [routes, alarm] snap in if routes.tick(snap, at: ProcessInfo.processInfo.systemUptime) { alarm.beepOnce() } }; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()) }
+        .onChange(of: scenePhase) { handlePhase(scenePhase) }
+        .onChange(of: model.link) { UIApplication.shared.isIdleTimerDisabled = model.isLive }
         .onChange(of: charts.revision) { controller.applyCharts() }
         .onChange(of: tiles.layers) { controller.setTileLayers(tiles.resolved()) }
         .onChange(of: settings.theme) { sync() }
@@ -44,9 +49,30 @@ struct ContentView: View {
         .onChange(of: settings.follow) { sync() }
         .onChange(of: settings.baseStyle) { sync() }
         .sheet(isPresented: $showLayers) { LayersView(store: tiles, controller: controller, userAgent: NaviUserAgent.value) }
+        .sheet(isPresented: $showAbout) { AboutView(version: version) }
         .sheet(isPresented: $showCharts) { ChartsView(store: charts, controller: controller) }
         .sheet(isPresented: $showBerths) { BerthView(store: berths, controller: controller, startDraw: { berths.startDrawing() }) }
         .sheet(isPresented: $showSettings) { SettingsView(settings: settings, alarm: alarm).presentationDetents([.medium, .large]) }
+    }
+
+    /// 前后台（FMEA #7）：进入后台先用 beginBackgroundTask 保持连接一段宽限期；宽限到期才断线，回前台重连。.inactive 不处理。
+    private func handlePhase(_ p: ScenePhase) {
+        switch p {
+        case .background:
+            guard model.isLive, bgTask == .invalid else { return }
+            bgTask = UIApplication.shared.beginBackgroundTask(withName: "navi-link") { [model] in
+                MainActor.assumeIsolated { model.suspendForBackground() }
+                MainActor.assumeIsolated { endBG() }
+            }
+        case .active:
+            endBG()
+            model.resumeFromBackground()
+        default: break
+        }
+    }
+
+    private func endBG() {
+        if bgTask != .invalid { UIApplication.shared.endBackgroundTask(bgTask); bgTask = .invalid }
     }
 
     private func sync() {
@@ -70,6 +96,10 @@ struct ContentView: View {
                 Spacer()
                 if berths.drawing { drawBar }
                 RoutePanelView(store: routes, settings: settings).frame(maxWidth: .infinity, alignment: .leading)
+                if model.berthMode && alarm.enabled && alarm.lowVolume {
+                    Label("系统音量过低，告警声音可能听不到——以画面告警为准", systemImage: "speaker.slash.fill").font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.orange, in: RoundedRectangle(cornerRadius: 8))
+                }
                 if model.berthMode { BerthGaugeView(model: model, store: berths, settings: settings, alarm: alarm).frame(maxWidth: .infinity, alignment: .leading) }
                 if let h = chartHint { Text(h).font(.caption).foregroundStyle(.orange).padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8)).frame(maxWidth: .infinity, alignment: .leading) }
                 if let a = attribution { HStack { Spacer(); Text(a).font(.caption2).padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6)) }.padding(.bottom, 2) }
@@ -113,6 +143,7 @@ struct ContentView: View {
             ctl("map.fill") { showCharts = true }
             ctl("square.3.layers.3d") { showLayers = true }
             ctl("gearshape") { showSettings = true }
+            ctl("info.circle") { showAbout = true }
         }
     }
 

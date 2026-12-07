@@ -1,0 +1,38 @@
+import SwiftUI
+import NaviCore
+import S57Kit
+
+/// 关于 / 免责声明 / 第三方许可。
+struct AboutView: View {
+    let version: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("领航助手 \(version)") {
+                    Text(NaviCoreInfo.disclaimer)
+                    Text("非型式认可设备，不替代 ECDIS、雷达与正规瞭望，不得作为唯一导航依据。App 在后台不监视：切到后台一段时间后会断开数据源，回到前台自动重连。")
+                        .font(.footnote)
+                }
+                Section("精度与适用边界") {
+                    Label("靠泊精度取决于 ROT / 艏向来源。仅有 AIS 的艏向时标「AIS 级」；告警阈值与精度等级尚未经实船标定。", systemImage: "exclamationmark.triangle")
+                    Label("泊位线若来自卫星影像，影像存在配准偏差，须用已知点或靠妥后的实测距离校核。", systemImage: "ruler")
+                    Label("S-57 显示为简化 S-52 风格；\(S57KitInfo.supportedEdition)；不应用 .001+ 更新文件；未更新图幅不得用于净空计算。", systemImage: "map")
+                    Label("潮汐为 37 港 10 分潮调和预报，不含气象增减水，拟合误差最大约 0.2 m。", systemImage: "water.waves")
+                    Label("预测轨迹按当前运动恒定外推，不含水流与操纵。", systemImage: "location.north.line")
+                }
+                Section("数据与许可") {
+                    Text("MapLibre Native（BSD-2）· Natural Earth（公有领域）· Noto Sans 字形（SIL OFL 1.1）· GDAL S-57 码表（MIT）· NOAA ENC 样例（美国政府公有领域）· OpenStreetMap / OpenFreeMap 等在线源按各自条款署名并常显。完整清单见仓库 THIRD_PARTY_NOTICES.md。")
+                        .font(.footnote)
+                }
+                Section("隐私") {
+                    Text("不收集、不上传任何数据。位置与 MMSI 只存在本机；记录文件含船位与 MMSI，分享前请自行确认。密钥只存 Keychain。")
+                        .font(.footnote)
+                }
+            }
+            .navigationTitle("关于")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+        }
+    }
+}

@@ -31,6 +31,9 @@ final class BerthAlarm {
         beep()
     }
 
+    /// 系统输出音量过低（< 20%）：靠泊页常驻横幅，提醒声音可能听不到（FMEA #8）。
+    var lowVolume: Bool { AVAudioSession.sharedInstance().outputVolume < 0.2 }
+
     /// 单次提示音（如 XTE 告警）；遵守声音开关。
     func beepOnce() { if enabled { beep() } }
 
