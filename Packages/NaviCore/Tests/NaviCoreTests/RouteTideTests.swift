@@ -180,3 +180,27 @@ private func nm(_ x: Double) -> Double { x * 1852 }
         #expect(throws: RouteImportError.tooManyWaypoints) { try RouteImporter.parse(Data(s.utf8)) }
     }
 }
+
+@Suite struct LunarTideTests {
+    private func d(_ y: Int, _ m: Int, _ day: Int) -> Date {
+        var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        return c.date(from: DateComponents(year: y, month: m, day: day, hour: 12))!
+    }
+    @Test func springFestival2026IsFirstDayOfFirstMonth() {
+        let i = LunarTide.info(for: d(2026, 2, 17))
+        #expect(i.lunarMonth == 1 && i.lunarDay == 1 && !i.isLeapMonth)
+        #expect(i.strength == .spring)
+        #expect(i.lunarText == "农历正月初一")
+    }
+    @Test func lanternFestival2026IsFifteenth() {
+        let i = LunarTide.info(for: d(2026, 3, 3))
+        #expect(i.lunarDay == 15 && i.moonPhaseName == "望月" && i.strength == .spring)
+    }
+    @Test func strengthTable() {
+        #expect(LunarTide.strength(month: 3, day: 2) == .superSpring)
+        #expect(LunarTide.strength(month: 8, day: 19) == .superSpring)
+        #expect(LunarTide.strength(month: 3, day: 19) == .spring)
+        #expect(LunarTide.strength(month: 5, day: 8) == .neap)
+        #expect(LunarTide.strength(month: 5, day: 12) == .moderate)
+    }
+}

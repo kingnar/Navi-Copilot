@@ -5,6 +5,9 @@
 ## [Unreleased]
 
 ### Added
+- 潮汐页移植 weather-briefing 的潮汐板块：任意日期查询（测站当地日）、农历 / 月相 / 巨·大·中·小潮汛提示与对照说明、全天潮高曲线上的乘潮窗口（UKC ≥ 要求值，需已核对水深基准）
+
+### Added
 - Open Waters 的 Seamap 与 Seascape 改为两个独立开关，可同时打开（至少保留一个）
 - MapTiler 底图 8 项可选（Streets / Ocean / Satellite / Satellite with labels / Topo / Basic / Vector / Custom），密钥存 Keychain，点「保存」生效；未用真实密钥实测
 
