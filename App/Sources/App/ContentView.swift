@@ -13,7 +13,7 @@ struct ContentView: View {
     @State private var showDisclaimer = true
     /// 署名条：启动时显示几秒后自动收起；署名内容变化（开关天气 / 换底图）时再显示几秒。完整署名随时可在「关于」页与地图左下角 ⓘ 查看。
     @State private var showAttribution = true
-    private let autoHideSeconds: UInt64 = 8
+    private let autoHideSeconds: UInt64 = 3
     @State private var showSettings = false
     @State private var berths = BerthStore()
     @State private var showBerths = false
@@ -29,6 +29,7 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var systemScheme
     @State private var bgTask = UIBackgroundTaskIdentifier.invalid
     @State private var chartHint: String?
+    @AppStorage("berthVectorScale") private var vectorScaleRaw = VectorScale.standard.rawValue
 
     private var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
@@ -128,6 +129,10 @@ struct ContentView: View {
                 if model.berthMode && alarm.enabled && alarm.lowVolume {
                     Label("系统音量过低，告警声音可能听不到——以画面告警为准", systemImage: "speaker.slash.fill").font(.caption.weight(.semibold)).foregroundStyle(settings.theme == .day ? Color.white : Color.black)
                         .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.orange, in: RoundedRectangle(cornerRadius: 8))
+                }
+                if model.berthMode {
+                    Text(String(format: "矢量比例：1 船长 = %.1f m/s｜红 = 向左舷（短划线），绿 = 向右舷（点线）｜圆点 首大 中 尾小", (VectorScale(rawValue: vectorScaleRaw) ?? .standard).vRef))
+                        .font(.caption2).padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6)).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if model.berthMode { BerthGaugeView(model: model, store: berths, settings: settings, alarm: alarm).frame(maxWidth: .infinity, alignment: .leading) }
                 if let h = chartHint { Text(h).font(.caption).foregroundStyle(.orange).padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8)).frame(maxWidth: .infinity, alignment: .leading) }

@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Bindable var alarm: BerthAlarm
     let model: ConnectionModel
     @AppStorage("ownProfileMode") private var profileMode = ProfileMode.auto.rawValue
+    @AppStorage("berthVectorScale") private var vectorScale = VectorScale.standard.rawValue
     static func sourceNote(_ s: ProfileSource) -> String {
         switch s {
         case .ais: "来源：本船 AIS 静态报告（本次连接）。"
@@ -60,6 +61,14 @@ struct SettingsView: View {
             Section("数据链路延迟") {
                 DelayRow()
                 Text("设备到 App 的固定延迟（秒，默认 0）。观测时刻 = 到达时刻 − 延迟，用于靠泊与融合；VDO 另按报文 UTC 秒戳自动估时龄（回放时不用）。需实船对时后才能填准。").font(.caption).foregroundStyle(.secondary)
+            }
+            Section("助泊速度矢量") {
+                Picker("矢量放大", selection: $vectorScale) {
+                    Text("标准 0.5 m/s = 1 船长").tag(VectorScale.standard.rawValue)
+                    Text("加大 0.3 m/s = 1 船长").tag(VectorScale.large.rawValue)
+                    Text("特大 0.2 m/s = 1 船长").tag(VectorScale.xlarge.rawValue)
+                }
+                Text("助泊模式有旋转趋势时，船首 / 船中 / 船尾各画一条速度矢量（每秒刷新）。线长与速度成正比、按船长定标，使 5–30 cm/s 的低速也肉眼可见；单条最长 2 倍船长，低于 2 cm/s 不画线。阈值与比例未经实录标定。").font(.caption).foregroundStyle(.secondary)
             }
             Section("靠泊告警") {
                 Toggle("危险级声音", isOn: $alarm.enabled)

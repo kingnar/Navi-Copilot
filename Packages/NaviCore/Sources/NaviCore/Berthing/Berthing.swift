@@ -98,7 +98,7 @@ public enum Berthing {
             let pos = Vec2(x * s + y * c, x * c - y * s)
             guard let sd = line.signedDistance(from: pos, in: frame) else { continue }
             lineHitOK = true
-            let uP = u - r * y, vP = v + r * x
+            let (uP, vP) = ShipVectors.pointVelocity(u: u, v: v, r: r, x: x, y: y)
             let ve = uP * s + vP * c, vn = uP * c - vP * s
             out.append(KeyPointResult(id: id, distance: sd.d, approachSpeed: -(Vec2(ve, vn).dot(sd.normal)),
                                       approachSigma: sigmaR.map { abs(x) * $0 }, position: pos))
