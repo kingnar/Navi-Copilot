@@ -2,6 +2,17 @@ import Foundation
 
 public enum S57GeoJSON {
     /// 输出 RFC 7946 FeatureCollection。`include` 过滤要素；面要素若有可见边界，另输出一条 `_edge: true` 的线要素供描边。
+    /// 射线法：点是否在环内。
+    static func contains(_ ring: [Coord], _ p: Coord) -> Bool {
+        var inside = false, j = ring.count - 1
+        for i in ring.indices {
+            let a = ring[i], b = ring[j]
+            if (a.lat > p.lat) != (b.lat > p.lat), p.lon < (b.lon - a.lon) * (p.lat - a.lat) / (b.lat - a.lat) + a.lon { inside.toggle() }
+            j = i
+        }
+        return inside
+    }
+
     public static func data(_ features: [S57Feature], include: (S57Feature) -> Bool = { _ in true }, extra: (S57Feature) -> [String: Any] = { _ in [:] }) -> Data {
         var feats: [[String: Any]] = []
         func pos(_ c: Coord) -> [Double] { [c.lon, c.lat] }
@@ -23,8 +34,14 @@ public enum S57GeoJSON {
             case .polygon(let rings):
                 // 多个外环（逆时针）拆成 MultiPolygon，内环归入前一个外环
                 var polys: [[[[Double]]]] = []
+                var outers: [[Coord]] = []
                 for r in rings {
-                    if S57Dataset.signedArea(r) > 0 || polys.isEmpty { polys.append([r.map(pos)]) } else { polys[polys.count - 1].append(r.map(pos)) }
+                    if S57Dataset.signedArea(r) > 0 || polys.isEmpty { polys.append([r.map(pos)]); outers.append(r) }
+                    else {
+                        // 内环归入「包含它的」外环，找不到再退回最后一个（审 P13）
+                        let host = r.first.flatMap { p in outers.lastIndex { contains($0, p) } } ?? (polys.count - 1)
+                        polys[host].append(r.map(pos))
+                    }
                 }
                 geom = polys.count == 1 ? ["type": "Polygon", "coordinates": polys[0]] : ["type": "MultiPolygon", "coordinates": polys]
             }

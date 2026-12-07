@@ -44,7 +44,7 @@ struct ContentView: View {
         .tint(pal.accent(settings.theme))
         .preferredColorScheme(settings.themeChoice == .auto ? nil : (settings.theme == .day ? .light : .dark))
         .onChange(of: systemScheme) { settings.systemDark = systemScheme == .dark }
-        .onAppear { ThemeVeil.shared.apply(mode: settings.theme, level: settings.dimLevel); pushWeather(); settings.systemDark = systemScheme == .dark; MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; controller.berthStore = berths; controller.routeStore = routes; controller.chartHint = { chartHint = $0 }; controller.chartStore = charts; model.onTick = { [routes, alarm, track] snap in if routes.tick(snap, at: ProcessInfo.processInfo.systemUptime) { alarm.beepOnce() }; track.tick(snap); alarm.rotUpdate(snap) }; controller.trackLog = track; controller.onRegionChange = { [weather] b in weather.viewChanged(south: b.sw.latitude, west: b.sw.longitude, north: b.ne.latitude, east: b.ne.longitude) }; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()) }
+        .onAppear { ThemeVeil.shared.apply(mode: settings.theme, level: settings.dimLevel); pushWeather(); settings.systemDark = systemScheme == .dark; MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; model.berthLines = { [berths] in berths.lines }; controller.berthStore = berths; controller.routeStore = routes; controller.chartHint = { chartHint = $0 }; controller.chartStore = charts; model.onTick = { [routes, alarm, track] snap in if routes.tick(snap, at: ProcessInfo.processInfo.systemUptime) { alarm.beepOnce() }; track.tick(snap); alarm.rotUpdate(snap) }; controller.trackLog = track; controller.onRegionChange = { [weather] b in weather.viewChanged(south: b.sw.latitude, west: b.sw.longitude, north: b.ne.latitude, east: b.ne.longitude) }; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()) }
         .onChange(of: scenePhase) { handlePhase(scenePhase) }
         .onChange(of: model.link) { UIApplication.shared.isIdleTimerDisabled = model.isLive }
         .onChange(of: charts.revision) { controller.applyCharts() }
@@ -137,7 +137,13 @@ struct ContentView: View {
 
     /// 许可要求的署名：常显，不藏在开关后面。
     private var attribution: String? {
-        let a = Array(Set(tiles.activeLayers.map(\.spec.attribution).filter { !$0.isEmpty } + [settings.styleSelection(rasterBase: tiles.baseLayer != nil).attribution].compactMap { $0 })).sorted()
+        // 天气图层开启时常显数据署名（Open-Meteo CC BY 4.0；Copernicus Marine 浪 / 海流）（审 P16）
+        var wx: [String] = []
+        if weather.show {
+            if weather.needsForecast { wx.append("Weather data by Open-Meteo.com (CC BY 4.0)") }
+            if weather.needsMarine { wx.append(weather.marineSource.contains("Copernicus") ? "Waves/currents: E.U. Copernicus Marine Service" : "Marine data by Open-Meteo.com (CC BY 4.0)") }
+        }
+        let a = Array(Set(tiles.activeLayers.map(\.spec.attribution).filter { !$0.isEmpty } + [settings.styleSelection(rasterBase: tiles.baseLayer != nil).attribution].compactMap { $0 } + wx)).sorted()
         return a.isEmpty ? nil : a.joined(separator: "｜")
     }
 

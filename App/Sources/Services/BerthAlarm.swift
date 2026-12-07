@@ -17,9 +17,27 @@ final class BerthAlarm {
     @ObservationIgnored private var lastRot = Date.distantPast
     @ObservationIgnored private var players: [Int: AVAudioPlayer] = [:]
 
+    /// 系统输出音量过低（< 20%）：靠泊页常驻横幅，提醒声音可能听不到（FMEA #8）。由 KVO 实时同步（审 P15）。
+    private(set) var lowVolume = false
+    @ObservationIgnored private var volumeObs: NSKeyValueObservation?
+    @ObservationIgnored private var interruptObs: NSObjectProtocol?
+
     init() {
         enabled = UserDefaults.standard.object(forKey: "berthSound") as? Bool ?? true
         rotSound = UserDefaults.standard.object(forKey: "rotSound") as? Bool ?? false
+        let s = AVAudioSession.sharedInstance()
+        try? s.setCategory(.playback, options: [.duckOthers])
+        lowVolume = s.outputVolume < 0.2
+        volumeObs = s.observe(\.outputVolume, options: [.new]) { [weak self] sess, _ in
+            let low = sess.outputVolume < 0.2
+            Task { @MainActor in self?.lowVolume = low }
+        }
+        // 来电 / 其他 App 打断结束后重新激活会话，否则告警可能永久失声
+        interruptObs = NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { n in
+            if let v = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, AVAudioSession.InterruptionType(rawValue: v) == .ended {
+                try? AVAudioSession.sharedInstance().setActive(true)
+            }
+        }
     }
 
     func rotUpdate(_ snap: OwnShipSnapshot) {
@@ -45,9 +63,6 @@ final class BerthAlarm {
         lastBeep = Date()
         beep()
     }
-
-    /// 系统输出音量过低（< 20%）：靠泊页常驻横幅，提醒声音可能听不到（FMEA #8）。
-    var lowVolume: Bool { AVAudioSession.sharedInstance().outputVolume < 0.2 }
 
     /// 最近一次发声结果：试听时显示给用户（播放器建不起来或系统拒绝播放时不再静默）。
     private(set) var lastSoundStatus: String?

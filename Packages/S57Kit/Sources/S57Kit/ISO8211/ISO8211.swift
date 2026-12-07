@@ -234,6 +234,7 @@ public struct ISO8211File: Sendable {
         let fields = dir.map { d -> (tag: String, data: [UInt8]) in
             var f = Array(r[base + d.pos..<base + d.pos + d.len])
             if f.last == 0x1E { f.removeLast() }
+            else if f.count >= 2, f.count % 2 == 0, f[f.count - 1] == 0, f[f.count - 2] == 0x1E { f.removeLast(2) }   // Level 2（UCS-2）的双字节字段终止符（审 P13）
             return (d.tag, f)
         }
         return ISORecord(fields: fields)

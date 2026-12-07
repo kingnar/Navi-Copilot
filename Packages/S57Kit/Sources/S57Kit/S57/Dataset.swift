@@ -103,8 +103,8 @@ public struct S57Dataset: Sendable {
             }
             if let b = rec.field("VRID"), let v = rowDict("VRID", b).first, let rcnm = v["RCNM"]?.intValue, let rcid = v["RCID"]?.intValue {
                 let key = Self.key(rcnm, rcid)
-                let sg2d = rec.field("SG2D").map { rowDict("SG2D", $0) } ?? []
-                let sg3d = rec.field("SG3D").map { rowDict("SG3D", $0) } ?? []
+                let sg2d = rec.fields("SG2D").flatMap { rowDict("SG2D", $0) }
+                let sg3d = rec.fields("SG3D").flatMap { rowDict("SG3D", $0) }
                 let vrpt = rec.fields("VRPT").flatMap { rowDict("VRPT", $0) }
                 if rcnm == 110 || rcnm == 120 {
                     nodes[key] = Node(xy: sg2d.compactMap { Self.xy($0) }, xyz: sg3d.compactMap { Self.xyz($0) })
@@ -156,10 +156,10 @@ public struct S57Dataset: Sendable {
             var f = S57Feature(rcid: rcid, objl: objl, acronym: acr, prim: prim, geometry: nil, attrs: attrs)
             switch prim {
             case 1:
-                if let p = ptrs.first, let n = nodes[p.key] {
-                    if !n.xyz.isEmpty { f.geometry = .soundings(n.xyz.map { (Coord(lon: Double($0.0) / comf, lat: Double($0.1) / comf), Double($0.2) / somf) }) }
-                    else if let c = n.xy.first { f.geometry = .point(coord(c)) }
-                }
+                // SOUNDG 可有多个指针 / 多个节点：全部收集（审 P13）
+                let sounds = ptrs.compactMap { nodes[$0.key] }.flatMap { $0.xyz }
+                if !sounds.isEmpty { f.geometry = .soundings(sounds.map { (Coord(lon: Double($0.0) / comf, lat: Double($0.1) / comf), Double($0.2) / somf) }) }
+                else if let p = ptrs.first, let n = nodes[p.key], let c = n.xy.first { f.geometry = .point(coord(c)) }
             case 2:
                 var parts: [[Coord]] = []
                 var cur: [Coord] = []

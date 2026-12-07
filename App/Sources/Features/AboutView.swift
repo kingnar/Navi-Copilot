@@ -23,7 +23,7 @@ struct AboutView: View {
                     Label("预测轨迹按当前运动恒定外推，不含水流与操纵。", systemImage: "location.north.line")
                 }
                 Section("数据与许可") {
-                    Text("MapLibre Native（BSD-2）· Natural Earth（公有领域）· Noto Sans 字形（SIL OFL 1.1）· GDAL S-57 码表（MIT）· NOAA ENC 样例（美国政府公有领域）· OpenStreetMap / OpenFreeMap 等在线源按各自条款署名并常显。完整清单见仓库 THIRD_PARTY_NOTICES.md。")
+                    Text("MapLibre Native（BSD-2）· Natural Earth（公有领域）· Noto Sans 字形（SIL OFL 1.1）· GDAL S-57 码表（MIT）· NOAA ENC 样例（美国政府公有领域）· 天气数据：Open-Meteo.com（CC BY 4.0）、E.U. Copernicus Marine Service（浪 / 海流，经自建中转）· Open Waters 海图样式（Seamap CC BY 4.0 / Seascape ODbL，不得用于航行）· OpenStreetMap / OpenFreeMap 等在线源按各自条款署名并常显。完整清单见仓库 THIRD_PARTY_NOTICES.md。")
                         .font(.footnote)
                 }
                 Section("版权") {
@@ -32,7 +32,7 @@ struct AboutView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section("隐私") {
-                    Text("不收集、不上传个人数据，无账号、无统计。位置与 MMSI 只存在本机；记录文件含船位与 MMSI，分享前请自行确认。密钥只存 Keychain。开启天气图层时，只会把地图视野内的格点经纬度与预报时刻发给 Open-Meteo 与（浪 / 海流）自建中转服务器；视野跟随本船时这些格点会靠近本船位置，但不发送船名或 MMSI。")
+                    Text("不收集、不上传个人数据，无账号、无统计。位置与 MMSI 只存在本机；记录文件含船位与 MMSI，分享前请自行确认。密钥只存 Keychain。开启天气图层时，只会把地图视野内的格点经纬度与预报时刻发给 Open-Meteo 与（浪 / 海流）自建中转服务器；视野跟随本船时这些格点会靠近本船位置，但不发送船名或 MMSI。使用在线底图时，所看区域的瓦片坐标（跟随本船时即船位附近）与本机 IP / App 标识会发给对应瓦片服务；官方潮汐会把港口与日期发给自建中转及国家海洋信息中心。离线底图不联网。")
                         .font(.footnote)
                 }
             }

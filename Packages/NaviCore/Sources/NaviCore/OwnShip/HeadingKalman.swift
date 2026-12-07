@@ -24,8 +24,8 @@ public struct HeadingKalman: Sendable {
 
     public var rateDegPerMin: Double { rate * 60 }
     /// 转首率标准差（°/min）。
-    public var rateSigmaDegPerMin: Double { p11.squareRoot() * 60 }
-    public var headingSigma: Double { p00.squareRoot() }
+    public var rateSigmaDegPerMin: Double { max(0, p11).squareRoot() * 60 }
+    public var headingSigma: Double { max(0, p00).squareRoot() }
 
     public mutating func reset() { self = HeadingKalman(config: config) }
 
@@ -50,12 +50,12 @@ public struct HeadingKalman: Sendable {
         let n00 = (1 - k0) * p00
         let n01 = (1 - k0) * p01
         let n11 = p11 - k1 * p01
-        p00 = n00; p01 = n01; p11 = n11
+        p00 = max(0, n00); p01 = n01; p11 = max(0, n11)   // 非 Joseph 形式更新可能出现微小负方差，钳到 0
     }
 
     /// 转首率直接观测（°/min）。`sigmaDegPerMin` 为该来源的噪声。
     public mutating func updateRate(degPerMin: Double, sigmaDegPerMin: Double, at t: Double) {
-        guard initialized, let last = lastTime, degPerMin.isFinite, t >= last else { return }
+        guard initialized, let last = lastTime, degPerMin.isFinite, sigmaDegPerMin.isFinite, sigmaDegPerMin > 0, t >= last else { return }   // 噪声必须为正（审 P14）
         predict(to: t)
         let z = degPerMin / 60
         let r = (sigmaDegPerMin / 60) * (sigmaDegPerMin / 60)
@@ -67,7 +67,7 @@ public struct HeadingKalman: Sendable {
         let n00 = p00 - k0 * p01
         let n01 = (1 - k1) * p01
         let n11 = (1 - k1) * p11
-        p00 = n00; p01 = n01; p11 = n11
+        p00 = max(0, n00); p01 = n01; p11 = max(0, n11)
     }
 
     /// 外推到 `t` 的艏向（不改变内部状态）。

@@ -44,6 +44,9 @@ public struct RotBiasCheck: Sendable {
         var why: [String] = []
         let span = (hs.last?.t ?? 0) - (hs.first?.t ?? 0)
         if span < 0.9 * w { why.append("窗口不足（\(Int(span)) / \(Int(w)) s）") }
+        // 终端 ROT 也须覆盖窗口（否则 1 s 的均值会去减 120 s 的斜率）（审 P14）
+        let rSpan = (rs.last?.t ?? 0) - (rs.first?.t ?? 0)
+        if rSpan < 0.9 * w { why.append("ROT 窗口不足（\(Int(rSpan)) / \(Int(w)) s）") }
         if let mn = hs.map(\.h).min(), let mx = hs.map(\.h).max(), mx - mn > config.maxTurnDeg {
             why.append(String(format: "转首过大（%.0f° > %.0f°），需稳向", mx - mn, config.maxTurnDeg))
         }
@@ -60,7 +63,8 @@ public struct RotBiasCheck: Sendable {
         let slopeSE = s / sxx.squareRoot() * 60                    // °/min
         let rm = rs.map(\.r).reduce(0, +) / Double(rs.count)
         let rv = rs.reduce(0) { $0 + ($1.r - rm) * ($1.r - rm) } / Double(max(1, rs.count - 1))
-        let rotSE = (rv / Double(rs.count)).squareRoot()
+        let nEff = Double(max(1, min(rs.count, Int(rSpan / 2))))   // 高频采样自相关：约每 2 s 一个独立样本
+        let rotSE = (rv / nEff).squareRoot()
         let half = 1.96 * (slopeSE * slopeSE + rotSE * rotSE).squareRoot()
         if half > config.maxCIHalfWidth { why.append(String(format: "置信区间过宽（±%.2f > ±%.2f °/min）", half, config.maxCIHalfWidth)) }
         guard why.isEmpty else { return .collecting(why) }

@@ -33,6 +33,8 @@ final class ConnectionModel {
     /// 2 Hz 节流后的目标评估（列表用）；地图用 `mapFrame()` 自取最新值。
     var rows: [TargetRow] = []
     var berthMode = false
+    /// 泊位线来源（由界面注入）：用于系泊抑制中「距任一泊位线 < 50 m」的判据（审 P10）
+    var berthLines: () -> [BerthLine] = { [] }
     /// 对水航速（VHW，10 s 内有效），nil = 无。
     var stwKnots: Double?
     @ObservationIgnored private var stwLast: (v: Double, t: Double)?
@@ -284,7 +286,13 @@ final class ConnectionModel {
                               sogKnots: snap.velocity?.value.sogKnots ?? 0, cogDeg: snap.velocity?.value.cogTrue ?? 0,
                               headingDeg: snap.heading?.fresh == true ? snap.heading?.value : nil, dims: ownDims)
             let list = includeTargets ? Array(store.targets.values) : []
-            let assess = Dictionary(uniqueKeysWithValues: RiskAssessor.assess(own: own!, targets: list, berthMode: berthMode).map { ($0.mmsi, $0) })
+            let lines = berthMode ? berthLines() : []
+            let berthDist: (AISTarget) -> Double? = { tg in
+                guard !lines.isEmpty, let la = tg.lat, let lo = tg.lon else { return nil }
+                let f = LocalFrame(lat0: la, lon0: lo)
+                return lines.compactMap { $0.signedDistance(from: Vec2(0, 0), in: f).map { abs($0.d) } }.min()
+            }
+            let assess = Dictionary(uniqueKeysWithValues: RiskAssessor.assess(own: own!, targets: list, berthMode: berthMode, berthDistance: berthDist).map { ($0.mmsi, $0) })
             rows = list.compactMap { tg in
                 guard let a = assess[tg.mmsi], let la = tg.lat, let lo = tg.lon else { return nil }
                 return TargetRow(target: tg, lat: la, lon: lo, assessment: a, ageSeconds: t - (tg.lastPositionAt ?? tg.lastSeen))
