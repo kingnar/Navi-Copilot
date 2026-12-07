@@ -27,7 +27,7 @@
 1. 用户把 `docs/review/GEMINI_REVIEW_HANDOFF.md`（及仓库）交 Gemini 审核；结果回来后逐条分类「采纳 / 驳回 / 待验证」，只改被采纳项。
 2. 用户装 0.9.12 真机复测：天气页数据源两行状态（哪行变红回报文字）、夜晚 / 红光亮度与可读性、图标显示。
 3. 审核（Gemini 0.9.5）处置见 docs/review/GEMINI_REVIEW_TRIAGE_0.9.5.md，待办 P07/P08/P09/P11/P13–P16 等；红光单色告警分级已用形状 / 线型 / 文字补足（0.9.12，模拟器红光验证）；真机夜间肉眼可辨度待复测。
-4. 中转服务鉴权：代码已就绪（0.9.12），待用户确认后部署到 oci-sg 并启用口令（步骤见 server/ocean-relay/README.md）。
+4. 中转服务鉴权：已于 2026-12-07 部署到 oci-sg 并启用（口令在服务器 /opt/ocean-relay/relay.conf，drop-in 为 ocean-relay.service.d/auth.conf；旧代码备份 app.py.bak.20261207_130215）；用户须自行查看口令并填入 App，真机未测。
 5. M1.5：上船录 2–3 段真实靠泊数据，重标定新鲜度 / 滤波 / 精度等级 / 告警阈值 / 系泊抑制。
 6. 发布：用户确认后 `scripts/release.sh --version 1.0.0 --agent claude-code --confirm`（本地 tag）；推送需再次确认。
 7. v1.1 候选：OpenFreeMap 港区离线包（需自写限速下载器）、Wheel-over 线、物标点选、SLCONS/BERTHS→泊位线、安装位置标定、航向偏置、灯标 / 浮标符号、天气图标防重叠。
