@@ -8,6 +8,14 @@ public enum NMEAData: Equatable, Sendable {
     case hdt(HDT)
     case rot(ROTReading)
     case ths(THS)
+    case gst(GST)
+
+    /// 伪距误差统计：纬 / 经向 1σ（米）。双天线 PPU / RTK 接收机常用。
+    public struct GST: Equatable, Sendable {
+        public var rmsMeters: Double?
+        public var latSigma: Double?
+        public var lonSigma: Double?
+    }
 
     public struct GGA: Equatable, Sendable {
         public var utc: String?
@@ -19,6 +27,10 @@ public enum NMEAData: Equatable, Sendable {
         public var hdop: Double?
         public var altitude: Double?
         public var valid: Bool { quality > 0 && latitude != nil && longitude != nil }
+        /// 定位质量文字（IEC 61162-1）。
+        public var qualityText: String {
+            switch quality { case 0: "无效"; case 1: "单点"; case 2: "差分"; case 4: "RTK 固定"; case 5: "RTK 浮点"; case 6: "推算"; default: "质量 \(quality)" }
+        }
     }
     public struct RMC: Equatable, Sendable {
         public var utc: String?
@@ -93,6 +105,9 @@ public enum NMEAStandardDecoder {
         case "THS":
             guard f.count >= 2 else { return nil }
             return .ths(.init(headingTrue: Double(f[0]), mode: f[1].nonEmpty))
+        case "GST":
+            guard f.count >= 8 else { return nil }
+            return .gst(.init(rmsMeters: Double(f[1]), latSigma: Double(f[5]), lonSigma: Double(f[6])))
         default:
             return nil
         }

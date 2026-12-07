@@ -33,6 +33,17 @@ final class ConnectionModel {
     /// 2 Hz 节流后的目标评估（列表用）；地图用 `mapFrame()` 自取最新值。
     var rows: [TargetRow] = []
     var berthMode = false
+    // 引航终端：健康面板、源间校验、ROT 零偏、本船识别（2 Hz 节流写入）
+    var healthRows: [SourceHealth.Row] = []
+    var checksumAlarm = false
+    var checksumCounts: (bad: Int, total: Int) = (0, 0)
+    var proprietaryHints: [String] = []
+    var crossIssues: [OwnShipFusion.CrossCheckIssue] = []
+    var rotBias: RotBiasCheck.Result = .collecting(["无数据"])
+    var ownCandidate: AISTarget?
+    var ownMMSINote: String?
+    private var health = SourceHealth()
+    private var rotCheck = RotBiasCheck()
     private var replayTask: Task<Void, Never>?
 
     private let maxRaw = 300
@@ -112,6 +123,7 @@ final class ConnectionModel {
 
     private func resetPipeline() {
         framer = LineFramer(); assembler = AISAssembler(); fusion = OwnShipFusion(); store = AISTargetStore(); rows = []
+        health = SourceHealth(); rotCheck = RotBiasCheck(); ownCandidate = nil; ownMMSINote = nil
         uiTask?.cancel()
         uiTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -119,6 +131,7 @@ final class ConnectionModel {
                 guard let self else { return }
                 self.snapshot = self.fusion.snapshot(at: self.now)
                 self.rows = self.mapFrame().rows
+                self.refreshTerminal()
             }
         }
     }
@@ -185,14 +198,21 @@ final class ConnectionModel {
         switch NMEA.parse(line) {
         case .success(let s):
             valid = true
-            if let d = NMEAStandardDecoder.decode(s) { fusion.ingest(d, source: sourceName, at: t) }
+            health.record(s, source: sourceName, at: t)
+            if let d = NMEAStandardDecoder.decode(s) {
+                fusion.ingest(d, source: sourceName, at: t)
+                if case .rot(let r) = d, r.valid, let v = r.degPerMin { rotCheck.addROT(v, at: t) }
+            }
             else if let pkt = assembler.accept(s),
                     let bits = AISBits(payload: pkt.payload, fillBits: pkt.fillBits),
                     let msg = AISDecoder.decode(bits) {
-                if pkt.isOwnShip, case .position(let p) = msg { fusion.ingest(ownAIS: p, source: "VDO", at: t) }
+                if pkt.isOwnShip, case .position(let p) = msg {
+                    fusion.ingest(ownAIS: p, source: "VDO", at: t)
+                    if let h = p.heading { rotCheck.addHeading(Double(h), at: t) }
+                }
                 store.ingest(msg, fromOwnChannel: pkt.isOwnShip, at: t)
             }
-        case .failure: break
+        case .failure: health.recordBad(at: t)
         }
         if valid { okCount += 1 } else { badCount += 1 }
         rawLines.append(RawLine(id: nextID, text: line, valid: valid)); nextID += 1
@@ -242,10 +262,42 @@ final class ConnectionModel {
         guard let v = s.velocity, v.fresh, let sog = v.value.sogKnots, let cog = v.value.cogTrue else { return (nil, "航速 / 航向过期") }
         guard let h = s.heading, h.fresh else { return (nil, "艏向过期") }
         let rot = (s.rot?.fresh == true) ? s.rot?.value : nil
-        let grade: BerthPrecision = (h.origin == .ownAIS && (s.rot?.origin ?? .ownAIS) == .ownAIS) ? .aisLevel : .uncalibrated
+        let rotOrigin = s.rot?.origin ?? .ownAIS
+        var grade: BerthPrecision = (h.origin == .ownAIS && rotOrigin == .ownAIS) ? .aisLevel : .uncalibrated
+        // 终端级：终端 ROT 在线，且零偏校核已收敛并在容差内（SPEC 审 P08）
+        if rotOrigin == .terminalROT, case .converged(_, _, true) = rotCheck.evaluate(at: now) { grade = .terminalLevel }
         return (BerthInput(lat: p.value.latitude, lon: p.value.longitude, sogKnots: sog, cogDeg: cog, headingDeg: h.value, rot: rot,
                            rotSigmaDegPerMin: s.rotSigmaDegPerMin, dims: dims, precision: grade), nil)
     }
+
+    private func refreshTerminal() {
+        let t = now
+        healthRows = health.rows(at: t)
+        checksumCounts = health.errorCounts(at: t)
+        checksumAlarm = health.checksumAlarm(at: t)
+        proprietaryHints = health.proprietary.keys.sorted().map { k in "P\(k)（\(health.proprietary[k] ?? 0) 条）" + (ProprietaryRegistry.manufacturer(of: k).map { " · \($0)" } ?? " · 未识别，原样见监视页") }
+        crossIssues = fusion.crossCheck(at: t)
+        rotBias = rotCheck.evaluate(at: t)
+        // 本船识别：收不到 VDO 位置 / 艏向时，用 COG 近似艏向找同船
+        let s = snapshot
+        if ownCandidate == nil, store.ownMMSI == nil, let p = s.position?.value,
+           s.heading?.origin != .ownAIS || s.heading?.fresh != true {
+            let hd = s.heading?.value ?? ((s.velocity?.value.sogKnots ?? 0) >= 1 ? s.velocity?.value.cogTrue : nil)
+            if let hd { ownCandidate = OwnVesselFinder.candidate(ownLat: p.latitude, ownLon: p.longitude, ownHeadingDeg: hd, targets: Array(store.targets.values), now: t) }
+        }
+    }
+
+    /// 用户确认候选为本船：隐藏该目标，并把其 AIS 尺寸回填为建议值（仍可在设置页手动改）。
+    func adoptOwnCandidate() {
+        guard let c = ownCandidate, let t = store.adoptAsOwn(mmsi: c.mmsi) else { return }
+        if let d = t.dims {
+            let u = UserDefaults.standard
+            u.set(d.toBow, forKey: "dimBow"); u.set(d.toStern, forKey: "dimStern"); u.set(d.toPort, forKey: "dimPort"); u.set(d.toStarboard, forKey: "dimStbd")
+        }
+        ownMMSINote = "已认定 MMSI \(c.mmsi)\(t.name.map { "（\($0)）" } ?? "") 为本船" + (t.dims != nil ? "，尺寸来自其 AIS 静态报告，请核对" : "")
+        ownCandidate = nil
+    }
+    func dismissOwnCandidate() { ownCandidate = nil }
 
     /// 本船尺寸：来自设置页「本船」（未改过时为演示默认值 ≈ 190 m × 32 m，天线在船中偏后）。
     var ownDims: ShipDimensions? { OwnShipDims.current }

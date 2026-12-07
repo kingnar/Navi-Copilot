@@ -49,6 +49,7 @@ struct SourcesView: View {
                     Button("刷新记录列表") { model.refreshReplayFiles() }
                 }
                 Section("本船（融合）") { ReadoutView(snap: model.snapshot) }
+                TerminalHealthSection(model: model)
                 Section("记录") {
                     Toggle("记录原始语句", isOn: Binding(get: { model.recording },
                         set: { $0 ? model.startRecording() : model.stopRecording() }))
@@ -110,5 +111,64 @@ private struct ReadoutView: View {
 
     private func originName(_ o: Origin) -> String {
         switch o { case .gnss: "GNSS"; case .ownAIS: "VDO"; case .nmeaHeading: "HDT"; case .terminalROT: "终端 ROT" }
+    }
+}
+
+/// 引航终端：健康面板、源间校验、ROT 零偏校核、本船识别。
+private struct TerminalHealthSection: View {
+    let model: ConnectionModel
+    var body: some View {
+        Section("终端健康") {
+            if model.healthRows.isEmpty { Text("暂无语句").foregroundStyle(.secondary) }
+            ForEach(model.healthRows) { r in
+                HStack {
+                    Text(r.key).font(.callout.monospaced())
+                    Spacer()
+                    Text(r.rateHz.map { String(format: "%.1f Hz", $0) } ?? "—").monospacedDigit()
+                    Text("\(r.count) 条｜\(Int(r.ageSeconds)) s 前").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+            HStack {
+                Text("校验和错误（5 min）")
+                Spacer()
+                Text("\(model.checksumCounts.bad) / \(model.checksumCounts.total)").monospacedDigit()
+                    .foregroundStyle(model.checksumAlarm ? .red : .secondary)
+            }
+            if model.checksumAlarm { Text("校验和错误激增（≥10 条且 ≥5%）：检查线缆 / 信号质量").font(.caption).foregroundStyle(.red) }
+            ForEach(model.proprietaryHints, id: \.self) { Text("专有语句 \($0)").font(.caption).foregroundStyle(.secondary) }
+            ForEach(Array(model.crossIssues.enumerated()), id: \.offset) { _, i in
+                switch i {
+                case .positionMismatch(let m): Text(String(format: "位置源相差 %.0f m（GNSS ↔ VDO），请核对天线 / 数据源", m)).font(.caption).foregroundStyle(.red)
+                case .headingMismatch(let d):
+                    Text(String(format: "艏向源相差 %.0f°（陀螺 ↔ VDO）", d) + (d > 30 ? "：疑似航向偏置未设" : "")).font(.caption).foregroundStyle(.red)
+                }
+            }
+            rotBiasRow
+            if let c = model.ownCandidate {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("疑似本船：\(c.name ?? "MMSI \(c.mmsi)")（0.25 nm 内、航向相近）").font(.callout)
+                    HStack {
+                        Button("确认为本船") { model.adoptOwnCandidate() }.buttonStyle(.borderedProminent)
+                        Button("忽略") { model.dismissOwnCandidate() }.buttonStyle(.bordered)
+                    }
+                }
+            }
+            if let n = model.ownMMSINote { Text(n).font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+
+    @ViewBuilder private var rotBiasRow: some View {
+        switch model.rotBias {
+        case .collecting(let why):
+            VStack(alignment: .leading, spacing: 2) {
+                Text("ROT 零偏校核：未收敛（精度保持「未校核」）").font(.callout)
+                ForEach(why, id: \.self) { Text("· \($0)").font(.caption).foregroundStyle(.secondary) }
+            }
+        case .converged(let b, let ci, let ok):
+            VStack(alignment: .leading, spacing: 2) {
+                Text(String(format: "ROT 零偏 %+.2f ± %.2f °/min", b, ci)).font(.callout.monospacedDigit())
+                Text(ok ? "在容差内：可挂「终端级」（未经实测标定）" : "超出容差：请到设备页面重新标定 ROT").font(.caption).foregroundStyle(ok ? Color.secondary : Color.red)
+            }
+        }
     }
 }

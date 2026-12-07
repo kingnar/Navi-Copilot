@@ -104,6 +104,7 @@ public struct OwnShipFusion: Sendable {
         case .ths(let h):
             guard h.valid, let hd = h.headingTrue else { rejectedInvalid += 1; return }
             ingestHeading(hd, .nmeaHeading, source, t)
+        case .gst: break    // 精度统计只供界面显示，不进融合
         case .rot(let r):
             guard r.valid, let v = r.degPerMin else { rejectedInvalid += 1; return }
             put(&rots, .terminalROT, .degPerMin(v), t, source)
@@ -162,13 +163,43 @@ public struct OwnShipFusion: Sendable {
         return s
     }
 
+    // MARK: 源间交叉校验
+
+    public enum CrossCheckIssue: Sendable, Equatable {
+        /// GNSS 与本船 AIS 位置相差（米）。
+        case positionMismatch(meters: Double)
+        /// 终端 / 陀螺艏向与 VDO 艏向相差（度）；> 30° 时多半是航向偏置没设。
+        case headingMismatch(degrees: Double)
+    }
+
+    /// 两个源都新鲜时才比对；任何一个过期都不报（避免拿旧值误报）。阈值为默认值，M1.5 后标定。
+    public func crossCheck(at now: Double, positionLimitMeters: Double = 100, headingLimitDeg: Double = 5) -> [CrossCheckIssue] {
+        var out: [CrossCheckIssue] = []
+        func fresh<V>(_ tr: Track<V>?, _ o: Origin) -> Bool {
+            guard let tr else { return false }
+            return now - tr.t <= Freshness.threshold(isVDO: o.isVDO, medianInterval: tr.median)
+        }
+        if let g = positions[.gnss], let a = positions[.ownAIS], fresh(g, .gnss), fresh(a, .ownAIS) {
+            let r = 6_371_000.0, rad = Double.pi / 180
+            let dy = (a.value.latitude - g.value.latitude) * rad * r
+            let dx = (a.value.longitude - g.value.longitude) * rad * r * cos(g.value.latitude * rad)
+            let d = (dx * dx + dy * dy).squareRoot()
+            if d > positionLimitMeters { out.append(.positionMismatch(meters: d)) }
+        }
+        if let n = headings[.nmeaHeading], let a = headings[.ownAIS], fresh(n, .nmeaHeading), fresh(a, .ownAIS) {
+            var d = abs(n.value - a.value).truncatingRemainder(dividingBy: 360); if d > 180 { d = 360 - d }
+            if d > headingLimitDeg { out.append(.headingMismatch(degrees: d)) }
+        }
+        return out
+    }
+
     // MARK: 内部
 
     private var allowedHeadingOrigins: [Origin] { config.useNMEAHeading ? [.nmeaHeading, .ownAIS] : [.ownAIS] }
 
     private mutating func ingestHeading(_ h: Double, _ o: Origin, _ source: String, _ t: Double) {
+        put(&headings, o, h, t, source)          // 先记录，供源间比对；是否进融合由下面的白名单决定
         guard allowedHeadingOrigins.contains(o) || config.pinned[.heading] == o else { return }
-        put(&headings, o, h, t, source)
         // 滤波器跟随当前选中的艏向来源；来源切换时重置。
         let chosen = chooseHeadingOrigin(at: t)
         if chosen != kalmanOrigin { kalman = HeadingKalman(config: config.kalman); kalmanOrigin = chosen }

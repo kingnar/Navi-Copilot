@@ -68,6 +68,12 @@ public struct AISTargetStore: Sendable {
         targets[msg.mmsi] = tg
     }
 
+    /// 把某目标认定为本船：此后其报文按本船剔除，并移出目标列表；返回其数据供回填尺寸。
+    public mutating func adoptAsOwn(mmsi: Int) -> AISTarget? {
+        ownMMSI = mmsi
+        return targets.removeValue(forKey: mmsi)
+    }
+
     public mutating func prune(now: Double) {
         targets = targets.filter { now - $0.value.lastSeen <= expirySeconds }
     }
