@@ -33,6 +33,9 @@ final class ConnectionModel {
     /// 2 Hz 节流后的目标评估（列表用）；地图用 `mapFrame()` 自取最新值。
     var rows: [TargetRow] = []
     var berthMode = false
+    /// 对水航速（VHW，10 s 内有效），nil = 无。
+    var stwKnots: Double?
+    @ObservationIgnored private var stwLast: (v: Double, t: Double)?
     // 引航终端：健康面板、源间校验、ROT 零偏、本船识别（2 Hz 节流写入）
     var healthRows: [SourceHealth.Row] = []
     var checksumAlarm = false
@@ -167,6 +170,7 @@ final class ConnectionModel {
                 try? await Task.sleep(for: .milliseconds(500))
                 guard let self else { return }
                 self.snapshot = self.fusion.snapshot(at: self.now)
+                self.stwKnots = self.stwLast.flatMap { self.now - $0.t < 10 ? $0.v : nil }
                 self.rows = self.mapFrame().rows
                 self.refreshTerminal()
                 self.onTick?(self.snapshot)
@@ -241,6 +245,7 @@ final class ConnectionModel {
             health.record(s, source: sourceName, at: t)
             if let d = NMEAStandardDecoder.decode(s) {
                 fusion.ingest(d, source: sourceName, at: t)
+                if case .vhw(let v) = d, let k = v.stwKnots { stwLast = (k, t) }
                 if case .rot(let r) = d, r.valid, let v = r.degPerMin { rotCheck.addROT(v, at: t) }
             }
             else if let pkt = assembler.accept(s),

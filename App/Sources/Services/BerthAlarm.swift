@@ -10,12 +10,27 @@ final class BerthAlarm {
     var enabled: Bool { didSet { UserDefaults.standard.set(enabled, forKey: "berthSound") } }
     private(set) var acknowledged = false
     private(set) var sounding = false
-    @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var lastBeep = Date.distantPast
 
-    init() { enabled = UserDefaults.standard.object(forKey: "berthSound") as? Bool ?? true }
+    /// ROT 声音：转首时按节拍发声，右转高音、左转低音，转得越快越密（|ROT| < 2°/min 不响）。
+    var rotSound: Bool { didSet { UserDefaults.standard.set(rotSound, forKey: "rotSound") } }
+    @ObservationIgnored private var lastRot = Date.distantPast
+    @ObservationIgnored private var players: [Int: AVAudioPlayer] = [:]
 
-    func acknowledge() { acknowledged = true; sounding = false; player?.stop() }
+    init() {
+        enabled = UserDefaults.standard.object(forKey: "berthSound") as? Bool ?? true
+        rotSound = UserDefaults.standard.object(forKey: "rotSound") as? Bool ?? false
+    }
+
+    func rotUpdate(_ snap: OwnShipSnapshot) {
+        guard rotSound, let r = snap.rot, r.fresh, case .degPerMin(let v) = r.value, abs(v) >= 2 else { return }
+        let gap = min(4, max(0.8, 4 - abs(v) / 15))
+        guard Date().timeIntervalSince(lastRot) >= gap else { return }
+        lastRot = Date()
+        play(freq: v > 0 ? 1000 : 600)
+    }
+
+    func acknowledge() { acknowledged = true; sounding = false; players[880]?.stop() }
 
     /// 每个仪表刷新周期调用：`worst` 为所有关键点中最严重的等级。
     func update(worst: BerthAlert) {
@@ -47,27 +62,30 @@ final class BerthAlarm {
     /// 单次提示音（如 XTE 告警）；遵守声音开关。
     func beepOnce() { if enabled { beep() } }
 
-    private func beep() {
+    private func beep() { play(freq: 880) }
+
+    private func play(freq: Int) {
         let s = AVAudioSession.sharedInstance()
         do {
             try s.setCategory(.playback, options: [.duckOthers])
             try s.setActive(true)
         } catch { lastSoundStatus = "音频会话失败：\(error.localizedDescription)"; return }
-        if player == nil {
-            do { player = try AVAudioPlayer(data: Self.tone()) }
+        if players[freq] == nil {
+            do { players[freq] = try AVAudioPlayer(data: Self.tone(freq: freq)) }
             catch { lastSoundStatus = "播放器创建失败：\(error.localizedDescription)"; return }
         }
+        let player = players[freq]
         player?.currentTime = 0
         lastSoundStatus = (player?.play() == true) ? "已发声（音量 \(Int(s.outputVolume * 100))%）" : "系统拒绝播放（可能被来电或其他音频占用）"
     }
 
     /// 0.35 s、880 Hz 方波感正弦的 16-bit PCM WAV（内存生成，无外部资源）。
-    private static func tone() -> Data {
+    private static func tone(freq: Int = 880) -> Data {
         let rate = 22050, n = Int(Double(rate) * 0.35)
         var pcm = Data()
         for i in 0..<n {
             let env = min(1, Double(min(i, n - i)) / 400)
-            let v = Int16(sin(2 * .pi * 880 * Double(i) / Double(rate)) * 0.6 * env * 32767)
+            let v = Int16(sin(2 * .pi * Double(freq) * Double(i) / Double(rate)) * 0.6 * env * 32767)
             withUnsafeBytes(of: v.littleEndian) { pcm.append(contentsOf: $0) }
         }
         func le32(_ x: Int) -> Data { withUnsafeBytes(of: UInt32(x).littleEndian) { Data($0) } }

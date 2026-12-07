@@ -16,6 +16,9 @@ struct ContentView: View {
     @State private var showBerths = false
     @State private var alarm = BerthAlarm()
     @State private var routes = RouteStore()
+    @State private var weather = WeatherModel()
+    @State private var track = TrackLog()
+    @State private var showWeather = false
     @State private var charts = ChartStore()
     @State private var showCharts = false
     @State private var showAbout = false
@@ -35,16 +38,17 @@ struct ContentView: View {
         TabView {
             mapTab.tabItem { Label("海图", systemImage: "map") }
             TargetListView(model: model, settings: settings).tabItem { Label("目标", systemImage: "triangle") }
-            RoutesTabView(routes: routes, model: model, settings: settings).tabItem { Label("航线", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
+            RoutesTabView(routes: routes, model: model, settings: settings, track: track).tabItem { Label("航线", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
             SourcesView(model: model).tabItem { Label("数据源", systemImage: "antenna.radiowaves.left.and.right") }
         }
         .tint(pal.accent(settings.theme))
         .preferredColorScheme(settings.themeChoice == .auto ? nil : (settings.theme == .day ? .light : .dark))
         .onChange(of: systemScheme) { settings.systemDark = systemScheme == .dark }
-        .onAppear { settings.systemDark = systemScheme == .dark; MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; controller.berthStore = berths; controller.routeStore = routes; controller.chartHint = { chartHint = $0 }; controller.chartStore = charts; model.onTick = { [routes, alarm] snap in if routes.tick(snap, at: ProcessInfo.processInfo.systemUptime) { alarm.beepOnce() } }; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()) }
+        .onAppear { pushWeather(); settings.systemDark = systemScheme == .dark; MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; controller.berthStore = berths; controller.routeStore = routes; controller.chartHint = { chartHint = $0 }; controller.chartStore = charts; model.onTick = { [routes, alarm, track] snap in if routes.tick(snap, at: ProcessInfo.processInfo.systemUptime) { alarm.beepOnce() }; track.tick(snap); alarm.rotUpdate(snap) }; controller.trackLog = track; controller.onRegionChange = { [weather] b in weather.viewChanged(south: b.sw.latitude, west: b.sw.longitude, north: b.ne.latitude, east: b.ne.longitude) }; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()) }
         .onChange(of: scenePhase) { handlePhase(scenePhase) }
         .onChange(of: model.link) { UIApplication.shared.isIdleTimerDisabled = model.isLive }
         .onChange(of: charts.revision) { controller.applyCharts() }
+        .onChange(of: weather.revision) { pushWeather() }
         .onChange(of: tiles.layers) { controller.setTileLayers(tiles.resolved()); sync() }
         .onChange(of: settings.theme) { sync() }
         .onChange(of: settings.orientation) { sync() }
@@ -54,6 +58,7 @@ struct ContentView: View {
         .onChange(of: settings.owSeascape) { sync() }
         .onChange(of: settings.mtRevision) { sync() }
         .sheet(isPresented: $showLayers) { LayersView(store: tiles, controller: controller, userAgent: NaviUserAgent.value, settings: settings) }
+        .sheet(isPresented: $showWeather) { WeatherView(weather: weather, routes: routes, model: model) }
         .sheet(isPresented: $showAbout) { AboutView(version: version) }
         .sheet(isPresented: $showCharts) { ChartsView(store: charts, controller: controller) }
         .sheet(isPresented: $showBerths) { BerthView(store: berths, controller: controller, startDraw: { berths.startDrawing() }) }
@@ -78,6 +83,10 @@ struct ContentView: View {
 
     private func endBG() {
         if bgTask != .invalid { UIApplication.shared.endBackgroundTask(bgTask); bgTask = .invalid }
+    }
+
+    private func pushWeather() {
+        controller.setWeather(points: weather.points, kinds: (weather.wind, weather.pressure, weather.waves, weather.currents), show: weather.show)
     }
 
     private func sync() {
@@ -138,6 +147,7 @@ struct ContentView: View {
             line("HDG", s.heading.map { String(format: "%.0f°", $0.value) })
             line("COG", s.velocity?.value.cogTrue.map { String(format: "%.0f°", $0) })
             line("SOG", s.velocity?.value.sogKnots.map { Fmt.speed($0, settings.speed) })
+            if let w = model.stwKnots { line("STW", Fmt.speed(w, settings.speed)) }
             Text(String(format: "%.0f fps", fps)).font(.caption2).foregroundStyle(.secondary)
         }
         .font(.callout.monospacedDigit())
@@ -155,13 +165,29 @@ struct ContentView: View {
                 settings.orientation = settings.orientation == .north ? .headUp : .north
             }
             ctl(settings.follow ? "scope" : "location.slash") { settings.follow.toggle() }
-            ctl(model.berthMode ? "ferry.fill" : "ferry") { model.berthMode.toggle() }
+            modeButton
+            ctl(weather.show ? "cloud.sun.fill" : "cloud.sun") { showWeather = true }
             ctl("ruler") { showBerths = true }
             ctl("map.fill") { showCharts = true }
             ctl("square.3.layers.3d") { showLayers = true }
             ctl("gearshape") { showSettings = true }
             ctl("info.circle") { showAbout = true }
         }
+    }
+
+    /// 航行 / 靠泊模式：图标 + 文字，靠泊时整块橙底，一眼区分。
+    private var modeButton: some View {
+        let berth = model.berthMode
+        return Button { model.berthMode.toggle() } label: {
+            VStack(spacing: 1) {
+                Image(systemName: berth ? "ferry.fill" : "steeringwheel").font(.system(size: 20))
+                Text(berth ? "靠泊" : "航行").font(.system(size: 10, weight: .bold))
+            }
+            .foregroundStyle(berth ? Color.white : Color.primary)
+            .frame(width: 44, height: 44)
+            .background(berth ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.regularMaterial), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .accessibilityLabel(berth ? "当前靠泊模式，点按切到航行模式" : "当前航行模式，点按切到靠泊模式")
     }
 
     private var drawBar: some View {

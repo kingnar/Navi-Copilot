@@ -80,6 +80,15 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     private var chartLayerIDs: [String] = []
     private var chartSourceIDs: [String] = []
     private var routeSource: MLNShapeSource?
+    private var trackSource: MLNShapeSource?
+    private var wxSource: MLNShapeSource?
+    private var wxImages: [String] = []
+    private var wxPoints: [WxPoint] = []
+    private var wxKinds: (wind: Bool, pressure: Bool, waves: Bool, currents: Bool) = (false, false, false, false)
+    private var trackRev = -1
+    var trackLog: TrackLog?
+    /// 视野变化（天气格点刷新用）。
+    var onRegionChange: ((MLNCoordinateBounds) -> Void)?
     /// 画泊位线模式下的地图点击。
     var onMapTap: ((CLLocationCoordinate2D) -> Void)?
     private var berthSource: MLNShapeSource?
@@ -167,6 +176,24 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         [own, ais, vec].forEach { style.addSource($0) }
         ownSource = own; aisSource = ais; aisVecSource = vec
 
+        let wx = MLNShapeSource(identifier: "wx", shape: nil, options: nil)
+        style.addSource(wx); wxSource = wx
+        for (k, off) in [("wind", CGVector(dx: -18, dy: -14)), ("pressure", CGVector(dx: 18, dy: -14)), ("waves", CGVector(dx: -18, dy: 18)), ("current", CGVector(dx: 18, dy: 18))] {
+            let l = MLNSymbolStyleLayer(identifier: "wx-\(k)", source: wx)
+            l.predicate = NSPredicate(format: "kind == %@", k)
+            l.iconImageName = NSExpression(forKeyPath: "icon")
+            l.iconAllowsOverlap = NSExpression(forConstantValue: true)
+            l.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+            l.iconScale = NSExpression(forConstantValue: 0.8)
+            l.iconOffset = NSExpression(forConstantValue: NSValue(cgVector: off))
+            style.addLayer(l)
+        }
+        let trk = MLNShapeSource(identifier: "track", shape: nil, options: nil)
+        style.addSource(trk); trackSource = trk; trackRev = -1
+        let tl = MLNLineStyleLayer(identifier: "track-line", source: trk)
+        tl.lineWidth = NSExpression(forConstantValue: 2)
+        tl.lineOpacity = NSExpression(forConstantValue: 0.7)
+        style.addLayer(tl)
         let route = MLNShapeSource(identifier: "route", shape: nil, options: nil)
         style.addSource(route); routeSource = route
         let rl = MLNLineStyleLayer(identifier: "route-line", source: route)
@@ -241,9 +268,11 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         applyTheme()
         applyCharts()
         applyTiles()
+        applyWeather()
+        onRegionChange?(mapView.visibleCoordinateBounds)
     }
 
-    func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { updateChartHint() }
+    func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { updateChartHint(); onRegionChange?(mapView.visibleCoordinateBounds) }
 
     // MARK: S-57
 
@@ -387,7 +416,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
 
     private func applyTheme() {
         guard styleReady, let style = mapView?.style else { return }
-        defer { applyCharts() }
+        defer { applyCharts(); applyWeather() }
         let p = Palette.of(theme)
         if baseStyle == .offline {   // 在线矢量样式保留自身配色（夜间红光模式暂不覆盖，见设置页提示）
             (style.layer(withIdentifier: "background") as? MLNBackgroundStyleLayer)?.backgroundColor = NSExpression(forConstantValue: p.water)
@@ -410,6 +439,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
             r?.rasterSaturation = NSExpression(forConstantValue: dim.1)
         }
         let routeColor = p.own
+        (style.layer(withIdentifier: "track-line") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.prediction)
         (style.layer(withIdentifier: "route-line") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: routeColor)
         (style.layer(withIdentifier: "route-wp") as? MLNCircleStyleLayer)?.circleColor = NSExpression(forConstantValue: routeColor)
         (style.layer(withIdentifier: "route-wp") as? MLNCircleStyleLayer)?.circleStrokeColor = NSExpression(forConstantValue: p.water)
@@ -457,7 +487,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         guard doOwn || doAIS else { return }
         let frame = model.mapFrame(includeTargets: doAIS)
         if doOwn { writeOwn(frame, map: map) }
-        if doAIS { writeAIS(frame); writeBerthLines(); writeRoute() }
+        if doAIS { writeAIS(frame); writeBerthLines(); writeRoute(); writeTrack() }
     }
 
     private func writeOwn(_ f: MapFrame, map: MLNMapView) {
@@ -523,6 +553,42 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         if map.centerCoordinate.latitude != c.latitude || map.centerCoordinate.longitude != c.longitude { map.setCenter(c, animated: false) }
         let dir = (orientation == .headUp ? (heading ?? 0) : 0)
         if abs(map.direction - dir) > 0.5 { map.setDirection(dir, animated: false) }
+    }
+
+    private func writeTrack() {
+        guard let t = trackLog, t.revision != trackRev else { return }
+        trackRev = t.revision
+        guard t.points.count >= 2 else { trackSource?.shape = nil; return }
+        var c = t.points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+        trackSource?.shape = MLNPolylineFeature(coordinates: &c, count: UInt(c.count))
+    }
+
+    // MARK: 天气图层（图标整张绘制，不依赖字形）
+
+    func setWeather(points: [WxPoint], kinds: (wind: Bool, pressure: Bool, waves: Bool, currents: Bool), show: Bool) {
+        wxPoints = show ? points : []; wxKinds = kinds
+        applyWeather()
+    }
+
+    private func applyWeather() {
+        guard styleReady, let style = mapView?.style else { return }
+        wxImages.forEach { style.removeImage(forName: $0) }
+        wxImages = []
+        let p = Palette.of(theme)
+        var feats: [MLNPointFeature] = []
+        func add(_ pt: WxPoint, _ kind: String, _ img: UIImage, _ i: Int) {
+            let name = "wx-\(kind)-\(i)"
+            style.setImage(img, forName: name); wxImages.append(name)
+            let f = MLNPointFeature(); f.coordinate = CLLocationCoordinate2D(latitude: pt.lat, longitude: pt.lon)
+            f.attributes = ["kind": kind, "icon": name]; feats.append(f)
+        }
+        for (i, pt) in wxPoints.enumerated() {
+            if wxKinds.wind, let v = pt.windKn, let from = pt.windFrom { add(pt, "wind", WxIcon.arrow(String(format: "%.0f", v), toward: from + 180, color: p.own, halo: p.water), i) }
+            if wxKinds.pressure, let v = pt.pressure { add(pt, "pressure", WxIcon.label(String(format: "%.0f", v), color: p.own, halo: p.water), i) }
+            if wxKinds.waves, let v = pt.waveM, let from = pt.waveFrom { add(pt, "waves", WxIcon.arrow(String(format: "%.1fm", v), toward: from + 180, color: p.safe, halo: p.water), i) }
+            if wxKinds.currents, let v = pt.curKn, let to = pt.curTo { add(pt, "current", WxIcon.arrow(String(format: "%.1fk", v), toward: to, color: p.caution, halo: p.water), i) }
+        }
+        wxSource?.shape = MLNShapeCollectionFeature(shapes: feats)
     }
 
     private func writeRoute() {

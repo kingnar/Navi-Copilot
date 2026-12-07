@@ -13,6 +13,31 @@ public struct Route: Sendable, Equatable, Codable, Identifiable {
     public var points: [Waypoint]
     public init(id: String = UUID().uuidString, name: String, points: [Waypoint]) { self.id = id; self.name = name; self.points = points }
 
+    /// 反向航线：点序倒置，名称加「（反向）」，新 id。
+    public func reversed() -> Route { Route(name: name + "（反向）", points: points.reversed()) }
+
+    /// 沿航线按固定间隔取至多 `maxCount` 个采样点（含起点与终点），返回 (点, 自起点累计距离 m)。
+    public func samples(maxCount: Int) -> [(wp: Waypoint, along: Double)] {
+        guard points.count >= 2, maxCount >= 2 else { return points.map { ($0, 0) } }
+        let total = totalMeters
+        guard total > 0 else { return [(points[0], 0)] }
+        var out: [(Waypoint, Double)] = []
+        var acc = 0.0, idx = 0
+        for k in 0..<maxCount {
+            let target = total * Double(k) / Double(maxCount - 1)
+            while idx < points.count - 2 {
+                let seg = Geo.distanceMeters(points[idx].lat, points[idx].lon, points[idx + 1].lat, points[idx + 1].lon)
+                if acc + seg >= target { break }
+                acc += seg; idx += 1
+            }
+            let a = points[idx], b = points[idx + 1]
+            let seg = max(Geo.distanceMeters(a.lat, a.lon, b.lat, b.lon), 1e-9)
+            let f = min(1, max(0, (target - acc) / seg))
+            out.append((Waypoint(lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f), target))
+        }
+        return out
+    }
+
     public var totalMeters: Double {
         zip(points, points.dropFirst()).reduce(0) { $0 + Geo.distanceMeters($1.0.lat, $1.0.lon, $1.1.lat, $1.1.lon) }
     }

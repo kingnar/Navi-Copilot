@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// 底图样式：本地离线（默认，船上可用）或在线矢量样式（OpenFreeMap、Open Waters、MapTiler；需联网，岸上用）。
 enum BaseStyle: String, CaseIterable, Identifiable {
@@ -232,5 +233,40 @@ enum OpenWatersStyle {
             if !FileManager.default.fileExists(atPath: cacheURL.path) { throw error }   // 无缓存才报错
         }
         return cacheURL
+    }
+}
+
+/// 天气图标：箭头 + 数值整张绘制成图片（风 / 浪 / 海流用箭头，气压只有数值），不依赖地图字形。
+enum WxIcon {
+    private static func text(_ s: String, color: UIColor, halo: UIColor, at p: CGPoint, ctx: CGContext) {
+        let f = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .bold)
+        let ns = s as NSString
+        let size = ns.size(withAttributes: [.font: f])
+        let rect = CGRect(x: p.x - size.width / 2, y: p.y, width: size.width, height: size.height)
+        ns.draw(in: rect, withAttributes: [.font: f, .foregroundColor: halo, .strokeColor: halo, .strokeWidth: 8])
+        ns.draw(in: rect, withAttributes: [.font: f, .foregroundColor: color])
+    }
+
+    static func arrow(_ label: String, toward deg: Double, color: UIColor, halo: UIColor) -> UIImage {
+        let side: CGFloat = 44
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { r in
+            let ctx = r.cgContext
+            ctx.saveGState()
+            ctx.translateBy(x: side / 2, y: 15); ctx.rotate(by: CGFloat(deg * .pi / 180))
+            let a = UIBezierPath()
+            a.move(to: CGPoint(x: 0, y: -12)); a.addLine(to: CGPoint(x: 6, y: 1)); a.addLine(to: CGPoint(x: 1.6, y: -1))
+            a.addLine(to: CGPoint(x: 1.6, y: 12)); a.addLine(to: CGPoint(x: -1.6, y: 12)); a.addLine(to: CGPoint(x: -1.6, y: -1))
+            a.addLine(to: CGPoint(x: -6, y: 1)); a.close()
+            halo.setStroke(); a.lineWidth = 3; a.stroke(); color.setFill(); a.fill()
+            ctx.restoreGState()
+            text(label, color: color, halo: halo, at: CGPoint(x: side / 2, y: 28), ctx: ctx)
+        }
+    }
+
+    static func label(_ s: String, color: UIColor, halo: UIColor) -> UIImage {
+        let side: CGFloat = 44
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: 20)).image { r in
+            text(s, color: color, halo: halo, at: CGPoint(x: side / 2, y: 2), ctx: r.cgContext)
+        }
     }
 }

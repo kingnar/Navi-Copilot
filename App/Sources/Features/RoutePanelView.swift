@@ -24,7 +24,9 @@ struct RoutePanelView: View {
                     Text(String(format: "BRG %.0f°", p.legBearingDeg))
                 }.font(.callout.monospacedDigit())
                 HStack {
-                    if let s = p.etaSeconds { Text("ETA \(Self.eta(s))").font(.callout.monospacedDigit()) } else { Text("ETA —（SOG < 1 kn）").font(.callout).foregroundStyle(.secondary) }
+                    if let s = p.etaSeconds { Text("ETA \(Self.eta(s))").font(.callout.monospacedDigit()) }
+                    else { let s = p.remainingMeters / (store.plannedKnots * Units.mpsPerKnot); Text("ETA \(Self.eta(s))（按计划 \(String(format: "%.1f", store.plannedKnots)) kn）").font(.callout.monospacedDigit()).foregroundStyle(.secondary) }
+                    if let k = store.requiredKnots { Text(String(format: "需 %.1f kn", k)).font(.callout.monospacedDigit()) }
                     if store.xteExceeded { Text("偏离航线超限").font(.callout.weight(.semibold)).foregroundStyle(Color(pal.danger)) }
                 }
             }

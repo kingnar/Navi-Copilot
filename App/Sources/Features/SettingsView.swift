@@ -32,6 +32,7 @@ struct SettingsView: View {
             }
             Section("靠泊告警") {
                 Toggle("危险级声音", isOn: $alarm.enabled)
+                Toggle("ROT 声音（转首时按节拍响，右转高音、左转低音）", isOn: $alarm.rotSound)
                 Button { alarm.preview() } label: { Label("试听告警声（响 3 声）", systemImage: "speaker.wave.2") }
                 if let st = alarm.lastSoundStatus { Text(st).font(.caption.monospacedDigit()).foregroundStyle(st.hasPrefix("已发声") ? .green : .red) }
                 Text(alarm.lowVolume ? "当前系统音量低于 20%，上船前请调高。" : "试听走与真实告警相同的音频通道：静音键拨到静音也应听到；放着音乐时音乐会被压低。")

@@ -20,7 +20,7 @@ public enum RouteNav {
     /// 到达判定：距航路点 < 0.05 nm，或沿航段已越过终点（垂线过点）。
     public static let arrivalMeters = 0.05 * 1852
 
-    public static func evaluate(_ r: Route, leg: Int, lat: Double, lon: Double, sogKnots: Double?) -> RouteProgress? {
+    public static func evaluate(_ r: Route, leg: Int, lat: Double, lon: Double, sogKnots: Double?, arrival: Double = arrivalMeters) -> RouteProgress? {
         guard r.points.count >= 2, leg >= 0, leg < r.points.count - 1 else { return nil }
         let a = r.points[leg], b = r.points[leg + 1]
         let ca = crossAlong(a, b, lat, lon)
@@ -32,16 +32,16 @@ public enum RouteNav {
         let last = leg == r.points.count - 2
         return RouteProgress(leg: leg, nextWaypoint: b, xteMeters: ca.xte, distanceToNextMeters: dNext, remainingMeters: rest,
                              legBearingDeg: Geo.bearing(a.lat, a.lon, b.lat, b.lon), etaSeconds: eta,
-                             arrived: last && (dNext < arrivalMeters || ca.along >= legLen))
+                             arrived: last && (dNext < arrival || ca.along >= legLen))
     }
 
     /// 到达当前航路点（或越过垂线）则前进一段；最后一段不前进。
-    public static func advancedLeg(_ r: Route, leg: Int, lat: Double, lon: Double) -> Int {
+    public static func advancedLeg(_ r: Route, leg: Int, lat: Double, lon: Double, arrival: Double = arrivalMeters) -> Int {
         guard leg < r.points.count - 2 else { return leg }
         let a = r.points[leg], b = r.points[leg + 1]
         let ca = crossAlong(a, b, lat, lon)
         let legLen = Geo.distanceMeters(a.lat, a.lon, b.lat, b.lon)
-        if Geo.distanceMeters(lat, lon, b.lat, b.lon) < arrivalMeters || ca.along >= legLen { return leg + 1 }
+        if Geo.distanceMeters(lat, lon, b.lat, b.lon) < arrival || ca.along >= legLen { return leg + 1 }
         return leg
     }
 

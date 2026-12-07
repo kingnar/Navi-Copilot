@@ -109,6 +109,7 @@ public struct OwnShipFusion: Sendable {
         case .ths(let h):
             guard h.valid, let hd = h.headingTrue else { rejectedInvalid += 1; return }
             ingestHeading(hd, .nmeaHeading, source, t)
+        case .vhw: break    // 对水速度只显示
         case .gst: break    // 精度统计只供界面显示，不进融合
         case .rot(let r):
             guard r.valid, let v = r.degPerMin else { rejectedInvalid += 1; return }

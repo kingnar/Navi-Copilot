@@ -12,18 +12,36 @@ final class RouteStore {
     private(set) var routes: [Route] = []
     private(set) var readOnly = false
     var note: String?
-    var activeID: String? { didSet { UserDefaults.standard.set(activeID, forKey: "routeActive"); leg = 0; alarm = XTEAlarm() } }
+    var activeID: String? { didSet { UserDefaults.standard.set(activeID, forKey: "routeActive"); leg = 0; alarm = XTEAlarm(); alarm.limitMeters = xteLimitNm * 1852; arrivalFired = false; targetETA = nil } }
     private(set) var leg = 0
     private(set) var progress: RouteProgress?
     private(set) var xteExceeded = false
     var xteLimitNm: Double { didSet { UserDefaults.standard.set(xteLimitNm, forKey: "xteLimitNm"); alarm.limitMeters = xteLimitNm * 1852 } }
     @ObservationIgnored private var alarm = XTEAlarm()
+    /// 到达圈半径（nm）：进入即切下一段；终点处触发到达告警。
+    var arrivalNm: Double { didSet { UserDefaults.standard.set(arrivalNm, forKey: "arrivalNm") } }
+    var arrivalAlarmOn: Bool { didSet { UserDefaults.standard.set(arrivalAlarmOn, forKey: "arrivalAlarm") } }
+    /// 计划航速（kn）：SOG < 1 kn 时用于估算 ETA / 沿线天气。
+    var plannedKnots: Double { didSet { UserDefaults.standard.set(plannedKnots, forKey: "plannedKn") } }
+    /// 目标到达时刻（不持久化）：据此算出所需航速。
+    var targetETA: Date?
+    @ObservationIgnored private var arrivalFired = false
+
+    /// 到目标时刻所需的平均航速（kn）；无目标、无进度或已过时刻返回 nil。
+    var requiredKnots: Double? {
+        guard let t = targetETA, let p = progress, !p.arrived else { return nil }
+        let s = t.timeIntervalSinceNow
+        return s > 60 ? p.remainingMeters / s / Units.mpsPerKnot : nil
+    }
 
     var active: Route? { activeID.flatMap { id in routes.first { $0.id == id } } }
     private var url: URL { URL.applicationSupportDirectory.appending(path: "routes.json") }
 
     init() {
         xteLimitNm = UserDefaults.standard.object(forKey: "xteLimitNm") as? Double ?? 0.05
+        arrivalNm = UserDefaults.standard.object(forKey: "arrivalNm") as? Double ?? 0.05
+        arrivalAlarmOn = UserDefaults.standard.object(forKey: "arrivalAlarm") as? Bool ?? true
+        plannedKnots = UserDefaults.standard.object(forKey: "plannedKn") as? Double ?? 10
         alarm.limitMeters = xteLimitNm * 1852
         if let d = try? Data(contentsOf: url) {
             do {
@@ -65,15 +83,32 @@ final class RouteStore {
         } catch { note = "不是有效的 GPX / RTZ 文件" }
     }
 
+    /// 复制当前激活航线为反向航线并激活。
+    func reverseActive() {
+        guard !readOnly, let r = active else { return }
+        let v = r.reversed(); routes.append(v); save(); activeID = v.id
+    }
+
+    /// 取消激活（不删除航线）。
+    func clearActive() { activeID = nil; progress = nil; xteExceeded = false }
+
+    /// 手动指定下一航路点（`index` 为目的点序号，≥1）。
+    func setNext(_ index: Int) {
+        guard let r = active, index >= 1, index < r.points.count else { return }
+        leg = index - 1; arrivalFired = false
+    }
+
     func remove(_ id: String) { guard !readOnly else { return }; if activeID == id { activeID = nil; progress = nil }; routes.removeAll { $0.id == id }; save() }
 
     /// 2 Hz 调用：前进航段、刷新导航量；返回 true 表示应响一次 XTE 告警。
     func tick(_ snap: OwnShipSnapshot, at t: Double) -> Bool {
         guard let r = active, let p = snap.position, p.fresh else { progress = nil; xteExceeded = false; return false }
-        leg = RouteNav.advancedLeg(r, leg: leg, lat: p.value.latitude, lon: p.value.longitude)
+        let rad = arrivalNm * 1852
+        leg = RouteNav.advancedLeg(r, leg: leg, lat: p.value.latitude, lon: p.value.longitude, arrival: rad)
         let sog = (snap.velocity?.fresh == true) ? snap.velocity?.value.sogKnots : nil
-        progress = RouteNav.evaluate(r, leg: leg, lat: p.value.latitude, lon: p.value.longitude, sogKnots: sog)
+        progress = RouteNav.evaluate(r, leg: leg, lat: p.value.latitude, lon: p.value.longitude, sogKnots: sog, arrival: rad)
         guard let pr = progress else { return false }
+        if pr.arrived { if !arrivalFired { arrivalFired = true; if arrivalAlarmOn { return true } } } else { arrivalFired = false }
         xteExceeded = abs(pr.xteMeters) > alarm.limitMeters
         return alarm.check(xteMeters: pr.xteMeters, sogKnots: sog, at: t)
     }

@@ -8,6 +8,7 @@ struct RoutesTabView: View {
     let routes: RouteStore
     let model: ConnectionModel
     let settings: AppSettings
+    let track: TrackLog
     @State private var showImporter = false
 
     var body: some View {
@@ -46,7 +47,43 @@ struct RoutesTabView: View {
                 Text(String(format: "XTE 告警限 %.2f nm（≈ %.0f m）", routes.xteLimitNm, routes.xteLimitNm * 1852))
             }
             if let n = routes.note { Text(n).font(.caption).foregroundStyle(.secondary) }
-            Text("大圆航段；到点半径 0.05 nm 或越过垂线即切到下一段。XTE 告警仅 SOG ≥ 1 kn 时判定，每 2 min 重复。Wheel-over 线未做。").font(.caption).foregroundStyle(.secondary)
+            Text("大圆航段；到点半径取下方「到达圈」或越过垂线即切到下一段。XTE 告警仅 SOG ≥ 1 kn 时判定，每 2 min 重复。Wheel-over 线未做。").font(.caption).foregroundStyle(.secondary)
+        }
+        if let r = routes.active {
+            Section("当前航线：\(r.name)") {
+                Menu {
+                    ForEach(1..<r.points.count, id: \.self) { i in
+                        Button("\(i + 1). \(r.points[i].name.isEmpty ? "点 \(i + 1)" : r.points[i].name)") { routes.setNext(i) }
+                    }
+                } label: {
+                    LabeledContent("下一航路点", value: routes.progress.map { $0.nextWaypoint.name.isEmpty ? "点 \($0.leg + 2)" : $0.nextWaypoint.name } ?? "—")
+                }
+                LabeledContent("目的地航路点", value: r.points.last.map { $0.name.isEmpty ? "点 \(r.points.count)" : $0.name } ?? "—")
+                Button { routes.reverseActive() } label: { Label("反转航线（复制为新航线并激活）", systemImage: "arrow.left.arrow.right") }
+                Button(role: .destructive) { routes.clearActive() } label: { Label("清除航线（取消激活，不删除）", systemImage: "trash") }
+            }
+        }
+        Section("到达与目标 ETA") {
+            Stepper(value: Binding(get: { routes.arrivalNm }, set: { routes.arrivalNm = $0 }), in: 0.01...2, step: 0.01) {
+                Text(String(format: "到达圈 %.2f nm（≈ %.0f m）", routes.arrivalNm, routes.arrivalNm * 1852))
+            }
+            Toggle("终点到达告警（响一声）", isOn: Binding(get: { routes.arrivalAlarmOn }, set: { routes.arrivalAlarmOn = $0 }))
+            Stepper(value: Binding(get: { routes.plannedKnots }, set: { routes.plannedKnots = $0 }), in: 1...40, step: 0.5) {
+                Text(String(format: "计划航速 %.1f kn（SOG < 1 kn 时估算 ETA / 沿线天气用）", routes.plannedKnots))
+            }
+            Toggle("设定目标到达时刻", isOn: Binding(get: { routes.targetETA != nil }, set: { routes.targetETA = $0 ? Date().addingTimeInterval(3600) : nil }))
+            if routes.targetETA != nil {
+                DatePicker("目标 ETA", selection: Binding(get: { routes.targetETA ?? .now }, set: { routes.targetETA = $0 }), in: Date()...)
+                if let k = routes.requiredKnots { Text(String(format: "所需平均航速 %.1f kn", k)).font(.callout.monospacedDigit()) }
+                else { Text(routes.active == nil ? "需要先激活航线" : "目标时刻已过或太近，或尚无定位").font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+        Section("本船轨迹") {
+            Picker("保留时长", selection: Binding(get: { track.hours }, set: { track.hours = $0 })) {
+                Text("关闭").tag(0); Text("1 h").tag(1); Text("6 h").tag(6); Text("24 h").tag(24)
+            }
+            LabeledContent("已记录", value: "\(track.points.count) 点")
+            Button("清除轨迹", role: .destructive) { track.clear() }
         }
     }
 }

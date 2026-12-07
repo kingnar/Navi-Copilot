@@ -9,6 +9,13 @@ public enum NMEAData: Equatable, Sendable {
     case rot(ROTReading)
     case ths(THS)
     case gst(GST)
+    case vhw(VHW)
+
+    /// 对水速度（计程仪）：只供显示，不进融合。
+    public struct VHW: Equatable, Sendable {
+        public var stwKnots: Double?
+        public var headingTrue: Double?
+    }
 
     /// 伪距误差统计：纬 / 经向 1σ（米）。双天线 PPU / RTK 接收机常用。
     public struct GST: Equatable, Sendable {
@@ -105,6 +112,9 @@ public enum NMEAStandardDecoder {
         case "THS":
             guard f.count >= 2 else { return nil }
             return .ths(.init(headingTrue: Double(f[0]), mode: f[1].nonEmpty))
+        case "VHW":
+            guard f.count >= 5 else { return nil }
+            return .vhw(.init(stwKnots: Double(f[4]), headingTrue: Double(f[0])))
         case "GST":
             guard f.count >= 8 else { return nil }
             return .gst(.init(rmsMeters: Double(f[1]), latSigma: Double(f[5]), lonSigma: Double(f[6])))
