@@ -44,10 +44,12 @@
 **未验证 / 限制**：◇ Wheel-over 线未做（归 v1.1）；ZIP 封装 RTZ 待 M7 的 ZIP 读取器；RTZ 的恒向线 / 大圆区分未做（统一大圆）；文件选择器导入流程与真实 GPX/RTZ 文件未实测；潮汐高低潮时间约 ±数分钟、预报不含气象；UKC 的海图水深基准须用户确认；XTE 告警声音未在真机听测。
 
 - M7 S-57 完成（2026-12-07，未发版）：S57Kit——ISO 8211 解析（B(n) 位数、UCS-2 偶数偏移终止符、DR 前导空格容错、记录/字段数上限，3000 轮 fuzz）、GDAL CSV 码表（Bundle.module，缺失显式报错）、数据集装配（DSPM 拒绝清单 HDAT≠2/COUN≠1/DUNI≠1/DSTR≠2；SG2D/SG3D、COMF/SOMF；VRPT/FSPT 全字段；边=起止节点+中间点；环按节点 RCID 拼接、ORNT=2 反转、USAG 外/内环、RFC 7946 绕向；边界线剔除 MASK=1/USAG=3）→ GeoJSON（水深点拆单点带 depth/label，SCAMIN 分桶 zb）。三份 NOAA 样例（US5MA22M / US5MA1AM / US5CA13M）：要素数 = DSSI 声明的 NOGR+NOMR+NOCR+NOLR、无未闭合环、外环逆时针内环顺时针。NaviCore `Zip/ZipReader`（EOCD→中央目录、stored/deflate、拒 ZIP64/加密、zip-slip、条目/大小上限、CRC、声明长度不符即拒，2000 轮 fuzz）；ZIP 封装的 RTZ/GPX 现可导入。App：`ChartStore`（Application Support/Charts：原始 .000 + GeoJSON 缓存 + index.json，缓存版本升级自动重建）、`ChartsView`（导入 .000/ZIP、启停、定位、删除、安全水深）、MapController S-57 图层（夹在底图与叠加栅格之间；DEPARE 三色按安全水深、LNDARE、DEPCNT 与安全等深线加粗、COALNE、SOUNDG 文字、OBSTRN/WRECKS/UWTROC 危险圈；SCAMIN 分桶 minzoom；安全水深/主题只改样式阈值）、「超比例尺」与「未更新」常驻提示。字形：NotoSans-Regular 0-255.pbf（SHA256 已记 THIRD_PARTY_NOTICES）→ 离线底图也有文字。S57Kit 11 测试、NaviCore 142 测试、check.sh 全绿；iPad 模拟器验证渲染、水深标注、超比例尺芯片。
-**未验证 / 限制**：未对照 GDAL `ogr2ogr`（未装，需先问用户）；`.001+` 更新文件不应用，仅在 ZIP 内检出时标「未更新」（单个 .000 无法知道旁边是否有更新）；多图幅仅按用途等级叠层（高用途在上），未用 M_COVR 裁剪重叠；DSTR 只接受 2 且未对照 S-57 原文再核；iPhone 版 / 夜间主题 / 多图幅叠层未截图；文件选择器导入流程未实测（模拟器是直接播种容器）；◇ 物标点选、◇ SLCONS/BERTHS→泊位线未做（归 v1.1）；无灯标/浮标/航标符号（只有危险圈）；UKC 目前由用户手输水深，不读图幅水深（所以「未更新图幅禁算 UKC」尚无调用点，若日后接入必须检查 `hasUnappliedUpdates`）。
+**未验证 / 限制**：`.001+` 更新文件不应用，仅在 ZIP 内检出时标「未更新」（单个 .000 无法知道旁边是否有更新）；多图幅仅按用途等级叠层（高用途在上），未用 M_COVR 裁剪重叠；DSTR 只接受 2 且未对照 S-57 原文再核；iPhone 版 / 夜间主题 / 多图幅叠层未截图；文件选择器导入流程未实测（模拟器是直接播种容器）；◇ 物标点选、◇ SLCONS/BERTHS→泊位线未做（归 v1.1）；无灯标/浮标/航标符号（只有危险圈）；UKC 目前由用户手输水深，不读图幅水深（所以「未更新图幅禁算 UKC」尚无调用点，若日后接入必须检查 `hasUnappliedUpdates`）。
 
 - M8 发布（进行中，2026-12-07，未发版）：新增「关于 / 免责声明」页（精度与适用边界、许可、隐私）；前后台生命周期（beginBackgroundTask 宽限 → 断线 → 回前台重连，连接期间常亮屏）；靠泊页低音量横幅；SPEC §6 FMEA 验收记录（9 项里 ✅6 🟡3；#6 已补，见下）。iPhone 17 模拟器验收海图页与关于页。
 **FMEA #6 已补（v0.8.0 之后）**：每源固定延迟 + VDO 秒戳时龄 + 乱序保护，设置页可填延迟，NaviCore 145 测试。**已知缺口**：#7/#8/#9 需真机；版本号仍是 0.3.0（出包时再改 project.yml）；iPad Pro 11 寸 fps 与 M1.5 实录标定仍待用户。
+
+- S-57 与 GDAL 对照完成（2026-12-07，GDAL 3.13.3 经 Homebrew 安装，ogr2ogr 仅用于验证、不进安装包）：三份 NOAA 样例按对象类的要素数与 ogr 逐类相同；DEPARE / LNDARE 按 RCID 比面积与顶点数、DEPCNT / COALNE 比线长与顶点数，全部相对差 0；SOUNDG 点坐标与水深多重集完全一致（6 / 1177 / 3038 点）。**限制**：只对照了这 5 个对象类，其余类仅比了要素数；比对脚本在 scratchpad，未入库（样例文件本就不入库）。M7 退出标准中的可选 ogr2ogr 对照项关闭。
 
 ## 4. 下一步待办指令
 0. M3–M7 均已完成（见上）；glyphs 已随 M7 补上。余：天地图条款（需用户核对）、OFM 离线包（v1.1）。下一步：M8 发布（双端布局打磨、性能、免责声明/关于、FMEA 逐项验收，上限 3）；IPA（v0.8.0 / v1.0.0）出包与打 tag 需用户确认。可选先装 GDAL 做 ogr2ogr 几何对照（须先问用户）。
