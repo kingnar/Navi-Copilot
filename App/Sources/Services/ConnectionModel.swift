@@ -98,16 +98,36 @@ final class ConnectionModel {
     func suspendForBackground() {
         guard isLive, !replaying, !demoRunning else { return }
         suspendedForBackground = true
+        gapClearTask?.cancel()
+        backgroundGap = .reconnecting
         disconnect()
         link = .disconnected("已在后台断开，回到前台将自动重连")
     }
+    /// 后台断线 / 重连提示：断开期间与重连后收到新数据前一直显示，恢复后再停留数秒，避免引航员把空读数当成「没有数据」。
+    enum BackgroundGap: Equatable { case reconnecting, restored }
+    private(set) var backgroundGap: BackgroundGap?
+    private var gapBaselineOK = 0
+    private var gapClearTask: Task<Void, Never>?
     func resumeFromBackground() {
         guard suspendedForBackground else { return }
         suspendedForBackground = false
+        gapClearTask?.cancel()
+        backgroundGap = .reconnecting
+        gapBaselineOK = okCount
         connect()
+    }
+    /// 每次收到有效语句后调用：重连后首次有新数据即转为「已恢复」，6 秒后自动消失。
+    private func noteDataArrived() {
+        guard backgroundGap == .reconnecting, okCount > gapBaselineOK else { return }
+        backgroundGap = .restored
+        gapClearTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled { self?.backgroundGap = nil }
+        }
     }
 
     func disconnect() {
+        if !suspendedForBackground { backgroundGap = nil }
         streamTask?.cancel(); streamTask = nil
         // uiTask 保持运行：断开后读数的时龄继续增长并标「过期」，不能冻结成看似新鲜的数字。
         replayTask?.cancel(); replayTask = nil; replaying = false; replayProgress = ""
@@ -234,7 +254,7 @@ final class ConnectionModel {
             }
         case .failure: health.recordBad(at: t)
         }
-        if valid { okCount += 1 } else { badCount += 1 }
+        if valid { okCount += 1; noteDataArrived() } else { badCount += 1 }
         rawLines.append(RawLine(id: nextID, text: line, valid: valid)); nextID += 1
         if rawLines.count > maxRaw { rawLines.removeFirst(rawLines.count - maxRaw) }
         if let h = recordHandle {

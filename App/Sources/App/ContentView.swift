@@ -95,6 +95,13 @@ struct ContentView: View {
                 }
                 Spacer()
                 if berths.drawing { drawBar }
+                if let g = model.backgroundGap {
+                    Label(g == .reconnecting ? "后台期间已断线，正在重连——读数为空或过期，勿使用" : "已重连：刚才有一段数据空档，读数已恢复",
+                          systemImage: g == .reconnecting ? "wifi.exclamationmark" : "checkmark.circle.fill")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.white)
+                        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(g == .reconnecting ? Color.red : Color.green.opacity(0.8), in: RoundedRectangle(cornerRadius: 8))
+                }
                 RoutePanelView(store: routes, settings: settings).frame(maxWidth: .infinity, alignment: .leading)
                 if model.berthMode && alarm.enabled && alarm.lowVolume {
                     Label("系统音量过低，告警声音可能听不到——以画面告警为准", systemImage: "speaker.slash.fill").font(.caption.weight(.semibold)).foregroundStyle(.white)
