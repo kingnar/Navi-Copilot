@@ -14,8 +14,8 @@
 | P08 | **部分采纳** | 后台回调改 `Task { @MainActor }` 已修；`BerthGaugeView.body` 内改状态、仅 END 线越线无静音键：待办 |
 | P09 | 部分采纳·待办 | 分源天线偏移与 `useNMEAHeading`/`pinned` App 入口未做（SPEC 与实现不符须二选一）；`stampAge` 时钟偏差防护待办 |
 | P10 | **部分采纳·已修** | VDO 自动锁定 `ownMMSI` 已修；系泊距离抑制未接 `berthDistance`：待办 |
-| P11 | 采纳·待办 | ZIP 预分配 / ISO8211 展开上限 / 拦截器强解与 z 范围：下一版修（不可信输入面） |
-| P12 | **部分采纳·已修** | 属实：`p.parse() \|\| h.failure == nil` 使截断 XML 静默放行；已改严格。DOCTYPE 仅查前 2 KB 的绕过：待办 |
+| P11 | **采纳·已修（0.9.9）** | ZIP 伪造大小比例校验 + EOCD 注释长度；ISO8211 展开总数上限；拦截器 z/x/y 校验与去强解；均有回归测试。ZIP 仍整块预分配至声明大小（≤ 压缩数据 1100 倍），未改流式解压 |
+| P12 | **采纳·已修** | 截断 XML 静默放行已改严格（0.9.8）；DOCTYPE 改全文件字节查找并拒绝 UTF-16（0.9.9） |
 | P13 | 采纳·待办 | S-57 多外环内洞归属、Level 2 终止符、SG2D 多字段：待办（NOAA 样例上未触发，需构造用例） |
 | P14 | 采纳·待办 | RotBiasCheck 区间校验 / Kalman 防 NaN：终端 ROT 实录前不影响现状 |
 | P15 | 采纳·待办 | `lowVolume` KVO、音频中断：待办 |

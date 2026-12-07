@@ -56,7 +56,9 @@ public enum RouteImporter {
     public static func parse(_ data: Data, fileName: String = "") throws -> [Route] {
         guard data.count <= maxBytes else { throw RouteImportError.tooLarge }
         if data.starts(with: [0x50, 0x4B]) { throw RouteImportError.zipNotSupported }   // PK：ZIP 封装的 RTZ，待 M7 的 ZIP 读取器
-        if let head = String(data: data.prefix(2048), encoding: .utf8), head.contains("<!DOCTYPE") || head.contains("<!ENTITY") {
+        // 整个文件按字节查 DTD / 实体声明（不再只看前 2 KB），并拒绝 UTF-16（交错 NUL 会躲过字节匹配）（审 P12）
+        if data.starts(with: [0xFE, 0xFF]) || data.starts(with: [0xFF, 0xFE]) || data.prefix(4).contains(0) { throw RouteImportError.notXML }
+        for needle in ["<!DOCTYPE", "<!doctype", "<!ENTITY", "<!entity"] where data.range(of: Data(needle.utf8)) != nil {
             throw RouteImportError.notXML
         }
         let h = Handler(fallbackName: (fileName as NSString).deletingPathExtension)

@@ -55,6 +55,7 @@ public struct ISOFieldDef: Sendable {
             } else {
                 sub = [try single(rest)]
             }
+            guard items.count + count * sub.count <= 20_000 else { throw ISO8211Error.badFormat(tok) }   // 嵌套重复总数上限（审 P11）
             for _ in 0..<count { items += sub }
         }
         return items

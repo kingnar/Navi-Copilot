@@ -75,3 +75,35 @@ enum ZipFixture {
         #expect(throws: ZipError.self) { _ = try ZipReader(data: Data()) }
     }
 }
+
+@Suite("审核回归：不可信输入")
+struct UntrustedInputTests {
+    @Test func forgedHugeDeflateSizeRejectedWithoutAllocation() throws {
+        // 声明 400 MB、实际只有几十字节 → 必须在预分配前拒绝
+        let tiny = Data(String(repeating: "a", count: 64).utf8)
+        let lie = ZipFixture.build([("a", tiny, true)]) { cd in cd.replaceSubrange(24..<28, with: ZipFixture.le(400 << 20, 4)) }
+        let z = try ZipReader(data: lie)
+        #expect(throws: ZipError.self) { _ = try z.read(z.entries[0]) }
+    }
+
+    @Test func forgedEOCDInCommentIgnored() {
+        // 注释里塞一个伪 EOCD：长度不到文件尾 → 不被采信
+        var fake = [UInt8](); fake += ZipFixture.le(0x06054B50, 4) + [UInt8](repeating: 0, count: 18) + [UInt8](repeating: 0x41, count: 5)   // 伪 EOCD 之后还有字节，长度字段对不上
+        let d = ZipFixture.build([("a", Data("x".utf8), false)], comment: fake)
+        let z = try? ZipReader(data: d)
+        #expect(z?.entries.count == 1)
+    }
+
+    @Test func routeDoctypeBypassRejected() {
+        let pad = String(repeating: " ", count: 3000)
+        let xml = "<?xml version=\"1.0\"?><!-- \(pad) --><!DOCTYPE gpx [<!ENTITY a \"b\">]><gpx><rte><rtept lat=\"1\" lon=\"1\"/></rte></gpx>"
+        #expect(throws: RouteImportError.notXML) { _ = try RouteImporter.parse(Data(xml.utf8)) }
+        let u16 = Data([0xFF, 0xFE]) + "<gpx/>".data(using: .utf16LittleEndian)!
+        #expect(throws: RouteImportError.notXML) { _ = try RouteImporter.parse(u16) }
+    }
+
+    @Test func truncatedGPXNotSilentlyAccepted() {
+        let xml = "<?xml version=\"1.0\"?><gpx><rte><rtept lat=\"1\" lon=\"1\"/><rtept lat=\"2\" lon=\"2\""
+        #expect(throws: (any Error).self) { _ = try RouteImporter.parse(Data(xml.utf8)) }
+    }
+}

@@ -40,7 +40,8 @@ public struct ZipReader: Sendable {
         var i = b.count - 22
         let lowest = max(0, b.count - 22 - 65535)
         while i >= lowest {
-            if b[i] == 0x50, b[i + 1] == 0x4B, b[i + 2] == 5, b[i + 3] == 6 { e = i; break }
+            // 注释长度必须恰好延伸到文件尾，避免注释里伪造的 EOCD 签名被采信（审 P11）
+            if b[i] == 0x50, b[i + 1] == 0x4B, b[i + 2] == 5, b[i + 3] == 6, i + 22 + u16(i + 20) == b.count { e = i; break }
             i -= 1
         }
         guard e >= 0 else { throw ZipError.notZip }
@@ -99,6 +100,8 @@ public struct ZipReader: Sendable {
 
     static func inflate(_ raw: Data, expected: Int) throws -> Data {
         if expected == 0 { return Data() }
+        // deflate 理论压缩比上限约 1032:1；声明大小远超此界即为伪造，拒绝预分配（审 P11：数十字节畸形 ZIP 声明 512 MB）
+        guard expected <= raw.count * 1100 + 4096 else { throw ZipError.corrupt("声明大小与压缩数据不成比例") }
         var dst = Data(count: expected)
         let n = dst.withUnsafeMutableBytes { d -> Int in
             raw.withUnsafeBytes { s -> Int in

@@ -92,6 +92,8 @@ enum Fixture {
         #expect(try ISOFieldDef.parseFormat("(2(b11,A))") == [.uint(1), .text(width: nil), .uint(1), .text(width: nil)])
         #expect(throws: ISO8211Error.self) { try ISOFieldDef.parseFormat("(B(7))") }       // 位数须为 8 的倍数
         #expect(throws: ISO8211Error.self) { try ISOFieldDef.parseFormat("(b31)") }
+        // 审 P11：4 层 × 4096 的嵌套重复不得展开成天文数字
+        #expect(throws: ISO8211Error.self) { try ISOFieldDef.parseFormat("(4096(4096(4096(4096(b11)))))") }
     }
 
     @Test func fuzzedBytesNeverCrash() throws {

@@ -33,11 +33,13 @@ final class TileInterceptor: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        guard let url = request.url else { return fail(400) }
+        guard let url = request.url else { return fail(400) }   // fail 不再强解 request.url
         let parts = url.path.split(separator: "/").map(String.init)           // [id, z, x, y.png]
         guard parts.count == 4, let z = Int(parts[1]), let x = Int(parts[2]),
               let y = Int(parts[3].replacingOccurrences(of: ".png", with: "")),
               let e = Self.entry(parts[0]) else { return fail(404) }
+        // 坐标范围校验：越界会令 1 << z 溢出 / 除零（审 P11）
+        guard (0...22).contains(z), x >= 0, y >= 0, x < (2 << z), y < (1 << z) else { return fail(400) }
         let target = TileMath.XYZ(z: z, x: x, y: y)
         if let mb = e.mbtiles {
             guard let d = mb.tile(z: z, x: x, y: y) else { return fail(404) }
@@ -63,7 +65,7 @@ final class TileInterceptor: URLProtocol {
     override func stopLoading() { work?.cancel() }
 
     private func fail(_ code: Int) {
-        let resp = HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: "HTTP/1.1", headerFields: nil)!
+        let resp = HTTPURLResponse(url: request.url ?? URL(string: "about:blank")!, statusCode: code, httpVersion: "HTTP/1.1", headerFields: nil)!
         client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
         client?.urlProtocolDidFinishLoading(self)
     }
