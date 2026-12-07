@@ -47,7 +47,7 @@ final class BerthStore {
 
     /// 当前用于计算的 SIDE 线：用户指定优先，否则取离本船最近的 SIDE 线。
     func active(near lat: Double?, lon: Double?) -> BerthLine? {
-        if let id = activeID, let l = lines.first(where: { $0.id == id }) { return l }
+        if let id = activeID, let l = lines.first(where: { $0.id == id && $0.kind == .side }) { return l }   // END 线不能充当主 SIDE 线（审 P24）
         let sides = lines.filter { $0.kind == .side }
         if let lat, let lon { return Berthing.nearestLine(sides, lat: lat, lon: lon) }
         return sides.first

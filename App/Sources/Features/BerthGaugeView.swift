@@ -12,6 +12,30 @@ struct BerthGaugeView: View {
         TimelineView(.periodic(from: .now, by: 0.1)) { _ in
             content
         }
+        // 告警状态更新放在 body 之外：View.body 内不得改 @Observable（审 P08）；与界面刷新同为 10 Hz
+        .task {
+            while !Task.isCancelled {
+                alarm.update(worst: evaluate().worst)
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+    }
+
+    private struct Eval {
+        var input: BerthInput?, reason: String?
+        var line: BerthLine?, result: BerthResult?
+        var endLine: BerthLine?, endResult: BerthResult?
+        var worst: BerthAlert
+    }
+
+    private func evaluate() -> Eval {
+        let (input, reason) = model.berthInput()
+        let line = input.flatMap { store.active(near: $0.lat, lon: $0.lon) } ?? store.active(near: nil, lon: nil)
+        let result = (input != nil && line != nil) ? Berthing.evaluate(input!, line: line!) : nil
+        let endLine = input.flatMap { store.endLine(near: $0.lat, lon: $0.lon) }
+        let endResult = (input != nil && endLine != nil) ? Berthing.evaluate(input!, line: endLine!) : nil
+        let worst = ((result?.points ?? []) + (endResult?.points ?? [])).map { Berthing.pointAlert($0) }.max() ?? .ok
+        return Eval(input: input, reason: reason, line: line, result: result, endLine: endLine, endResult: endResult, worst: worst)
     }
 
     private static let names: [KeyPointID: String] = [
@@ -20,13 +44,8 @@ struct BerthGaugeView: View {
 
     @ViewBuilder private var content: some View {
         let pal = Palette.of(settings.theme)
-        let (input, reason) = model.berthInput()
-        let line = input.flatMap { store.active(near: $0.lat, lon: $0.lon) } ?? store.active(near: nil, lon: nil)
-        let result = (input != nil && line != nil) ? Berthing.evaluate(input!, line: line!) : nil
-        let endLine = input.flatMap { store.endLine(near: $0.lat, lon: $0.lon) }
-        let endResult = (input != nil && endLine != nil) ? Berthing.evaluate(input!, line: endLine!) : nil
-        let worst = ((result?.points ?? []) + (endResult?.points ?? [])).map { Berthing.pointAlert($0) }.max() ?? .ok
-        let _ = alarm.update(worst: worst)
+        let ev = evaluate()
+        let (reason, line, result, endLine, endResult, worst) = (ev.reason, ev.line, ev.result, ev.endLine, ev.endResult, ev.worst)
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(line?.name ?? "未选泊位线").font(.headline)
@@ -35,6 +54,13 @@ struct BerthGaugeView: View {
             }
             if let reason { banner("数据不可用：\(reason)（不使用旧值）", .orange) }
             else if line == nil { banner("请先在「泊位线」里新建或选择泊位线", .orange) }
+            if endResult?.crossed == true { banner("越过端线！关键点已越过端线", .red) }
+            if worst == .danger {
+                Button { alarm.acknowledge() } label: {
+                    Label(alarm.acknowledged ? "已确认（降级后复位）" : "危险！点此确认静音", systemImage: alarm.acknowledged ? "speaker.slash" : "speaker.wave.3.fill")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }.buttonStyle(.borderedProminent).tint(Color(pal.danger)).foregroundStyle(settings.theme == .day ? Color.white : Color.black).disabled(alarm.acknowledged)
+            }
             if let r = result {
                 if r.degradation == .noROT { banner("无有效 ROT：各点速度相同，仅为天线处横移速度", .orange) }
                 if r.degradation == .fastTurn { banner("快速转向（ROT ±127）：无定量，已停用预测与首尾速度差", .red) }
@@ -52,12 +78,6 @@ struct BerthGaugeView: View {
                         GridRow { Text("端线 \(el.name)").frame(maxWidth: .infinity, alignment: .leading).font(.caption).foregroundStyle(.secondary); Text(""); Text("") }
                         row(k, pal, name: (Self.names[k.id] ?? "") + "→端线")
                     }
-                }
-                if worst == .danger {
-                    Button { alarm.acknowledge() } label: {
-                        Label(alarm.acknowledged ? "已确认（降级后复位）" : "危险！点此确认静音", systemImage: alarm.acknowledged ? "speaker.slash" : "speaker.wave.3.fill")
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }.buttonStyle(.borderedProminent).tint(Color(pal.danger)).foregroundStyle(settings.theme == .day ? Color.white : Color.black).disabled(alarm.acknowledged)
                 }
                 HStack(spacing: 16) {
                     Text(String(format: "夹角 %.0f°", r.angleDeg))

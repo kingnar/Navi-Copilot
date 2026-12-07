@@ -68,6 +68,7 @@ struct BerthView: View {
             guard p.count == 2, abs(p[0]) <= 90, abs(p[1]) <= 180 else { coordError = "第 \(i + 1) 行不是有效的「纬度,经度」"; return }
             pts.append(GeoPoint(lat: p[0], lon: p[1]))
         }
+        guard pts.count >= 2 else { coordError = "至少需要两行坐标"; return }
         let c = controller.centerAndZoom
         let water = controller.ownPosition ?? c.map { GeoPoint(lat: $0.lat, lon: $0.lon) } ?? pts[0]
         store.draft = pts

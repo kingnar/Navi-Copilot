@@ -64,6 +64,8 @@ final class WeatherModel {
 
     @ObservationIgnored private var bounds: (s: Double, w: Double, n: Double, e: Double)?
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var ticker: Task<Void, Never>?
+    @ObservationIgnored private var generation = 0   // 代际：旧任务收尾不得清掉新任务的 busy / inflight（审 P07）
     @ObservationIgnored private var inflight: (s: Double, w: Double, n: Double, e: Double)?
 
     /// 视野中心移动 < 25% 跨度，且跨度变化在 ±25% 内，视为同一视野。
@@ -154,7 +156,10 @@ final class WeatherModel {
                     pts[i].windKn = Self.val(h, "wind_speed_10m", k); pts[i].windFrom = Self.val(h, "wind_direction_10m", k)
                     pts[i].pressure = Self.val(h, "pressure_msl", k)
                 }
-            } catch { fErr = "获取失败：\(error.localizedDescription)" }
+            } catch {
+                if Self.isCancel(error) { return (pts, nil, nil) }
+                fErr = "获取失败：\(error.localizedDescription)"
+            }
         }
         var marineNote: String?
         if marine {
@@ -163,7 +168,10 @@ final class WeatherModel {
                 do {
                     try await relay(base, &pts, dates)
                     done = true; marineSource = "Copernicus Marine"
-                } catch { marineNote = "Copernicus 中转不可用（\(Self.short(error))），已回退 Open-Meteo Marine" }
+                } catch {
+                    if Self.isCancel(error) { return (pts, nil, nil) }   // 被新视野取消不是中转故障，不回退、不写状态
+                    marineNote = "Copernicus 中转不可用（\(Self.short(error))），已回退 Open-Meteo Marine"
+                }
             }
             if !done {
                 do {
@@ -174,12 +182,17 @@ final class WeatherModel {
                         pts[i].curKn = Self.val(h, "ocean_current_velocity", k)   /* wind_speed_unit=kn 已使海流为节，勿再换算（审 P05） */; pts[i].curTo = Self.val(h, "ocean_current_direction", k)
                     }
                     marineSource = "Open-Meteo Marine"
-                } catch { mErr = "获取失败：\(error.localizedDescription)" }
+                } catch {
+                    if Self.isCancel(error) { return (pts, nil, nil) }
+                    mErr = "获取失败：\(error.localizedDescription)"
+                }
             }
             if mErr == nil { marineFallbackNote = marineNote }
         }
         return (pts, fErr, mErr)
     }
+
+    private static func isCancel(_ e: Error) -> Bool { e is CancellationError || (e as? URLError)?.code == .cancelled || Task.isCancelled }
 
     private static func short(_ e: Error) -> String {
         if let u = e as? URLError { return u.code == .badServerResponse ? "服务端错误" : "网络不通" }
@@ -212,22 +225,31 @@ final class WeatherModel {
 
     func refresh() async {
         guard show, let b = bounds, needsForecast || needsMarine else { points = []; revision += 1; return }
+        generation += 1; let myGen = generation
         busy = true; inflight = b
-        defer { busy = false; inflight = nil }
+        defer { if generation == myGen { busy = false; inflight = nil } }
         let cols = 4, rows = 5
         var lats: [Double] = [], lons: [Double] = []
-        let dLat = b.n - b.s, dLon = b.e - b.w
+        let dLat = b.n - b.s, dLon0 = b.e - b.w
+        var dLon = dLon0
+        if dLon < 0 { dLon += 360 }   // 视野跨 180° 经线（审 P07）
         guard dLat > 0, dLon > 0, dLat < 40, dLon < 60 else { points = []; forecastError = "视野过大，请放大地图"; revision += 1; return }
         // 格点吸附到 0.05°：小幅平移后坐标不变，服务器缓存可命中。
         func snap(_ x: Double) -> Double { (x / 0.05).rounded() * 0.05 }
         for r in 0..<rows { for c in 0..<cols {
             lats.append(snap(b.s + dLat * (0.08 + 0.84 * Double(r) / Double(rows - 1))))
-            lons.append(snap(b.w + dLon * (0.08 + 0.84 * Double(c) / Double(cols - 1))))
+            var x = snap(b.w + dLon * (0.08 + 0.84 * Double(c) / Double(cols - 1)))
+            if x > 180 { x -= 360 } else if x < -180 { x += 360 }
+            lons.append(x)
         } }
         let when = Date().addingTimeInterval(Double(hourOffset) * 3600)
         let dates = Array(repeating: when, count: lats.count)
         let f = needsForecast, m = needsMarine
         var merged = zip(lats, lons).map { WxPoint(lat: $0, lon: $1) }
+        // 同一格点上已有的读数先带过来：先到的风 / 气压不得把图上现成的浪 / 海流清成空（审 P07）
+        if points.count == merged.count, zip(points, merged).allSatisfy({ abs($0.lat - $1.lat) < 1e-6 && abs($0.lon - $1.lon) < 1e-6 }) {
+            for i in merged.indices { merged[i] = points[i] }   // 本次请求的那一组字段稍后由结果覆盖
+        }
         // 风 / 气压与浪 / 海流并行取数，谁先到谁先上图（海流中转冷启动要 20 s 以上，不能拖住风和气压）。
         await withTaskGroup(of: (Bool, [WxPoint], String?).self) { g in
             if f { g.addTask { let r = await self.sample(lats: lats, lons: lons, at: dates, forecast: true, marine: false); return (true, r.pts, r.fErr) } }
@@ -243,6 +265,15 @@ final class WeatherModel {
                 else { marineError = err; if err == nil { marineUpdated = .now } }
             }
         }
+        // 静止视野也要定时重刷（30 分钟），否则长时间停泊后天气永远不更新（审 P07）
+        if !Task.isCancelled {
+            ticker?.cancel()
+            ticker = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1800))
+                guard !Task.isCancelled else { return }
+                self?.refreshSoon()
+            }
+        }
     }
 
     // MARK: 沿线天气与 ETA
@@ -252,6 +283,7 @@ final class WeatherModel {
         routeBusy = true; routeNote = nil; defer { routeBusy = false }
         guard knots >= 0.5 else { routeNote = "航速过低，无法推算 ETA"; return }
         let s = r.samples(maxCount: 8)
+        guard !s.isEmpty else { routeNote = "航线没有航路点"; return }
         let now = Date()
         let etas = s.map { now.addingTimeInterval($0.along / (knots * Units.mpsPerKnot)) }
         guard etas.last!.timeIntervalSince(now) < 4.5 * 86400 else { routeNote = "航程超过 4.5 天，预报范围不足，仅显示可覆盖部分"; return await finishRoute(s, etas.map { min($0, now.addingTimeInterval(4.4 * 86400)) }) }
