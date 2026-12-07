@@ -20,6 +20,9 @@ struct SettingsView: View {
                 if settings.baseStyle != .offline {
                     Text("在线矢量底图需要联网，船上连插头 WiFi 时不可用；夜间 / 暮色红光模式暂不作用于在线底图，夜航请用离线底图。").font(.caption).foregroundStyle(.orange)
                 }
+                if settings.baseStyle.notForNavigation {
+                    Text("Open Waters 明示：仅供查看，不得用于航行；海标可能缺失或过时，水深未归算到海图基准面、不含潮位。不要用它判断水深或计算富余水深。").font(.caption).foregroundStyle(.red)
+                }
                 if let n = settings.styleNote { Text(n).font(.caption).foregroundStyle(.red) }
             }
             Section("缓存") {

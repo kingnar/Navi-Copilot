@@ -35,6 +35,12 @@ public enum TileCatalog {
             group: .builtin, termsVerified: true, offlineAllowed: false, coverage: "美国",
             note: "NOAA 海图属公有领域（Coast Survey FAQ，2026-12-07 核对），建议署名；服务自带「不适用于航行、不满足载图要求」声明，本 App 同样仅作辅助参考。ArcGIS 动态导出（非预切片），不做离线包。"),
         CatalogEntry(
+            spec: TileSourceSpec(id: "maptiler-sat", name: "MapTiler 卫星影像（需自备密钥）",
+                                 urlTemplate: "https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key={key}",
+                                 maxZoom: 19, attribution: "© MapTiler © OpenStreetMap contributors"),
+            group: .userKey, termsVerified: false, offlineAllowed: false, coverage: "全球",
+            note: "须自备 MapTiler 密钥（免费档有额度）；URL 形式未实测、条款未核对【待核实】；署名常显；不做离线包。"),
+        CatalogEntry(
             spec: TileSourceSpec(id: "tianditu-img", name: "天地图影像（需自备 tk）",
                                  urlTemplate: "https://t{s}.tianditu.gov.cn/img_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=img&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILECOL={x}&TILEROW={y}&TILEMATRIX={z}&tk={key}",
                                  maxZoom: 18, attribution: "天地图"),

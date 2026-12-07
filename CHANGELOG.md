@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Added
+- 内置底图样式新增 Open Waters Seamap（CC BY 4.0）与 Seascape（ODbL，水深）；设置页与署名栏常驻「不得用于航行」警告
+- 在线目录新增 MapTiler 卫星影像（需自备密钥，条款未核对）
+
 ## [0.8.1] - 2026-12-06
 
 ### Added
