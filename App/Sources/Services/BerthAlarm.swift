@@ -31,6 +31,9 @@ final class BerthAlarm {
         beep()
     }
 
+    /// 单次提示音（如 XTE 告警）；遵守声音开关。
+    func beepOnce() { if enabled { beep() } }
+
     private func beep() {
         let s = AVAudioSession.sharedInstance()
         try? s.setCategory(.playback, options: [.duckOthers])

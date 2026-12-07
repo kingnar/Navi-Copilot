@@ -1,0 +1,2335 @@
+{
+  "schema_version": "1.0",
+  "epoch": "2000-01-01T00:00:00Z",
+  "generated_at_utc": "2026-11-22T08:45:32Z",
+  "constituent_order": [
+    "M2",
+    "S2",
+    "N2",
+    "K2",
+    "K1",
+    "O1",
+    "P1",
+    "Q1",
+    "M4",
+    "MS4"
+  ],
+  "station_count": 37,
+  "stations": [
+    {
+      "port_code": "T001",
+      "port_name": "丹东",
+      "aliases": [
+        "丹东",
+        "丹东新港",
+        "DANDONG"
+      ],
+      "coordinate": "40° 7′N124°24′E",
+      "lat": null,
+      "lon": null,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下167cm",
+      "msl_cm": 151.47,
+      "constituents": {
+        "M2": [
+          100.16,
+          79.6
+        ],
+        "S2": [
+          25.54,
+          99.28
+        ],
+        "N2": [
+          23.58,
+          41.37
+        ],
+        "K2": [
+          6.95,
+          99.28
+        ],
+        "K1": [
+          30.04,
+          76.43
+        ],
+        "O1": [
+          28.33,
+          27.78
+        ],
+        "P1": [
+          9.94,
+          76.43
+        ],
+        "Q1": [
+          3.81,
+          348.73
+        ],
+        "M4": [
+          34.66,
+          96.13
+        ],
+        "MS4": [
+          12.23,
+          102.66
+        ]
+      },
+      "fit_samples_hours": 336,
+      "fit_rmse_cm": 19.13,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T007",
+      "port_name": "大连（老虎滩）",
+      "aliases": [
+        "大连",
+        "大窑湾",
+        "DALIAN",
+        "DAYAOWAN"
+      ],
+      "coordinate": "38°52′N121°41′E",
+      "lat": 38.8667,
+      "lon": 121.6833,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下163cm",
+      "msl_cm": 144.73,
+      "constituents": {
+        "M2": [
+          94.75,
+          40.48
+        ],
+        "S2": [
+          32.12,
+          83.85
+        ],
+        "N2": [
+          25.84,
+          12.4
+        ],
+        "K2": [
+          8.74,
+          83.85
+        ],
+        "K1": [
+          25.53,
+          61.48
+        ],
+        "O1": [
+          18.0,
+          17.1
+        ],
+        "P1": [
+          8.45,
+          61.48
+        ],
+        "Q1": [
+          4.52,
+          359.34
+        ],
+        "M4": [
+          1.48,
+          293.73
+        ],
+        "MS4": [
+          0.59,
+          346.48
+        ]
+      },
+      "fit_samples_hours": 360,
+      "fit_rmse_cm": 3.52,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T008",
+      "port_name": "旅顺新港",
+      "aliases": [
+        "旅顺",
+        "老铁山",
+        "LUSHUN",
+        "LVSHUN"
+      ],
+      "coordinate": "38°48′N121° 8′E",
+      "lat": null,
+      "lon": null,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下117cm",
+      "msl_cm": 99.08,
+      "constituents": {
+        "M2": [
+          58.13,
+          72.87
+        ],
+        "S2": [
+          20.2,
+          115.43
+        ],
+        "N2": [
+          15.02,
+          41.54
+        ],
+        "K2": [
+          5.49,
+          115.43
+        ],
+        "K1": [
+          19.07,
+          104.25
+        ],
+        "O1": [
+          14.03,
+          60.38
+        ],
+        "P1": [
+          6.31,
+          104.25
+        ],
+        "Q1": [
+          3.71,
+          34.7
+        ],
+        "M4": [
+          2.95,
+          353.03
+        ],
+        "MS4": [
+          1.51,
+          45.45
+        ]
+      },
+      "fit_samples_hours": 336,
+      "fit_rmse_cm": 3.31,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T012",
+      "port_name": "鲅鱼圈",
+      "aliases": [
+        "鲅鱼圈",
+        "BAYUQUAN"
+      ],
+      "coordinate": "40°17′N122° 6′E",
+      "lat": null,
+      "lon": null,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下190cm",
+      "msl_cm": 168.51,
+      "constituents": {
+        "M2": [
+          112.48,
+          238.04
+        ],
+        "S2": [
+          36.8,
+          275.39
+        ],
+        "N2": [
+          29.3,
+          198.5
+        ],
+        "K2": [
+          10.01,
+          275.39
+        ],
+        "K1": [
+          36.08,
+          153.84
+        ],
+        "O1": [
+          28.2,
+          100.53
+        ],
+        "P1": [
+          11.94,
+          153.84
+        ],
+        "Q1": [
+          5.34,
+          71.22
+        ],
+        "M4": [
+          3.81,
+          8.03
+        ],
+        "MS4": [
+          1.75,
+          47.79
+        ]
+      },
+      "fit_samples_hours": 336,
+      "fit_rmse_cm": 6.74,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T013",
+      "port_name": "营口",
+      "aliases": [
+        "营口",
+        "YINGKOU"
+      ],
+      "coordinate": "40°38′N122° 9′E",
+      "lat": null,
+      "lon": null,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下202cm",
+      "msl_cm": 188.77,
+      "constituents": {
+        "M2": [
+          113.9,
+          260.67
+        ],
+        "S2": [
+          34.53,
+          292.36
+        ],
+        "N2": [
+          31.79,
+          219.91
+        ],
+        "K2": [
+          9.39,
+          292.36
+        ],
+        "K1": [
+          35.29,
+          163.85
+        ],
+        "O1": [
+          28.42,
+          112.37
+        ],
+        "P1": [
+          11.68,
+          163.85
+        ],
+        "Q1": [
+          6.03,
+          49.21
+        ],
+        "M4": [
+          15.52,
+          79.84
+        ],
+        "MS4": [
+          6.66,
+          96.38
+        ]
+      },
+      "fit_samples_hours": 312,
+      "fit_rmse_cm": 16.82,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T015",
+      "port_name": "锦州港（笔架山）",
+      "aliases": [
+        "锦州",
+        "葫芦岛",
+        "JINZHOU",
+        "HULUDAO"
+      ],
+      "coordinate": "40°48′N121° 4′E",
+      "lat": null,
+      "lon": null,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下160cm",
+      "msl_cm": 139.07,
+      "constituents": {
+        "M2": [
+          103.34,
+          269.84
+        ],
+        "S2": [
+          28.45,
+          317.8
+        ],
+        "N2": [
+          23.05,
+          223.44
+        ],
+        "K2": [
+          7.74,
+          317.8
+        ],
+        "K1": [
+          41.05,
+          162.67
+        ],
+        "O1": [
+          32.0,
+          110.06
+        ],
+        "P1": [
+          13.59,
+          162.67
+        ],
+        "Q1": [
+          6.17,
+          105.58
+        ],
+        "M4": [
+          2.86,
+          133.14
+        ],
+        "MS4": [
+          1.58,
+          185.5
+        ]
+      },
+      "fit_samples_hours": 288,
+      "fit_rmse_cm": 7.09,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T020",
+      "port_name": "秦皇岛",
+      "aliases": [
+        "秦皇岛",
+        "QINHUANGDAO"
+      ],
+      "coordinate": "39°54′N119°36′E",
+      "lat": 39.9,
+      "lon": 119.6,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下91cm",
+      "msl_cm": 68.24,
+      "constituents": {
+        "M2": [
+          6.0,
+          49.18
+        ],
+        "S2": [
+          1.2,
+          143.69
+        ],
+        "N2": [
+          1.0,
+          260.58
+        ],
+        "K2": [
+          0.33,
+          143.69
+        ],
+        "K1": [
+          28.4,
+          169.54
+        ],
+        "O1": [
+          22.76,
+          115.31
+        ],
+        "P1": [
+          9.4,
+          169.54
+        ],
+        "Q1": [
+          5.09,
+          82.4
+        ],
+        "M4": [
+          5.35,
+          285.34
+        ],
+        "MS4": [
+          2.89,
+          327.49
+        ]
+      },
+      "fit_samples_hours": 384,
+      "fit_rmse_cm": 5.03,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T022",
+      "port_name": "京唐港",
+      "aliases": [
+        "京唐",
+        "唐山",
+        "JINGTANG",
+        "TANGSHAN"
+      ],
+      "coordinate": "39°12′N119° 1′E",
+      "lat": null,
+      "lon": null,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下118cm",
+      "msl_cm": 98.02,
+      "constituents": {
+        "M2": [
+          34.66,
+          134.76
+        ],
+        "S2": [
+          10.91,
+          173.71
+        ],
+        "N2": [
+          7.79,
+          95.31
+        ],
+        "K2": [
+          2.97,
+          173.71
+        ],
+        "K1": [
+          26.96,
+          185.55
+        ],
+        "O1": [
+          21.73,
+          130.67
+        ],
+        "P1": [
+          8.92,
+          185.55
+        ],
+        "Q1": [
+          5.09,
+          95.32
+        ],
+        "M4": [
+          1.69,
+          84.01
+        ],
+        "MS4": [
+          0.16,
+          235.21
+        ]
+      },
+      "fit_samples_hours": 312,
+      "fit_rmse_cm": 4.51,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T023",
+      "port_name": "曹妃甸",
+      "aliases": [
+        "曹妃甸",
+        "CAOFEIDIAN",
+        "CFD"
+      ],
+      "coordinate": "38°55′N118°30′E",
+      "lat": 38.9167,
+      "lon": 118.5,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下178cm",
+      "msl_cm": 157.72,
+      "constituents": {
+        "M2": [
+          64.31,
+          173.81
+        ],
+        "S2": [
+          13.85,
+          219.9
+        ],
+        "N2": [
+          7.48,
+          135.25
+        ],
+        "K2": [
+          3.77,
+          219.9
+        ],
+        "K1": [
+          29.03,
+          198.19
+        ],
+        "O1": [
+          25.58,
+          147.86
+        ],
+        "P1": [
+          9.61,
+          198.19
+        ],
+        "Q1": [
+          5.86,
+          91.18
+        ],
+        "M4": [
+          1.5,
+          114.67
+        ],
+        "MS4": [
+          0.33,
+          210.48
+        ]
+      },
+      "fit_samples_hours": 240,
+      "fit_rmse_cm": 3.15,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T024",
+      "port_name": "塘沽",
+      "aliases": [
+        "天津",
+        "塘沽",
+        "新港",
+        "天津新港",
+        "TIANJIN",
+        "XINGANG",
+        "TANGGU"
+      ],
+      "coordinate": "38°59′N117°47′E",
+      "lat": 38.9833,
+      "lon": 117.7833,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下241cm",
+      "msl_cm": 217.84,
+      "constituents": {
+        "M2": [
+          99.33,
+          189.08
+        ],
+        "S2": [
+          21.24,
+          241.01
+        ],
+        "N2": [
+          10.66,
+          154.63
+        ],
+        "K2": [
+          5.78,
+          241.01
+        ],
+        "K1": [
+          32.23,
+          205.39
+        ],
+        "O1": [
+          27.48,
+          153.38
+        ],
+        "P1": [
+          10.67,
+          205.39
+        ],
+        "Q1": [
+          6.27,
+          100.01
+        ],
+        "M4": [
+          9.05,
+          254.79
+        ],
+        "MS4": [
+          3.21,
+          336.87
+        ]
+      },
+      "fit_samples_hours": 264,
+      "fit_rmse_cm": 5.56,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T027",
+      "port_name": "黄骅港（一期煤码头）",
+      "aliases": [
+        "黄骅",
+        "沧州",
+        "HUANGHUA"
+      ],
+      "coordinate": "38°20′N117°53′E",
+      "lat": 38.3333,
+      "lon": 117.8833,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下240cm",
+      "msl_cm": 217.4,
+      "constituents": {
+        "M2": [
+          88.36,
+          209.0
+        ],
+        "S2": [
+          23.81,
+          248.87
+        ],
+        "N2": [
+          18.26,
+          161.68
+        ],
+        "K2": [
+          6.48,
+          248.87
+        ],
+        "K1": [
+          32.95,
+          212.19
+        ],
+        "O1": [
+          25.72,
+          157.28
+        ],
+        "P1": [
+          10.91,
+          212.19
+        ],
+        "Q1": [
+          6.16,
+          119.5
+        ],
+        "M4": [
+          2.71,
+          359.54
+        ],
+        "MS4": [
+          1.04,
+          59.84
+        ]
+      },
+      "fit_samples_hours": 384,
+      "fit_rmse_cm": 6.56,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T033",
+      "port_name": "龙口",
+      "aliases": [
+        "龙口",
+        "莱州",
+        "LONGKOU"
+      ],
+      "coordinate": "37°39′N120°19′E",
+      "lat": 37.65,
+      "lon": 120.3167,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下70cm",
+      "msl_cm": 53.54,
+      "constituents": {
+        "M2": [
+          25.63,
+          73.49
+        ],
+        "S2": [
+          7.19,
+          117.23
+        ],
+        "N2": [
+          5.13,
+          37.18
+        ],
+        "K2": [
+          1.96,
+          117.23
+        ],
+        "K1": [
+          18.75,
+          248.66
+        ],
+        "O1": [
+          15.88,
+          186.49
+        ],
+        "P1": [
+          6.21,
+          248.66
+        ],
+        "Q1": [
+          3.5,
+          144.05
+        ],
+        "M4": [
+          2.36,
+          246.14
+        ],
+        "MS4": [
+          0.52,
+          293.12
+        ]
+      },
+      "fit_samples_hours": 384,
+      "fit_rmse_cm": 3.64,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T038",
+      "port_name": "烟台",
+      "aliases": [
+        "烟台",
+        "芝罘",
+        "蓬莱",
+        "YANTAI"
+      ],
+      "coordinate": "37°33′N121°24′E",
+      "lat": 37.55,
+      "lon": 121.4,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下147cm",
+      "msl_cm": 131.12,
+      "constituents": {
+        "M2": [
+          76.59,
+          40.24
+        ],
+        "S2": [
+          24.39,
+          86.48
+        ],
+        "N2": [
+          20.09,
+          10.4
+        ],
+        "K2": [
+          6.63,
+          86.48
+        ],
+        "K1": [
+          13.16,
+          358.44
+        ],
+        "O1": [
+          6.45,
+          299.22
+        ],
+        "P1": [
+          4.36,
+          358.44
+        ],
+        "Q1": [
+          0.8,
+          302.68
+        ],
+        "M4": [
+          1.73,
+          46.14
+        ],
+        "MS4": [
+          1.48,
+          112.04
+        ]
+      },
+      "fit_samples_hours": 240,
+      "fit_rmse_cm": 4.26,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T039",
+      "port_name": "威海",
+      "aliases": [
+        "威海",
+        "WEIHAI"
+      ],
+      "coordinate": "37°31′N122° 8′E",
+      "lat": null,
+      "lon": null,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下130cm",
+      "msl_cm": 118.68,
+      "constituents": {
+        "M2": [
+          64.67,
+          51.13
+        ],
+        "S2": [
+          17.43,
+          87.64
+        ],
+        "N2": [
+          13.41,
+          0.6
+        ],
+        "K2": [
+          4.74,
+          87.64
+        ],
+        "K1": [
+          19.25,
+          16.68
+        ],
+        "O1": [
+          14.18,
+          313.62
+        ],
+        "P1": [
+          6.37,
+          16.68
+        ],
+        "Q1": [
+          1.54,
+          184.69
+        ],
+        "M4": [
+          4.01,
+          77.14
+        ],
+        "MS4": [
+          1.73,
+          143.01
+        ]
+      },
+      "fit_samples_hours": 192,
+      "fit_rmse_cm": 3.33,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T040",
+      "port_name": "成山角",
+      "aliases": [
+        "成山头",
+        "成山角",
+        "石岛",
+        "CHENGSHAN"
+      ],
+      "coordinate": "37°23′N122°42′E",
+      "lat": 37.3833,
+      "lon": 122.7,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下94cm",
+      "msl_cm": 79.81,
+      "constituents": {
+        "M2": [
+          30.99,
+          100.4
+        ],
+        "S2": [
+          8.54,
+          150.66
+        ],
+        "N2": [
+          6.66,
+          56.67
+        ],
+        "K2": [
+          2.32,
+          150.66
+        ],
+        "K1": [
+          23.14,
+          15.04
+        ],
+        "O1": [
+          15.74,
+          320.62
+        ],
+        "P1": [
+          7.66,
+          15.04
+        ],
+        "Q1": [
+          3.04,
+          305.82
+        ],
+        "M4": [
+          4.35,
+          62.89
+        ],
+        "MS4": [
+          1.15,
+          102.8
+        ]
+      },
+      "fit_samples_hours": 384,
+      "fit_rmse_cm": 3.43,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T046",
+      "port_name": "青岛",
+      "aliases": [
+        "青岛",
+        "前湾",
+        "QINGDAO",
+        "QIANWAN"
+      ],
+      "coordinate": "36° 5′N120°18′E",
+      "lat": null,
+      "lon": null,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下239cm",
+      "msl_cm": 222.07,
+      "constituents": {
+        "M2": [
+          124.03,
+          249.88
+        ],
+        "S2": [
+          41.74,
+          284.23
+        ],
+        "N2": [
+          35.89,
+          222.87
+        ],
+        "K2": [
+          11.35,
+          284.23
+        ],
+        "K1": [
+          26.33,
+          55.15
+        ],
+        "O1": [
+          18.25,
+          351.33
+        ],
+        "P1": [
+          8.72,
+          55.15
+        ],
+        "Q1": [
+          5.32,
+          308.25
+        ],
+        "M4": [
+          17.91,
+          34.44
+        ],
+        "MS4": [
+          10.84,
+          84.78
+        ]
+      },
+      "fit_samples_hours": 192,
+      "fit_rmse_cm": 5.47,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T048",
+      "port_name": "董家口",
+      "aliases": [
+        "董家口",
+        "DONGJIAKOU"
+      ],
+      "coordinate": "35°35′N119°46′E",
+      "lat": 35.5833,
+      "lon": 119.7667,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下288cm",
+      "msl_cm": 274.82,
+      "constituents": {
+        "M2": [
+          131.26,
+          273.43
+        ],
+        "S2": [
+          43.49,
+          304.19
+        ],
+        "N2": [
+          37.7,
+          245.07
+        ],
+        "K2": [
+          11.83,
+          304.19
+        ],
+        "K1": [
+          27.95,
+          64.9
+        ],
+        "O1": [
+          20.25,
+          0.15
+        ],
+        "P1": [
+          9.25,
+          64.9
+        ],
+        "Q1": [
+          6.05,
+          318.64
+        ],
+        "M4": [
+          9.57,
+          78.56
+        ],
+        "MS4": [
+          4.55,
+          112.07
+        ]
+      },
+      "fit_samples_hours": 264,
+      "fit_rmse_cm": 5.63,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T049",
+      "port_name": "日照港（石臼所）",
+      "aliases": [
+        "日照",
+        "岚山",
+        "RIZHAO",
+        "LANSHAN"
+      ],
+      "coordinate": "35°22′N119°34′E",
+      "lat": 35.3667,
+      "lon": 119.5667,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下270cm",
+      "msl_cm": 256.83,
+      "constituents": {
+        "M2": [
+          140.93,
+          277.56
+        ],
+        "S2": [
+          44.79,
+          310.16
+        ],
+        "N2": [
+          37.83,
+          251.22
+        ],
+        "K2": [
+          12.18,
+          310.16
+        ],
+        "K1": [
+          26.48,
+          63.97
+        ],
+        "O1": [
+          20.94,
+          4.13
+        ],
+        "P1": [
+          8.76,
+          63.97
+        ],
+        "Q1": [
+          5.17,
+          327.66
+        ],
+        "M4": [
+          7.94,
+          81.03
+        ],
+        "MS4": [
+          4.21,
+          142.39
+        ]
+      },
+      "fit_samples_hours": 168,
+      "fit_rmse_cm": 5.29,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T051",
+      "port_name": "连云港",
+      "aliases": [
+        "连云港",
+        "LIANYUNGANG"
+      ],
+      "coordinate": "34°47′N119°26′E",
+      "lat": 34.7833,
+      "lon": 119.4333,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下290cm",
+      "msl_cm": 274.36,
+      "constituents": {
+        "M2": [
+          160.54,
+          293.82
+        ],
+        "S2": [
+          51.18,
+          328.25
+        ],
+        "N2": [
+          44.01,
+          267.45
+        ],
+        "K2": [
+          13.92,
+          328.25
+        ],
+        "K1": [
+          29.19,
+          72.63
+        ],
+        "O1": [
+          22.26,
+          7.69
+        ],
+        "P1": [
+          9.66,
+          72.63
+        ],
+        "Q1": [
+          4.26,
+          337.4
+        ],
+        "M4": [
+          15.85,
+          146.2
+        ],
+        "MS4": [
+          7.32,
+          196.21
+        ]
+      },
+      "fit_samples_hours": 240,
+      "fit_rmse_cm": 6.97,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T059",
+      "port_name": "吕四",
+      "aliases": [
+        "吕四",
+        "南通",
+        "通州湾",
+        "NANTONG",
+        "LUSI"
+      ],
+      "coordinate": "32° 8′N121°37′E",
+      "lat": null,
+      "lon": null,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下310cm",
+      "msl_cm": 307.14,
+      "constituents": {
+        "M2": [
+          170.18,
+          104.86
+        ],
+        "S2": [
+          73.29,
+          140.93
+        ],
+        "N2": [
+          38.83,
+          89.78
+        ],
+        "K2": [
+          19.93,
+          140.93
+        ],
+        "K1": [
+          19.69,
+          206.53
+        ],
+        "O1": [
+          10.47,
+          135.62
+        ],
+        "P1": [
+          6.52,
+          206.53
+        ],
+        "Q1": [
+          2.25,
+          39.99
+        ],
+        "M4": [
+          3.42,
+          108.17
+        ],
+        "MS4": [
+          4.7,
+          141.23
+        ]
+      },
+      "fit_samples_hours": 144,
+      "fit_rmse_cm": 3.93,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T065",
+      "port_name": "吴淞",
+      "aliases": [
+        "上海",
+        "吴淞",
+        "宝山",
+        "外高桥",
+        "SHANGHAI",
+        "WUSONG",
+        "WAIGAOQIAO"
+      ],
+      "coordinate": "31°24′N121°30′E",
+      "lat": 31.4,
+      "lon": 121.5,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下202cm",
+      "msl_cm": 195.95,
+      "constituents": {
+        "M2": [
+          103.26,
+          131.36
+        ],
+        "S2": [
+          45.99,
+          169.72
+        ],
+        "N2": [
+          25.32,
+          114.24
+        ],
+        "K2": [
+          12.51,
+          169.72
+        ],
+        "K1": [
+          24.48,
+          277.33
+        ],
+        "O1": [
+          15.16,
+          221.16
+        ],
+        "P1": [
+          8.1,
+          277.33
+        ],
+        "Q1": [
+          1.74,
+          201.53
+        ],
+        "M4": [
+          20.94,
+          188.69
+        ],
+        "MS4": [
+          11.22,
+          214.2
+        ]
+      },
+      "fit_samples_hours": 384,
+      "fit_rmse_cm": 15.38,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T067",
+      "port_name": "芦潮港（南汇嘴）",
+      "aliases": [
+        "洋山",
+        "芦潮港",
+        "YANGSHAN"
+      ],
+      "coordinate": "30°50′N121°51′E",
+      "lat": 30.8333,
+      "lon": 121.85,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下267cm",
+      "msl_cm": 260.09,
+      "constituents": {
+        "M2": [
+          160.7,
+          83.39
+        ],
+        "S2": [
+          54.77,
+          123.06
+        ],
+        "N2": [
+          32.17,
+          60.52
+        ],
+        "K2": [
+          14.9,
+          123.06
+        ],
+        "K1": [
+          31.13,
+          265.38
+        ],
+        "O1": [
+          18.78,
+          215.0
+        ],
+        "P1": [
+          10.3,
+          265.38
+        ],
+        "Q1": [
+          1.86,
+          210.71
+        ],
+        "M4": [
+          11.18,
+          56.81
+        ],
+        "MS4": [
+          6.66,
+          98.05
+        ]
+      },
+      "fit_samples_hours": 192,
+      "fit_rmse_cm": 7.42,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T072",
+      "port_name": "乍浦",
+      "aliases": [
+        "乍浦",
+        "嘉兴",
+        "ZHAPU",
+        "JIAXING"
+      ],
+      "coordinate": "30°37′N121° 5′E",
+      "lat": null,
+      "lon": null,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下350cm",
+      "msl_cm": 346.06,
+      "constituents": {
+        "M2": [
+          237.29,
+          122.8
+        ],
+        "S2": [
+          67.38,
+          172.6
+        ],
+        "N2": [
+          37.02,
+          91.91
+        ],
+        "K2": [
+          18.33,
+          172.6
+        ],
+        "K1": [
+          31.79,
+          282.37
+        ],
+        "O1": [
+          18.92,
+          227.29
+        ],
+        "P1": [
+          10.52,
+          282.37
+        ],
+        "Q1": [
+          2.51,
+          259.55
+        ],
+        "M4": [
+          16.56,
+          154.59
+        ],
+        "MS4": [
+          6.51,
+          198.18
+        ]
+      },
+      "fit_samples_hours": 288,
+      "fit_rmse_cm": 16.43,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T080",
+      "port_name": "定海",
+      "aliases": [
+        "舟山",
+        "定海",
+        "马迹山",
+        "衢山",
+        "ZHOUSHAN",
+        "DINGHAI",
+        "MAJISHAN"
+      ],
+      "coordinate": "30° 0′N122° 4′E",
+      "lat": null,
+      "lon": null,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下226cm",
+      "msl_cm": 226.74,
+      "constituents": {
+        "M2": [
+          90.33,
+          47.47
+        ],
+        "S2": [
+          37.82,
+          82.21
+        ],
+        "N2": [
+          24.44,
+          38.02
+        ],
+        "K2": [
+          10.29,
+          82.21
+        ],
+        "K1": [
+          30.48,
+          273.06
+        ],
+        "O1": [
+          19.39,
+          226.65
+        ],
+        "P1": [
+          10.09,
+          273.06
+        ],
+        "Q1": [
+          4.44,
+          226.19
+        ],
+        "M4": [
+          8.54,
+          337.2
+        ],
+        "MS4": [
+          3.89,
+          7.81
+        ]
+      },
+      "fit_samples_hours": 288,
+      "fit_rmse_cm": 5.54,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T082",
+      "port_name": "宁波",
+      "aliases": [
+        "宁波",
+        "镇海",
+        "北仑",
+        "穿山",
+        "梅山",
+        "NINGBO",
+        "BEILUN",
+        "ZHENHAI"
+      ],
+      "coordinate": "29°53′N121°33′E",
+      "lat": 29.8833,
+      "lon": 121.55,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下180cm",
+      "msl_cm": 175.58,
+      "constituents": {
+        "M2": [
+          69.53,
+          114.76
+        ],
+        "S2": [
+          22.3,
+          137.63
+        ],
+        "N2": [
+          16.82,
+          96.96
+        ],
+        "K2": [
+          6.07,
+          137.63
+        ],
+        "K1": [
+          27.65,
+          293.47
+        ],
+        "O1": [
+          15.56,
+          246.47
+        ],
+        "P1": [
+          9.15,
+          293.47
+        ],
+        "Q1": [
+          2.83,
+          214.94
+        ],
+        "M4": [
+          4.31,
+          96.93
+        ],
+        "MS4": [
+          1.7,
+          136.03
+        ]
+      },
+      "fit_samples_hours": 288,
+      "fit_rmse_cm": 8.76,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T098",
+      "port_name": "温州",
+      "aliases": [
+        "温州",
+        "台州",
+        "海门",
+        "WENZHOU",
+        "TAIZHOU"
+      ],
+      "coordinate": "28° 2′N120°39′E",
+      "lat": null,
+      "lon": null,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下296cm",
+      "msl_cm": 300.28,
+      "constituents": {
+        "M2": [
+          200.44,
+          54.41
+        ],
+        "S2": [
+          45.99,
+          86.47
+        ],
+        "N2": [
+          31.12,
+          22.77
+        ],
+        "K2": [
+          12.51,
+          86.47
+        ],
+        "K1": [
+          25.57,
+          309.05
+        ],
+        "O1": [
+          18.44,
+          265.07
+        ],
+        "P1": [
+          8.46,
+          309.05
+        ],
+        "Q1": [
+          3.2,
+          258.0
+        ],
+        "M4": [
+          24.72,
+          38.93
+        ],
+        "MS4": [
+          9.21,
+          53.62
+        ]
+      },
+      "fit_samples_hours": 336,
+      "fit_rmse_cm": 20.14,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T106",
+      "port_name": "马尾",
+      "aliases": [
+        "福州",
+        "马尾",
+        "江阴",
+        "罗源",
+        "FUZHOU",
+        "MAWEI"
+      ],
+      "coordinate": "25°58′N119°28′E",
+      "lat": 25.9667,
+      "lon": 119.4667,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下296cm",
+      "msl_cm": 294.83,
+      "constituents": {
+        "M2": [
+          161.66,
+          101.98
+        ],
+        "S2": [
+          49.82,
+          130.54
+        ],
+        "N2": [
+          40.03,
+          67.0
+        ],
+        "K2": [
+          13.55,
+          130.54
+        ],
+        "K1": [
+          22.6,
+          330.23
+        ],
+        "O1": [
+          17.76,
+          273.14
+        ],
+        "P1": [
+          7.48,
+          330.23
+        ],
+        "Q1": [
+          2.55,
+          311.67
+        ],
+        "M4": [
+          24.43,
+          89.0
+        ],
+        "MS4": [
+          9.35,
+          125.77
+        ]
+      },
+      "fit_samples_hours": 192,
+      "fit_rmse_cm": 18.86,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T118",
+      "port_name": "泉州（石湖）",
+      "aliases": [
+        "泉州",
+        "湄洲湾",
+        "肖厝",
+        "秀涂",
+        "QUANZHOU",
+        "MEIZHOU"
+      ],
+      "coordinate": "24°49′N118°42′E",
+      "lat": 24.8167,
+      "lon": 118.7,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下366cm",
+      "msl_cm": 381.99,
+      "constituents": {
+        "M2": [
+          206.4,
+          96.68
+        ],
+        "S2": [
+          65.62,
+          149.04
+        ],
+        "N2": [
+          36.19,
+          73.42
+        ],
+        "K2": [
+          17.85,
+          149.04
+        ],
+        "K1": [
+          30.97,
+          334.65
+        ],
+        "O1": [
+          26.09,
+          286.29
+        ],
+        "P1": [
+          10.25,
+          334.65
+        ],
+        "Q1": [
+          3.85,
+          270.46
+        ],
+        "M4": [
+          3.01,
+          259.74
+        ],
+        "MS4": [
+          3.21,
+          265.17
+        ]
+      },
+      "fit_samples_hours": 120,
+      "fit_rmse_cm": 2.76,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T122",
+      "port_name": "厦门",
+      "aliases": [
+        "厦门",
+        "漳州",
+        "东山",
+        "XIAMEN",
+        "ZHANGZHOU"
+      ],
+      "coordinate": "24°27′N118° 4′E",
+      "lat": null,
+      "lon": null,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下328cm",
+      "msl_cm": 341.73,
+      "constituents": {
+        "M2": [
+          186.05,
+          101.21
+        ],
+        "S2": [
+          59.49,
+          143.4
+        ],
+        "N2": [
+          46.21,
+          77.85
+        ],
+        "K2": [
+          16.18,
+          143.4
+        ],
+        "K1": [
+          33.03,
+          338.6
+        ],
+        "O1": [
+          24.72,
+          294.68
+        ],
+        "P1": [
+          10.93,
+          338.6
+        ],
+        "Q1": [
+          5.4,
+          290.16
+        ],
+        "M4": [
+          4.84,
+          178.94
+        ],
+        "MS4": [
+          1.97,
+          205.83
+        ]
+      },
+      "fit_samples_hours": 144,
+      "fit_rmse_cm": 6.75,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T128",
+      "port_name": "高雄",
+      "aliases": [
+        "高雄",
+        "基隆",
+        "台中",
+        "KAOHSIUNG",
+        "KEELUNG"
+      ],
+      "coordinate": "22°36′N120°17′E",
+      "lat": 22.6,
+      "lon": 120.2833,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下60cm",
+      "msl_cm": 53.14,
+      "constituents": {
+        "M2": [
+          17.64,
+          337.72
+        ],
+        "S2": [
+          7.46,
+          354.8
+        ],
+        "N2": [
+          5.37,
+          337.91
+        ],
+        "K2": [
+          2.03,
+          354.8
+        ],
+        "K1": [
+          18.69,
+          342.52
+        ],
+        "O1": [
+          15.85,
+          293.81
+        ],
+        "P1": [
+          6.19,
+          342.52
+        ],
+        "Q1": [
+          3.73,
+          289.0
+        ],
+        "M4": [
+          0.42,
+          162.77
+        ],
+        "MS4": [
+          0.35,
+          241.92
+        ]
+      },
+      "fit_samples_hours": 240,
+      "fit_rmse_cm": 2.21,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T131",
+      "port_name": "汕头（妈屿）",
+      "aliases": [
+        "汕头",
+        "潮州",
+        "揭阳",
+        "SHANTOU"
+      ],
+      "coordinate": "23°20′N116°44′E",
+      "lat": 23.3333,
+      "lon": 116.7333,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下137cm",
+      "msl_cm": 147.23,
+      "constituents": {
+        "M2": [
+          40.93,
+          130.3
+        ],
+        "S2": [
+          10.6,
+          179.43
+        ],
+        "N2": [
+          10.64,
+          99.05
+        ],
+        "K2": [
+          2.88,
+          179.43
+        ],
+        "K1": [
+          31.37,
+          355.98
+        ],
+        "O1": [
+          23.72,
+          299.83
+        ],
+        "P1": [
+          10.38,
+          355.98
+        ],
+        "Q1": [
+          5.45,
+          297.74
+        ],
+        "M4": [
+          9.29,
+          8.58
+        ],
+        "MS4": [
+          4.9,
+          34.93
+        ]
+      },
+      "fit_samples_hours": 192,
+      "fit_rmse_cm": 5.02,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T139",
+      "port_name": "香港",
+      "aliases": [
+        "香港",
+        "HONG KONG",
+        "HONGKONG"
+      ],
+      "coordinate": "22°18′N114°10′E",
+      "lat": 22.3,
+      "lon": 114.1667,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下138cm",
+      "msl_cm": 148.99,
+      "constituents": {
+        "M2": [
+          36.27,
+          21.04
+        ],
+        "S2": [
+          15.69,
+          49.3
+        ],
+        "N2": [
+          11.21,
+          23.9
+        ],
+        "K2": [
+          4.27,
+          49.3
+        ],
+        "K1": [
+          36.69,
+          357.5
+        ],
+        "O1": [
+          28.21,
+          304.99
+        ],
+        "P1": [
+          12.14,
+          357.5
+        ],
+        "Q1": [
+          6.33,
+          299.51
+        ],
+        "M4": [
+          4.01,
+          166.32
+        ],
+        "MS4": [
+          2.52,
+          202.85
+        ]
+      },
+      "fit_samples_hours": 312,
+      "fit_rmse_cm": 3.64,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T140",
+      "port_name": "蛇口（赤湾）",
+      "aliases": [
+        "深圳",
+        "蛇口",
+        "赤湾",
+        "盐田",
+        "妈湾",
+        "SHENZHEN",
+        "SHEKOU",
+        "YANTIAN",
+        "CHIWAN"
+      ],
+      "coordinate": "22°27′N113°53′E",
+      "lat": 22.45,
+      "lon": 113.8833,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下152cm",
+      "msl_cm": 163.22,
+      "constituents": {
+        "M2": [
+          51.5,
+          58.76
+        ],
+        "S2": [
+          18.88,
+          75.93
+        ],
+        "N2": [
+          13.31,
+          49.55
+        ],
+        "K2": [
+          5.14,
+          75.93
+        ],
+        "K1": [
+          41.43,
+          8.69
+        ],
+        "O1": [
+          30.44,
+          318.57
+        ],
+        "P1": [
+          13.71,
+          8.69
+        ],
+        "Q1": [
+          6.38,
+          304.27
+        ],
+        "M4": [
+          4.19,
+          287.43
+        ],
+        "MS4": [
+          1.17,
+          303.18
+        ]
+      },
+      "fit_samples_hours": 240,
+      "fit_rmse_cm": 4.12,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T145",
+      "port_name": "南沙（水牛头）",
+      "aliases": [
+        "广州",
+        "南沙",
+        "黄埔",
+        "新沙",
+        "虎门",
+        "GUANGZHOU",
+        "NANSHA",
+        "HUANGPU"
+      ],
+      "coordinate": "22°45′N113°34′E",
+      "lat": 22.75,
+      "lon": 113.5667,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下150cm",
+      "msl_cm": 157.77,
+      "constituents": {
+        "M2": [
+          60.79,
+          92.78
+        ],
+        "S2": [
+          19.81,
+          93.25
+        ],
+        "N2": [
+          9.14,
+          80.98
+        ],
+        "K2": [
+          5.39,
+          93.25
+        ],
+        "K1": [
+          40.82,
+          26.87
+        ],
+        "O1": [
+          31.82,
+          331.78
+        ],
+        "P1": [
+          13.51,
+          26.87
+        ],
+        "Q1": [
+          2.71,
+          320.82
+        ],
+        "M4": [
+          5.96,
+          43.54
+        ],
+        "MS4": [
+          2.07,
+          63.31
+        ]
+      },
+      "fit_samples_hours": 192,
+      "fit_rmse_cm": 11.06,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T169",
+      "port_name": "湛江",
+      "aliases": [
+        "湛江",
+        "茂名",
+        "水东",
+        "阳江",
+        "ZHANJIANG",
+        "MAOMING"
+      ],
+      "coordinate": "21°10′N110°25′E",
+      "lat": 21.1667,
+      "lon": 110.4167,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下220cm",
+      "msl_cm": 238.5,
+      "constituents": {
+        "M2": [
+          85.06,
+          73.81
+        ],
+        "S2": [
+          30.89,
+          118.87
+        ],
+        "N2": [
+          22.07,
+          75.99
+        ],
+        "K2": [
+          8.4,
+          118.87
+        ],
+        "K1": [
+          47.5,
+          24.66
+        ],
+        "O1": [
+          37.65,
+          333.0
+        ],
+        "P1": [
+          15.72,
+          24.66
+        ],
+        "Q1": [
+          8.76,
+          316.74
+        ],
+        "M4": [
+          7.96,
+          179.19
+        ],
+        "MS4": [
+          3.01,
+          267.78
+        ]
+      },
+      "fit_samples_hours": 216,
+      "fit_rmse_cm": 6.7,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T176",
+      "port_name": "海口（秀英）",
+      "aliases": [
+        "海口",
+        "秀英",
+        "海安",
+        "琼州海峡",
+        "洋浦",
+        "八所",
+        "HAIKOU",
+        "YANGPU"
+      ],
+      "coordinate": "20° 2′N110°17′E",
+      "lat": null,
+      "lon": null,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下150cm",
+      "msl_cm": 160.48,
+      "constituents": {
+        "M2": [
+          19.51,
+          23.74
+        ],
+        "S2": [
+          7.09,
+          16.58
+        ],
+        "N2": [
+          4.54,
+          70.95
+        ],
+        "K2": [
+          1.93,
+          16.58
+        ],
+        "K1": [
+          43.02,
+          152.12
+        ],
+        "O1": [
+          52.09,
+          88.1
+        ],
+        "P1": [
+          14.24,
+          152.12
+        ],
+        "Q1": [
+          11.99,
+          74.14
+        ],
+        "M4": [
+          0.98,
+          70.27
+        ],
+        "MS4": [
+          2.09,
+          160.41
+        ]
+      },
+      "fit_samples_hours": 240,
+      "fit_rmse_cm": 4.82,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    },
+    {
+      "port_code": "T197",
+      "port_name": "防城港",
+      "aliases": [
+        "防城港",
+        "钦州",
+        "北海",
+        "铁山港",
+        "FANGCHENGGANG",
+        "QINZHOU",
+        "BEIHAI"
+      ],
+      "coordinate": "21°36′N108°20′E",
+      "lat": 21.6,
+      "lon": 108.3333,
+      "timezone_label": "UTC+8",
+      "timezone_offset_min": 480,
+      "benchmark": "在平均海面下230cm",
+      "msl_cm": 233.79,
+      "constituents": {
+        "M2": [
+          37.36,
+          293.97
+        ],
+        "S2": [
+          13.98,
+          309.55
+        ],
+        "N2": [
+          3.04,
+          275.03
+        ],
+        "K2": [
+          3.8,
+          309.55
+        ],
+        "K1": [
+          89.68,
+          156.93
+        ],
+        "O1": [
+          96.25,
+          89.23
+        ],
+        "P1": [
+          29.68,
+          156.93
+        ],
+        "Q1": [
+          16.86,
+          87.26
+        ],
+        "M4": [
+          1.34,
+          181.2
+        ],
+        "MS4": [
+          0.46,
+          105.22
+        ]
+      },
+      "fit_samples_hours": 312,
+      "fit_rmse_cm": 6.78,
+      "derivation": "IHO Coupled Schureman Least-Squares Fit on Official NMDIS Hourly Tide Series"
+    }
+  ]
+}

@@ -9,7 +9,7 @@ let package = Package(
         .executable(name: "navi-emitter", targets: ["navi-emitter"]),
     ],
     targets: [
-        .target(name: "NaviCore"),
+        .target(name: "NaviCore", resources: [.copy("Resources/harmonic_constituents.json")]),
         .executableTarget(name: "navi-emitter", dependencies: ["NaviCore"]),
         .testTarget(name: "NaviCoreTests", dependencies: ["NaviCore"]),
     ]

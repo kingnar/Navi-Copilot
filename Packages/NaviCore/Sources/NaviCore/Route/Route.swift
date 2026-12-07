@@ -1,0 +1,106 @@
+import Foundation
+
+public struct Waypoint: Sendable, Equatable, Codable {
+    public var name: String
+    public var lat: Double
+    public var lon: Double
+    public init(name: String = "", lat: Double, lon: Double) { self.name = name; self.lat = lat; self.lon = lon }
+}
+
+public struct Route: Sendable, Equatable, Codable, Identifiable {
+    public var id: String
+    public var name: String
+    public var points: [Waypoint]
+    public init(id: String = UUID().uuidString, name: String, points: [Waypoint]) { self.id = id; self.name = name; self.points = points }
+
+    public var totalMeters: Double {
+        zip(points, points.dropFirst()).reduce(0) { $0 + Geo.distanceMeters($1.0.lat, $1.0.lon, $1.1.lat, $1.1.lon) }
+    }
+}
+
+public enum RouteImportError: Error, Equatable {
+    case tooLarge, notXML, zipNotSupported, noWaypoints, tooManyWaypoints, invalidCoordinate
+}
+
+/// GPX / RTZ 导入。文件一律当不可信输入：限制大小与点数、校验坐标范围、拒绝 DOCTYPE（防实体膨胀）。
+/// 大圆航段；RTZ 的 `geometryType`（恒向线 / 大圆）v1 不区分，港内短航线两者差别可忽略。
+public enum RouteImporter {
+    public static let maxBytes = 5 * 1024 * 1024
+    public static let maxPoints = 5000
+
+    public static func parse(_ data: Data, fileName: String = "") throws -> [Route] {
+        guard data.count <= maxBytes else { throw RouteImportError.tooLarge }
+        if data.starts(with: [0x50, 0x4B]) { throw RouteImportError.zipNotSupported }   // PK：ZIP 封装的 RTZ，待 M7 的 ZIP 读取器
+        if let head = String(data: data.prefix(2048), encoding: .utf8), head.contains("<!DOCTYPE") || head.contains("<!ENTITY") {
+            throw RouteImportError.notXML
+        }
+        let h = Handler(fallbackName: (fileName as NSString).deletingPathExtension)
+        let p = XMLParser(data: data)
+        p.shouldResolveExternalEntities = false
+        p.delegate = h
+        guard p.parse() || h.failure == nil, h.failure == nil else { throw h.failure ?? .notXML }
+        guard !h.routes.isEmpty else { throw RouteImportError.noWaypoints }
+        return h.routes
+    }
+
+    private final class Handler: NSObject, XMLParserDelegate {
+        var routes: [Route] = []
+        var failure: RouteImportError?
+        private var current: [Waypoint] = []
+        private var routeName = ""
+        private var inRoute = false          // gpx <rte> / <trk>、rtz <route> 内
+        private var inPoint = false
+        private var pointName = ""
+        private var pointLat: Double?, pointLon: Double?
+        private var text = ""
+        private var total = 0
+        private var inRouteInfo = false
+        private var inTrk = false
+        private let fallbackName: String
+        init(fallbackName: String) { self.fallbackName = fallbackName }
+
+        func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes a: [String: String]) {
+            let n = name.lowercased().split(separator: ":").last.map(String.init) ?? name.lowercased()
+            text = ""
+            switch n {
+            case "rte", "trkseg": inRoute = true; current = []; routeName = n == "rte" ? "" : routeName
+            case "trk": routeName = ""; inTrk = true
+            case "route": inRoute = true; current = []; routeName = ""
+            case "routeinfo": inRouteInfo = true; if let rn = a["routeName"] { routeName = rn }
+            case "rtept", "trkpt", "waypoint":
+                guard inRoute else { return }
+                inPoint = true; pointName = a["name"] ?? ""; pointLat = a["lat"].flatMap(Double.init); pointLon = a["lon"].flatMap(Double.init)
+            case "position":
+                if inPoint, let la = a["lat"].flatMap(Double.init), let lo = a["lon"].flatMap(Double.init) { pointLat = la; pointLon = lo }
+            default: break
+            }
+        }
+
+        func parser(_ parser: XMLParser, foundCharacters s: String) { if text.count < 512 { text += s } }
+
+        func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+            let n = name.lowercased().split(separator: ":").last.map(String.init) ?? name.lowercased()
+            let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            switch n {
+            case "name": if inPoint { pointName = t } else if (inRoute || inTrk) && routeName.isEmpty { routeName = t }
+            case "trk": inTrk = false
+            case "rtept", "trkpt", "waypoint":
+                guard inPoint else { return }
+                inPoint = false
+                guard let la = pointLat, let lo = pointLon, (-90...90).contains(la), (-180...180).contains(lo) else {
+                    failure = .invalidCoordinate; parser.abortParsing(); return
+                }
+                total += 1
+                if total > RouteImporter.maxPoints { failure = .tooManyWaypoints; parser.abortParsing(); return }
+                current.append(Waypoint(name: pointName, lat: la, lon: lo))
+            case "rte", "trkseg", "route":
+                if inRoute, current.count >= 2 {
+                    routes.append(Route(name: routeName.isEmpty ? (fallbackName.isEmpty ? "航线 \(routes.count + 1)" : fallbackName) : routeName, points: current))
+                }
+                inRoute = false; current = []
+            case "routeinfo": inRouteInfo = false
+            default: break
+            }
+        }
+    }
+}

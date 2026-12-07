@@ -37,6 +37,8 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     var styleFailed: ((String) -> Void)?
     private var anchorID = "background"
     var berthStore: BerthStore?
+    var routeStore: RouteStore?
+    private var routeSource: MLNShapeSource?
     /// 画泊位线模式下的地图点击。
     var onMapTap: ((CLLocationCoordinate2D) -> Void)?
     private var berthSource: MLNShapeSource?
@@ -107,6 +109,18 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         [own, ais, vec].forEach { style.addSource($0) }
         ownSource = own; aisSource = ais; aisVecSource = vec
 
+        let route = MLNShapeSource(identifier: "route", shape: nil, options: nil)
+        style.addSource(route); routeSource = route
+        let rl = MLNLineStyleLayer(identifier: "route-line", source: route)
+        rl.predicate = NSPredicate(format: "kind == 'line'")
+        rl.lineWidth = NSExpression(forConstantValue: 2.5)
+        rl.lineDashPattern = NSExpression(forConstantValue: [2, 1])
+        style.addLayer(rl)
+        let rp = MLNCircleStyleLayer(identifier: "route-wp", source: route)
+        rp.predicate = NSPredicate(format: "kind == 'wp'")
+        rp.circleRadius = NSExpression(forConstantValue: 4)
+        rp.circleStrokeWidth = NSExpression(forConstantValue: 1.5)
+        style.addLayer(rp)
         let berth = MLNShapeSource(identifier: "berth", shape: nil, options: nil)
         style.addSource(berth); berthSource = berth
         let bl = MLNLineStyleLayer(identifier: "berth-line", source: berth)
@@ -238,6 +252,10 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
             r?.maximumRasterBrightness = NSExpression(forConstantValue: dim.0)
             r?.rasterSaturation = NSExpression(forConstantValue: dim.1)
         }
+        let routeColor = p.own
+        (style.layer(withIdentifier: "route-line") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: routeColor)
+        (style.layer(withIdentifier: "route-wp") as? MLNCircleStyleLayer)?.circleColor = NSExpression(forConstantValue: routeColor)
+        (style.layer(withIdentifier: "route-wp") as? MLNCircleStyleLayer)?.circleStrokeColor = NSExpression(forConstantValue: p.water)
         let berthColor = p.caution
         let bl = style.layer(withIdentifier: "berth-line") as? MLNLineStyleLayer
         bl?.lineColor = NSExpression(forConstantValue: berthColor)
@@ -282,7 +300,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         guard doOwn || doAIS else { return }
         let frame = model.mapFrame(includeTargets: doAIS)
         if doOwn { writeOwn(frame, map: map) }
-        if doAIS { writeAIS(frame); writeBerthLines() }
+        if doAIS { writeAIS(frame); writeBerthLines(); writeRoute() }
     }
 
     private func writeOwn(_ f: MapFrame, map: MLNMapView) {
@@ -348,6 +366,15 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         if map.centerCoordinate.latitude != c.latitude || map.centerCoordinate.longitude != c.longitude { map.setCenter(c, animated: false) }
         let dir = (orientation == .headUp ? (heading ?? 0) : 0)
         if abs(map.direction - dir) > 0.5 { map.setDirection(dir, animated: false) }
+    }
+
+    private func writeRoute() {
+        guard let r = routeStore?.active else { routeSource?.shape = nil; return }
+        var feats: [MLNShape & MLNFeature] = []
+        var c = r.points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+        let pl = MLNPolylineFeature(coordinates: &c, count: UInt(c.count)); pl.attributes = ["kind": "line"]; feats.append(pl)
+        for p in c { let pt = MLNPointFeature(); pt.coordinate = p; pt.attributes = ["kind": "wp"]; feats.append(pt) }
+        routeSource?.shape = MLNShapeCollectionFeature(shapes: feats)
     }
 
     private func writeBerthLines() {

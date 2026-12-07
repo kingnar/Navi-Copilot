@@ -15,6 +15,7 @@ struct ContentView: View {
     @State private var berths = BerthStore()
     @State private var showBerths = false
     @State private var alarm = BerthAlarm()
+    @State private var routes = RouteStore()
 
     private var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
@@ -27,11 +28,12 @@ struct ContentView: View {
         TabView {
             mapTab.tabItem { Label("海图", systemImage: "map") }
             TargetListView(model: model, settings: settings).tabItem { Label("目标", systemImage: "triangle") }
+            RoutesTabView(routes: routes, model: model, settings: settings).tabItem { Label("航线", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
             SourcesView(model: model).tabItem { Label("数据源", systemImage: "antenna.radiowaves.left.and.right") }
         }
         .tint(pal.accent(settings.theme))
         .preferredColorScheme(settings.theme == .day ? nil : .dark)
-        .onAppear { MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; controller.berthStore = berths; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()) }
+        .onAppear { MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; controller.berthStore = berths; controller.routeStore = routes; model.onTick = { [routes, alarm] snap in if routes.tick(snap, at: ProcessInfo.processInfo.systemUptime) { alarm.beepOnce() } }; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()) }
         .onChange(of: tiles.layers) { controller.setTileLayers(tiles.resolved()) }
         .onChange(of: settings.theme) { sync() }
         .onChange(of: settings.orientation) { sync() }
@@ -62,6 +64,7 @@ struct ContentView: View {
                 }
                 Spacer()
                 if berths.drawing { drawBar }
+                RoutePanelView(store: routes, settings: settings).frame(maxWidth: .infinity, alignment: .leading)
                 if model.berthMode { BerthGaugeView(model: model, store: berths, settings: settings, alarm: alarm).frame(maxWidth: .infinity, alignment: .leading) }
                 if let a = attribution { HStack { Spacer(); Text(a).font(.caption2).padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6)) }.padding(.bottom, 2) }
                 if showDisclaimer { disclaimer }

@@ -42,6 +42,8 @@ final class ConnectionModel {
     var rotBias: RotBiasCheck.Result = .collecting(["无数据"])
     var ownCandidate: AISTarget?
     var ownMMSINote: String?
+    /// 每 0.5 s 与快照一起调用（航线导航等外部模块挂接）。
+    @ObservationIgnored var onTick: ((OwnShipSnapshot) -> Void)?
     private var health = SourceHealth()
     private var rotCheck = RotBiasCheck()
     private var replayTask: Task<Void, Never>?
@@ -132,6 +134,7 @@ final class ConnectionModel {
                 self.snapshot = self.fusion.snapshot(at: self.now)
                 self.rows = self.mapFrame().rows
                 self.refreshTerminal()
+                self.onTick?(self.snapshot)
             }
         }
     }
