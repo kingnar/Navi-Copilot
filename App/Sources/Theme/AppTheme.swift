@@ -34,14 +34,14 @@ struct Palette {
             return Palette(water: c(0x10171E), land: c(0x24211C), own: c(0xD8DEE6), ownLine: c(0xD8DEE6), prediction: c(0xB8C0CA),
                            danger: c(0xFF5A4F), caution: c(0xE0A030), safe: c(0x4FA070), receding: c(0x6B7580))
         case .night:
-            return Palette(water: c(0x120000), land: c(0x3A0A0A), own: c(0xFF3030), ownLine: c(0xFF3030), prediction: c(0xC02020),
-                           danger: c(0xFF5A5A), caution: c(0xB84040), safe: c(0x802828), receding: c(0x501818))
+            return Palette(water: c(0x120000), land: c(0x3A0A0A), own: c(0xD94848), ownLine: c(0xD94848), prediction: c(0xA83838),
+                           danger: c(0xEE4444), caution: c(0xB84040), safe: c(0x802828), receding: c(0x501818))
         }
     }
 
     /// 界面控件强调色；夜间不出现蓝光。
     func accent(_ m: ThemeMode) -> Color {
-        switch m { case .day: Color(red: 0.04, green: 0.24, blue: 0.57); case .dusk: Color(red: 0.85, green: 0.87, blue: 0.90); case .night: Color(red: 1, green: 0.19, blue: 0.19) }
+        switch m { case .day: Color(red: 0.04, green: 0.24, blue: 0.57); case .dusk: Color(red: 0.85, green: 0.87, blue: 0.90); case .night: Color(red: 0.85, green: 0.28, blue: 0.28) }
     }
 }
 
