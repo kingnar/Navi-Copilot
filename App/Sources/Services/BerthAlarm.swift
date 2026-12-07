@@ -34,16 +34,31 @@ final class BerthAlarm {
     /// 系统输出音量过低（< 20%）：靠泊页常驻横幅，提醒声音可能听不到（FMEA #8）。
     var lowVolume: Bool { AVAudioSession.sharedInstance().outputVolume < 0.2 }
 
+    /// 最近一次发声结果：试听时显示给用户（播放器建不起来或系统拒绝播放时不再静默）。
+    private(set) var lastSoundStatus: String?
+
+    /// 试听：连响 3 声（间隔 1.5 s），不看声音开关与确认状态，用于上船前检查音量、静音键与中断。
+    func preview() {
+        Task { @MainActor in
+            for i in 0..<3 { beep(); if i < 2 { try? await Task.sleep(for: .seconds(1.5)) } }
+        }
+    }
+
     /// 单次提示音（如 XTE 告警）；遵守声音开关。
     func beepOnce() { if enabled { beep() } }
 
     private func beep() {
         let s = AVAudioSession.sharedInstance()
-        try? s.setCategory(.playback, options: [.duckOthers])
-        try? s.setActive(true)
-        if player == nil { player = try? AVAudioPlayer(data: Self.tone()) }
+        do {
+            try s.setCategory(.playback, options: [.duckOthers])
+            try s.setActive(true)
+        } catch { lastSoundStatus = "音频会话失败：\(error.localizedDescription)"; return }
+        if player == nil {
+            do { player = try AVAudioPlayer(data: Self.tone()) }
+            catch { lastSoundStatus = "播放器创建失败：\(error.localizedDescription)"; return }
+        }
         player?.currentTime = 0
-        player?.play()
+        lastSoundStatus = (player?.play() == true) ? "已发声（音量 \(Int(s.outputVolume * 100))%）" : "系统拒绝播放（可能被来电或其他音频占用）"
     }
 
     /// 0.35 s、880 Hz 方波感正弦的 16-bit PCM WAV（内存生成，无外部资源）。

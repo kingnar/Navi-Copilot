@@ -39,6 +39,10 @@ struct SettingsView: View {
             }
             Section("靠泊告警") {
                 Toggle("危险级声音", isOn: $alarm.enabled)
+                Button { alarm.preview() } label: { Label("试听告警声（响 3 声）", systemImage: "speaker.wave.2") }
+                if let st = alarm.lastSoundStatus { Text(st).font(.caption.monospacedDigit()).foregroundStyle(st.hasPrefix("已发声") ? .green : .red) }
+                Text(alarm.lowVolume ? "当前系统音量低于 20%，上船前请调高。" : "试听走与真实告警相同的音频通道：静音键拨到静音也应听到；放着音乐时音乐会被压低。")
+                    .font(.caption).foregroundStyle(alarm.lowVolume ? .orange : .secondary)
                 Text("声音只作辅助，不替代目视与正规瞭望；设备静音键下仍会响，须在仪表上点「确认」才能静音。").font(.caption).foregroundStyle(.secondary)
             }
             Section("海图") {

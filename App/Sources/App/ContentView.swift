@@ -110,7 +110,7 @@ struct ContentView: View {
                 if model.berthMode { BerthGaugeView(model: model, store: berths, settings: settings, alarm: alarm).frame(maxWidth: .infinity, alignment: .leading) }
                 if let h = chartHint { Text(h).font(.caption).foregroundStyle(.orange).padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8)).frame(maxWidth: .infinity, alignment: .leading) }
                 if let a = attribution { HStack { Spacer(); Text(a).font(.caption2).padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6)) }.padding(.bottom, 2) }
-                if showDisclaimer { disclaimer }
+                if showDisclaimer && !model.berthMode { disclaimer }   // 靠泊页面板很高，免责声明暂收起（「关于」页仍可查看），避免顶出屏幕
             }
             .padding(10)
         }

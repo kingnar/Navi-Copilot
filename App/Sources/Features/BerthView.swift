@@ -64,7 +64,7 @@ struct BerthView: View {
     private func createFromText() {
         var pts: [GeoPoint] = []
         for (i, raw) in coordText.split(whereSeparator: \.isNewline).enumerated() {
-            let p = raw.split(whereSeparator: { $0 == "," || $0 == " " || $0 == "\t" }).compactMap { Double($0) }
+            let p = raw.split(whereSeparator: { ",，;；、 \t\u{00A0}\u{3000}".contains($0) }).compactMap { Double($0) }
             guard p.count == 2, abs(p[0]) <= 90, abs(p[1]) <= 180 else { coordError = "第 \(i + 1) 行不是有效的「纬度,经度」"; return }
             pts.append(GeoPoint(lat: p[0], lon: p[1]))
         }
