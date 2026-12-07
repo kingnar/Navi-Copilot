@@ -16,3 +16,11 @@
 - 文件：`App/Resources/style/glyphs/NotoSans-Regular/0-255.pbf`（原名 Klokantech Noto Sans Regular；目录名去空格以免 asset:// URL 转义问题；仅拉丁区段 0–255，用于水深数字）
 - 来源：https://github.com/openmaptiles/fonts（`gh-pages` 分支，Klokantech Noto Sans Regular）；字体 Noto Sans，许可 SIL Open Font License 1.1
 - 下载日期：2026-12-07；SHA256：`2b5324d3fcaa58f93c71d4e6ee70eba532f15585401d764daf99efc427a62693`；75,579 字节
+
+## 运行时在线数据源（不随包分发，仅在用户使用时请求；条款详见 `docs/spec/TILE_SOURCES.md`）
+| 服务 | 用途 | 署名 / 条款状态 |
+| :--- | :--- | :--- |
+| Open-Meteo（预报与 Marine 接口） | 风 / 气压（ECMWF IFS 等可选模型）；Copernicus 中转不可用时的浪 / 海流回退 | 非商业免费；署名与条款细则【待核实】 |
+| Copernicus Marine Service（经本人新加坡服务器 `server/ocean-relay` 中转） | 浪（VHM0 / VMDR）、含潮流的表层海流 | 须显示 “Generated using E.U. Copernicus Marine Service Information”（天气页已显示）；账号凭证仅存服务器；对公众再分发 / 配额条款【待核实】 |
+| 自有中转 `relay.example.com:8443`（weather-briefing） | 官方 485 站潮汐 JSON（上游 NMDIS 无书面条款，见 HANDOFF） | 离线调和推算为兜底；官方数据不可达时 App 拒收中转的推算值 |
+| OpenFreeMap、Open Waters、NOAA 海图服务、MapTiler | 在线底图 / 叠加层 | 见 `docs/spec/TILE_SOURCES.md`；MapTiler 需用户自备密钥（Keychain） |
