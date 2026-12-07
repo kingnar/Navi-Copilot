@@ -31,3 +31,7 @@ build/
 *.xcodeproj/
 xcuserdata/
 DerivedData/
+
+# S-57 样例图幅（NOAA ENC，不入库，见 docs/testdata/README.md）
+docs/testdata/s57/*.000
+docs/testdata/s57/*.00[1-9]

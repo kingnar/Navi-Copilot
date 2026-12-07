@@ -39,3 +39,5 @@
 - 模拟器验收注入：DEBUG 构建读 `ProcessInfo.arguments` 的 `-tileLayersJSON '<JSON>'`；不要用 `UserDefaults.string(forKey:)` 读以 `[` 开头的启动参数（会被解析成数组而取不到）。`simctl defaults write` 与改容器 plist 都不可靠。
 - 新增 App 源文件后必须重跑 `xcodegen generate --spec App/project.yml`，否则 xcodebuild 报「cannot find 类型」。
 - 在线条款事实（2026-12-07）：OSM 禁离线 / 预取；OpenFreeMap 离线 ≤3000 瓦片、≤50 MB、≤4 并发、唯一 UA、用户逐次发起（MapLibre 公共 API 无法限并发，故未做离线包）；NOAA 海图公有领域但服务声明不适用于航行；天地图无官方条款依据。详见 `docs/spec/TILE_SOURCES.md`。
+- S-57 实测事实（2026-12-07，NOAA 样例）：DR 前导的 fcl 位（字节 10–11）真实文件里是空格，解析须容错；DSSI 记录计数 NOGR 不含 NOMR，要素总数 = NOGR+NOMR+NOCR+NOLR；NOAA ENC 无 FACE 记录（NOFA=0），面几何全靠边拼环；MapLibre 7.1.0 的 symbol 图层在 `asset://` 字形缺失时静默不显示文字（无报错），字形目录名避免空格；GeoJSON 里 Polygon 要素也会被 line 图层描边，边界线须单独输出带标记属性的线要素再用 predicate 过滤。
+- 模拟器验收：`simctl` 不能点文件选择器，导入类功能用「播种 Application Support + 缓存版本过期触发重建」验证；App 启动后须等界面加载完再点，否则点击落空。

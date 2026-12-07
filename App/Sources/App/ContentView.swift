@@ -16,6 +16,9 @@ struct ContentView: View {
     @State private var showBerths = false
     @State private var alarm = BerthAlarm()
     @State private var routes = RouteStore()
+    @State private var charts = ChartStore()
+    @State private var showCharts = false
+    @State private var chartHint: String?
 
     private var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
@@ -33,13 +36,15 @@ struct ContentView: View {
         }
         .tint(pal.accent(settings.theme))
         .preferredColorScheme(settings.theme == .day ? nil : .dark)
-        .onAppear { MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; controller.berthStore = berths; controller.routeStore = routes; model.onTick = { [routes, alarm] snap in if routes.tick(snap, at: ProcessInfo.processInfo.systemUptime) { alarm.beepOnce() } }; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()) }
+        .onAppear { MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; controller.berthStore = berths; controller.routeStore = routes; controller.chartHint = { chartHint = $0 }; controller.chartStore = charts; model.onTick = { [routes, alarm] snap in if routes.tick(snap, at: ProcessInfo.processInfo.systemUptime) { alarm.beepOnce() } }; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()) }
+        .onChange(of: charts.revision) { controller.applyCharts() }
         .onChange(of: tiles.layers) { controller.setTileLayers(tiles.resolved()) }
         .onChange(of: settings.theme) { sync() }
         .onChange(of: settings.orientation) { sync() }
         .onChange(of: settings.follow) { sync() }
         .onChange(of: settings.baseStyle) { sync() }
         .sheet(isPresented: $showLayers) { LayersView(store: tiles, controller: controller, userAgent: NaviUserAgent.value) }
+        .sheet(isPresented: $showCharts) { ChartsView(store: charts, controller: controller) }
         .sheet(isPresented: $showBerths) { BerthView(store: berths, controller: controller, startDraw: { berths.startDrawing() }) }
         .sheet(isPresented: $showSettings) { SettingsView(settings: settings, alarm: alarm).presentationDetents([.medium, .large]) }
     }
@@ -66,6 +71,7 @@ struct ContentView: View {
                 if berths.drawing { drawBar }
                 RoutePanelView(store: routes, settings: settings).frame(maxWidth: .infinity, alignment: .leading)
                 if model.berthMode { BerthGaugeView(model: model, store: berths, settings: settings, alarm: alarm).frame(maxWidth: .infinity, alignment: .leading) }
+                if let h = chartHint { Text(h).font(.caption).foregroundStyle(.orange).padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8)).frame(maxWidth: .infinity, alignment: .leading) }
                 if let a = attribution { HStack { Spacer(); Text(a).font(.caption2).padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6)) }.padding(.bottom, 2) }
                 if showDisclaimer { disclaimer }
             }
@@ -104,6 +110,7 @@ struct ContentView: View {
             ctl(settings.follow ? "scope" : "location.slash") { settings.follow.toggle() }
             ctl(model.berthMode ? "ferry.fill" : "ferry") { model.berthMode.toggle() }
             ctl("ruler") { showBerths = true }
+            ctl("map.fill") { showCharts = true }
             ctl("square.3.layers.3d") { showLayers = true }
             ctl("gearshape") { showSettings = true }
         }

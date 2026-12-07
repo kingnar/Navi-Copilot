@@ -1,0 +1,65 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// S-57 电子海图管理：导入 .000 / NOAA ENC ZIP、启停、安全水深、删除。
+struct ChartsView: View {
+    let store: ChartStore
+    let controller: MapController
+    @State private var showImporter = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text("S-57 为简化的 S-52 风格显示，不是认证 ECDIS 显示；仅作辅助参考。v1 只读基础图幅（.000），ZIP 内的 .001+ 更新文件不会应用，该图幅会标「未更新」，且不得用于净空计算。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Section("安全水深") {
+                    Stepper(value: Binding(get: { store.safetyDepth }, set: { store.safetyDepth = $0 }), in: 1...50, step: 1) {
+                        Text("安全水深 \(Int(store.safetyDepth)) m")
+                    }
+                    if let c = store.safetyContour { Text("安全等深线取现有最小 ≥ 设定值：\(String(format: "%g", c)) m").font(.caption).foregroundStyle(.secondary) }
+                    else { Text("当前图幅没有 DEPCNT 等深线").font(.caption).foregroundStyle(.secondary) }
+                }
+                Section("已导入图幅") {
+                    if store.charts.isEmpty { Text("尚未导入").foregroundStyle(.secondary) }
+                    ForEach(store.charts) { c in row(c) }
+                    Button(store.busy ? "解析中…" : "导入 S-57 图幅（.000 / ZIP）…") { showImporter = true }.disabled(store.busy || store.readOnly)
+                    if let n = store.note { Text(n).font(.caption).foregroundStyle(isError(n) ? Color.red : Color.secondary) }
+                }
+            }
+            .navigationTitle("电子海图 S-57")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data]) { r in
+                switch r {
+                case .success(let u): Task { await store.importFile(u) }
+                case .failure(let e): store.note = e.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func isError(_ n: String) -> Bool { n.contains("拒绝") || n.contains("不是") || n.contains("没有") }
+
+    private func row(_ c: ChartInfo) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(isOn: Binding(get: { c.enabled }, set: { store.setEnabled(c.id, $0) })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(c.id).font(.body.monospaced())
+                    Text("用途 \(c.intendedUsage)｜1:\(c.compilationScale)｜版 \(c.edition).\(c.update)｜\(c.issueDate)｜\(c.featureCount) 要素").font(.caption).foregroundStyle(.secondary)
+                    Text("测深基准 SDAT \(c.soundingDatum)｜垂直基准 VDAT \(c.verticalDatum)").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            if c.hasUnappliedUpdates {
+                Label("未更新：含 \(c.updateFiles.count) 个 .001+ 更新文件（v1 不应用）。EDTN \(c.edition) UPDN \(c.update) ISDT \(c.issueDate)；禁止用于净空计算。", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            if let n = c.note { Text(n).font(.caption).foregroundStyle(.orange) }
+            HStack {
+                Button("定位") { controller.fit(bbox: c.bbox); dismiss() }.buttonStyle(.bordered)
+                Button("删除", role: .destructive) { store.remove(c.id) }.buttonStyle(.bordered)
+            }
+        }
+    }
+}

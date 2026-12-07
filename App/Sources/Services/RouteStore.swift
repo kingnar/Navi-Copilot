@@ -47,10 +47,17 @@ final class RouteStore {
         guard !readOnly else { note = "航线库只读，无法导入"; return }
         let scoped = u.startAccessingSecurityScopedResource(); defer { if scoped { u.stopAccessingSecurityScopedResource() } }
         do {
-            let data = try Data(contentsOf: u)
-            let rs = try RouteImporter.parse(data, fileName: u.lastPathComponent)
+            var data = try Data(contentsOf: u)
+            var name = u.lastPathComponent
+            if data.starts(with: [0x50, 0x4B]) {      // ZIP 封装（部分 RTZ 导出为 ZIP）：用自写读取器取出第一个 .rtz/.xml/.gpx
+                let z = try ZipReader(data: data)
+                guard let e = z.entries.first(where: { ["rtz", "xml", "gpx"].contains(($0.name as NSString).pathExtension.lowercased()) && !$0.isDirectory }) else { throw RouteImportError.noWaypoints }
+                data = try z.read(e); name = (e.name as NSString).lastPathComponent
+            }
+            let rs = try RouteImporter.parse(data, fileName: name)
             routes += rs; save(); note = "已导入 \(rs.count) 条航线"
-        } catch RouteImportError.zipNotSupported { note = "这是 ZIP 封装的文件，暂不支持（请导出为 XML 的 RTZ 或 GPX）"
+        } catch RouteImportError.zipNotSupported { note = "ZIP 内仍是 ZIP，已拒绝"
+        } catch is ZipError { note = "ZIP 不安全或已损坏，已拒绝"
         } catch RouteImportError.tooLarge { note = "文件超过 5 MB，已拒绝"
         } catch RouteImportError.tooManyWaypoints { note = "航路点超过 5000 个，已拒绝"
         } catch RouteImportError.invalidCoordinate { note = "文件含越界坐标，已拒绝"

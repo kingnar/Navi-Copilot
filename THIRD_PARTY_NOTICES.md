@@ -7,5 +7,12 @@
 | gpsd 测试样本（AIS 日志 + 期望 JSON） | master（2026-12-06 下载） | BSD-2-Clause | https://gitlab.com/gpsd/gpsd | 仅测试用，见 docs/testdata/README.md |
 | Natural Earth 陆地（ne_50m_land、ne_10m_land） | master（2026-12-06 下载） | 公有领域（Natural Earth 条款，以其官网为准【待核实】） | https://github.com/nvkelso/natural-earth-vector（geojson/） | 内置离线底图；原始文件 SHA256：50m `e874b27a51d146452be360cafb3cc50c86001074a67d534113e6534682f9826b`，10m `1ac90796408bc6ad6911d69448485d3c4dbf2190370080368a09976e1c9f7416`；由 `scripts/prep_basemap.py` 精简（坐标 4 位小数、10m 裁到 105–135°E / 15–45°N），产物 `App/Resources/style/basemap/` SHA256：land50 `0757733c8020f3fa60bb7f3c3786052315efa39c42ee6eea7bd1506699fae02e`，land10_cn `56e0314ce4f89390ceac74dc2e6c797a78e161aefa05a8e651eb041d5a03dae8`。1:1000 万 / 1:5000 万比例尺，岸线误差可达公里级，仅作概览底图，不得用于判断离岸距离 |
 | 潮汐调和常数 `harmonic_constituents.json`（37 港） | 2026-12-07 复制 | 本人 weather-briefing 项目自有数据（由官方 NMDIS 逐时潮位拟合，派生方法见文件内 `derivation`） | `/Users/jamieyeoh/Developer/weather-briefing/ios/Resources/` | 随 NaviCore 资源打包；SHA256 `aa38864260285e00dad87aa5c641f56da6941b276e63b3aea79dc5723d31ea04`。预报为纯天文潮，拟合 RMSE 最大 20.14 cm，不含气象增减水；潮高基准为各站「在平均海面下 X cm」，与海图水深基准是否一致须人工核对 |
+| S-57 对象类 / 属性码表 `s57objectclasses.csv`、`s57attributes.csv` | master（2026-12-07 下载） | MIT（GDAL） | https://github.com/OSGeo/gdal/tree/master/ogr/ogrsf_frmts/s57/data | 随 S57Kit 资源打包；SHA256 objectclasses `06acd7c27d8b9cc0e02db9136aff60c9c95cfad2f5c0cbbd9cdf8aa4d07d8716`，attributes `f4b6dfe2e82fea5e7ee433e13683292a3fa09bb66750428e4b1578f99a46d2de` |
+| NOAA ENC 样例（US5MA22M、US5CA13M、US5MA1AM） | 2026-12-07 下载 | 美国政府作品（公有领域，NOAA 另有再分发与用户协议声明；其服务声明不适用于航行） | https://charts.noaa.gov/ENCs/ | 仅本地测试，不入库、不随 App 分发；SHA256 见 docs/testdata/README.md |
 
 后续下载的数据（字形、S-57 码表、NOAA 样例、测试样本）在引入时追加：来源 URL、许可、SHA256。
+
+## 地图字形（离线底图 / S-57 水深标注）
+- 文件：`App/Resources/style/glyphs/NotoSans-Regular/0-255.pbf`（原名 Klokantech Noto Sans Regular；目录名去空格以免 asset:// URL 转义问题；仅拉丁区段 0–255，用于水深数字）
+- 来源：https://github.com/openmaptiles/fonts（`gh-pages` 分支，Klokantech Noto Sans Regular）；字体 Noto Sans，许可 SIL Open Font License 1.1
+- 下载日期：2026-12-07；SHA256：`2b5324d3fcaa58f93c71d4e6ee70eba532f15585401d764daf99efc427a62693`；75,579 字节

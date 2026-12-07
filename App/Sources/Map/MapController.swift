@@ -38,6 +38,12 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     private var anchorID = "background"
     var berthStore: BerthStore?
     var routeStore: RouteStore?
+    var chartStore: ChartStore? { didSet { applyCharts() } }
+    /// 视野内海图提示（超比例尺 / 未更新），nil = 无。
+    var chartHint: ((String?) -> Void)?
+    private var chartSig = ""
+    private var chartLayerIDs: [String] = []
+    private var chartSourceIDs: [String] = []
     private var routeSource: MLNShapeSource?
     /// 画泊位线模式下的地图点击。
     var onMapTap: ((CLLocationCoordinate2D) -> Void)?
@@ -103,6 +109,12 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         }
         // 叠加栅格图层的锚点 = 底图最上一层（离线时为 land10）
         anchorID = style.layers.last?.identifier ?? "background"
+        // S-57 图层夹在底图与叠加栅格之间：叠加层 > S-57 > 底图（SPEC）
+        chartSig = ""; chartLayerIDs = []; chartSourceIDs = []
+        let ca = MLNBackgroundStyleLayer(identifier: "s57-anchor")
+        ca.backgroundOpacity = NSExpression(forConstantValue: 0)
+        if let a = style.layer(withIdentifier: anchorID) { style.insertLayer(ca, above: a) } else { style.addLayer(ca) }
+        anchorID = "s57-anchor"
         let own = MLNShapeSource(identifier: "own", shape: nil, options: nil)
         let ais = MLNShapeSource(identifier: "ais", shape: nil, options: nil)
         let vec = MLNShapeSource(identifier: "ais-vec", shape: nil, options: nil)
@@ -181,7 +193,97 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         style.addLayer(dot)
         styleReady = true
         applyTheme()
+        applyCharts()
         applyTiles()
+    }
+
+    func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { updateChartHint() }
+
+    // MARK: S-57
+
+    private struct ChartColors { let dry, shallow, deep, land, edge, contour, safeContour, coast, soundShallow, soundDeep, danger: UIColor }
+    private func chartColors() -> ChartColors {
+        func c(_ h: UInt32) -> UIColor { UIColor(red: CGFloat(h >> 16 & 255) / 255, green: CGFloat(h >> 8 & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: 1) }
+        switch theme {
+        case .day: return ChartColors(dry: c(0xD3E0A8), shallow: c(0x9EC5E6), deep: c(0xEAF2F8), land: c(0xE4D9B0), edge: c(0x8AA6BF), contour: c(0x6B8CAE), safeContour: c(0x12335C), coast: c(0x5A4A30), soundShallow: c(0x12335C), soundDeep: c(0x7C8A96), danger: c(0xB5179E))
+        case .dusk: return ChartColors(dry: c(0x4A5230), shallow: c(0x24425E), deep: c(0x1B2A38), land: c(0x3A362C), edge: c(0x3E5A74), contour: c(0x5A7A98), safeContour: c(0x9CC3FF), coast: c(0xA89878), soundShallow: c(0x9CC3FF), soundDeep: c(0x6B7580), danger: c(0xD060C0))
+        case .night: return ChartColors(dry: c(0x2A1208), shallow: c(0x2A0808), deep: c(0x120000), land: c(0x3A0A0A), edge: c(0x501010), contour: c(0x7A1C1C), safeContour: c(0xFF5050), coast: c(0xA03030), soundShallow: c(0xFF5050), soundDeep: c(0x7A2020), danger: c(0xFF6A6A))
+        }
+    }
+
+    /// 重装 / 更新 S-57 图层。图幅集合变化才重建；仅安全水深或主题变化时只改阈值与颜色。
+    func applyCharts() {
+        guard styleReady, let style = mapView?.style, let store = chartStore else { return }
+        let on = store.charts.filter(\.enabled).sorted { ($0.intendedUsage, $0.id) < ($1.intendedUsage, $1.id) }
+        let sig = on.map { "\($0.id):\($0.cacheVersion)" }.joined(separator: ",")
+        if sig != chartSig {
+            chartSig = sig
+            for id in chartLayerIDs { if let l = style.layer(withIdentifier: id) { style.removeLayer(l) } }
+            for id in chartSourceIDs { if let x = style.source(withIdentifier: id) { style.removeSource(x) } }
+            chartLayerIDs = []; chartSourceIDs = []
+            guard let anchor = style.layer(withIdentifier: "s57-anchor") else { return }
+            for ch in on {
+                let sid = "s57-\(ch.id)"
+                let src = MLNShapeSource(identifier: sid, url: store.geojsonURL(ch.id), options: nil)
+                style.addSource(src); chartSourceIDs.append(sid)
+                func add(_ l: MLNStyleLayer) { l.minimumZoomLevel = max(l.minimumZoomLevel, 0); style.insertLayer(l, below: anchor); chartLayerIDs.append(l.identifier) }
+                func fill(_ n: String) -> MLNFillStyleLayer { MLNFillStyleLayer(identifier: "\(sid)-\(n)", source: src) }
+                func line(_ n: String) -> MLNLineStyleLayer { MLNLineStyleLayer(identifier: "\(sid)-\(n)", source: src) }
+                add(fill("dry")); add(fill("shallow")); add(fill("deep")); add(fill("land"))
+                add(line("edge")); add(line("contour")); add(line("safe")); add(line("coast"))
+                for b in [0, 10, 12, 14, 16, 18] {
+                    let sd = MLNSymbolStyleLayer(identifier: "\(sid)-sound-\(b)", source: src)
+                    sd.minimumZoomLevel = Float(b)
+                    sd.text = NSExpression(forKeyPath: "label")
+                    sd.textFontSize = NSExpression(forConstantValue: 11)
+                    sd.textAllowsOverlap = NSExpression(forConstantValue: false)
+                    sd.predicate = NSPredicate(format: "class == 'SOUNDG' AND zb == %d", b)
+                    add(sd)
+                }
+                let dg = MLNCircleStyleLayer(identifier: "\(sid)-danger", source: src)
+                dg.minimumZoomLevel = 10; dg.circleRadius = NSExpression(forConstantValue: 4); dg.circleStrokeWidth = NSExpression(forConstantValue: 1.5)
+                add(dg)
+            }
+        }
+        // 阈值与颜色
+        let c = chartColors(), sd = store.safetyDepth, sc = store.safetyContour
+        for ch in on {
+            let sid = "s57-\(ch.id)"
+            func f(_ n: String) -> MLNFillStyleLayer? { style.layer(withIdentifier: "\(sid)-\(n)") as? MLNFillStyleLayer }
+            func l(_ n: String) -> MLNLineStyleLayer? { style.layer(withIdentifier: "\(sid)-\(n)") as? MLNLineStyleLayer }
+            f("dry")?.predicate = NSPredicate(format: "class == 'DEPARE' AND DRVAL1 < 0"); f("dry")?.fillColor = NSExpression(forConstantValue: c.dry)
+            // DRVAL1 缺失按浅侧处理（SPEC）
+            f("shallow")?.predicate = NSPredicate(format: "class == 'DEPARE' AND (DRVAL1 == nil OR (DRVAL1 >= 0 AND DRVAL1 < %f))", sd); f("shallow")?.fillColor = NSExpression(forConstantValue: c.shallow)
+            f("deep")?.predicate = NSPredicate(format: "class == 'DEPARE' AND DRVAL1 >= %f", sd); f("deep")?.fillColor = NSExpression(forConstantValue: c.deep)
+            f("land")?.predicate = NSPredicate(format: "class == 'LNDARE'"); f("land")?.fillColor = NSExpression(forConstantValue: c.land)
+            l("edge")?.predicate = NSPredicate(format: "_edge == 1 AND class IN %@", ["DEPARE", "LNDARE"]); l("edge")?.lineColor = NSExpression(forConstantValue: c.edge); l("edge")?.lineWidth = NSExpression(forConstantValue: 0.6)
+            let safeV = sc ?? -9999.0
+            l("contour")?.predicate = NSPredicate(format: "class == 'DEPCNT' AND (VALDCO != %f)", safeV); l("contour")?.lineColor = NSExpression(forConstantValue: c.contour); l("contour")?.lineWidth = NSExpression(forConstantValue: 0.8)
+            l("safe")?.predicate = NSPredicate(format: "class == 'DEPCNT' AND VALDCO == %f", safeV); l("safe")?.lineColor = NSExpression(forConstantValue: c.safeContour); l("safe")?.lineWidth = NSExpression(forConstantValue: 2.2)
+            l("coast")?.predicate = NSPredicate(format: "class == 'COALNE'"); l("coast")?.lineColor = NSExpression(forConstantValue: c.coast); l("coast")?.lineWidth = NSExpression(forConstantValue: 1.2)
+            for b in [0, 10, 12, 14, 16, 18] {
+                let s = style.layer(withIdentifier: "\(sid)-sound-\(b)") as? MLNSymbolStyleLayer
+                s?.textColor = NSExpression(format: "TERNARY(depth < %f, %@, %@)", sd, c.soundShallow, c.soundDeep)
+                s?.textFontNames = NSExpression(forConstantValue: [baseStyle == .offline ? "NotoSans-Regular" : "Noto Sans Regular"])
+                s?.textHaloColor = NSExpression(forConstantValue: c.deep.withAlphaComponent(0.85)); s?.textHaloWidth = NSExpression(forConstantValue: 1.2)
+            }
+            let dg = style.layer(withIdentifier: "\(sid)-danger") as? MLNCircleStyleLayer
+            dg?.predicate = NSPredicate(format: "class IN %@", ["OBSTRN", "WRECKS", "UWTROC"])
+            dg?.circleColor = NSExpression(forConstantValue: UIColor.clear); dg?.circleStrokeColor = NSExpression(forConstantValue: c.danger)
+        }
+        updateChartHint()
+    }
+
+    private func updateChartHint() {
+        guard let m = mapView, let store = chartStore else { chartHint?(nil); return }
+        let ctr = m.centerCoordinate
+        let here = store.charts.filter { $0.enabled && $0.bbox.count == 4 && ctr.longitude >= $0.bbox[0] && ctr.longitude <= $0.bbox[2] && ctr.latitude >= $0.bbox[1] && ctr.latitude <= $0.bbox[3] }
+        guard let top = here.max(by: { $0.intendedUsage < $1.intendedUsage }) else { chartHint?(nil); return }
+        var parts: [String] = []
+        let den = ChartStore.displayScale(zoom: m.zoomLevel, lat: ctr.latitude)
+        if top.compilationScale > 0, den < Double(top.compilationScale) { parts.append(String(format: "超比例尺（图 1:%d，当前约 1:%.0f）", top.compilationScale, den)) }
+        for c in here where c.hasUnappliedUpdates { parts.append("\(c.id) 未更新（EDTN \(c.edition) UPDN \(c.update) ISDT \(c.issueDate)，含 \(c.updateFiles.count) 个未应用的更新文件）") }
+        chartHint?(parts.isEmpty ? nil : parts.joined(separator: "；"))
     }
 
     func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
@@ -229,8 +331,16 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         return (m.centerCoordinate.latitude, m.centerCoordinate.longitude, Int(m.zoomLevel.rounded()))
     }
 
+    /// 缩放到图幅范围。
+    func fit(bbox b: [Double]) {
+        guard b.count == 4 else { return }
+        mapView?.setVisibleCoordinateBounds(MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: b[1], longitude: b[0]), ne: CLLocationCoordinate2D(latitude: b[3], longitude: b[2])),
+                                            edgePadding: UIEdgeInsets(top: 60, left: 60, bottom: 60, right: 60), animated: true, completionHandler: nil)
+    }
+
     private func applyTheme() {
         guard styleReady, let style = mapView?.style else { return }
+        defer { applyCharts() }
         let p = Palette.of(theme)
         if baseStyle == .offline {   // 在线矢量样式保留自身配色（夜间红光模式暂不覆盖，见设置页提示）
             (style.layer(withIdentifier: "background") as? MLNBackgroundStyleLayer)?.backgroundColor = NSExpression(forConstantValue: p.water)

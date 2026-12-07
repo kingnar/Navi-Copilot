@@ -1,0 +1,39 @@
+import Foundation
+
+public enum S57GeoJSON {
+    /// 输出 RFC 7946 FeatureCollection。`include` 过滤要素；面要素若有可见边界，另输出一条 `_edge: true` 的线要素供描边。
+    public static func data(_ features: [S57Feature], include: (S57Feature) -> Bool = { _ in true }, extra: (S57Feature) -> [String: Any] = { _ in [:] }) -> Data {
+        var feats: [[String: Any]] = []
+        func pos(_ c: Coord) -> [Double] { [c.lon, c.lat] }
+        for f in features where include(f) {
+            guard let g = f.geometry else { continue }
+            var props: [String: Any] = ["class": f.acronym, "objl": f.objl, "rcid": f.rcid]
+            for (k, v) in extra(f) { props[k] = v }
+            for (k, v) in f.attrs {
+                switch v { case .int(let i): props[k] = i; case .double(let d): props[k] = d; case .string(let s): props[k] = s; case .list(let l): props[k] = l }
+            }
+            let geom: [String: Any]
+            switch g {
+            case .point(let c): geom = ["type": "Point", "coordinates": pos(c)]
+            case .soundings(let pts):
+                // 每个水深点单独成要素，水深放进 `depth` 属性（MapLibre 不读第三维）
+                for (c, d) in pts { var p = props; p["depth"] = d; p["label"] = d.magnitude < 31 ? String(format: "%.1f", d) : String(format: "%.0f", d); feats.append(["type": "Feature", "properties": p, "geometry": ["type": "Point", "coordinates": pos(c)]]) }
+                continue
+            case .lines(let ls): geom = ls.count == 1 ? ["type": "LineString", "coordinates": ls[0].map(pos)] : ["type": "MultiLineString", "coordinates": ls.map { $0.map(pos) }]
+            case .polygon(let rings):
+                // 多个外环（逆时针）拆成 MultiPolygon，内环归入前一个外环
+                var polys: [[[[Double]]]] = []
+                for r in rings {
+                    if S57Dataset.signedArea(r) > 0 || polys.isEmpty { polys.append([r.map(pos)]) } else { polys[polys.count - 1].append(r.map(pos)) }
+                }
+                geom = polys.count == 1 ? ["type": "Polygon", "coordinates": polys[0]] : ["type": "MultiPolygon", "coordinates": polys]
+            }
+            feats.append(["type": "Feature", "properties": props, "geometry": geom])
+            if case .polygon = g, !f.boundary.isEmpty {
+                var p = props; p["_edge"] = 1
+                feats.append(["type": "Feature", "properties": p, "geometry": ["type": "MultiLineString", "coordinates": f.boundary.map { $0.map(pos) }]])
+            }
+        }
+        return (try? JSONSerialization.data(withJSONObject: ["type": "FeatureCollection", "features": feats])) ?? Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8)
+    }
+}
