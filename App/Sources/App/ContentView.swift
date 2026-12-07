@@ -48,7 +48,7 @@ struct ContentView: View {
         .onChange(of: settings.orientation) { sync() }
         .onChange(of: settings.follow) { sync() }
         .onChange(of: settings.baseStyle) { sync() }
-        .sheet(isPresented: $showLayers) { LayersView(store: tiles, controller: controller, userAgent: NaviUserAgent.value) }
+        .sheet(isPresented: $showLayers) { LayersView(store: tiles, controller: controller, userAgent: NaviUserAgent.value, settings: settings) }
         .sheet(isPresented: $showAbout) { AboutView(version: version) }
         .sheet(isPresented: $showCharts) { ChartsView(store: charts, controller: controller) }
         .sheet(isPresented: $showBerths) { BerthView(store: berths, controller: controller, startDraw: { berths.startDrawing() }) }

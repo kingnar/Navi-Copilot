@@ -4,7 +4,11 @@
 
 ## [Unreleased]
 
+### Changed
+- 环境缓存上限默认值由 50 MB 改为 500 MB（只影响从未手动改过该项的安装；浏览过的瓦片自动缓存，不做批量预取）
+
 ### Added
+- 「海图图层」页顶部新增底图选择（离线 / OpenFreeMap / Open Waters），不必再进设置页
 - 内置底图样式新增 Open Waters Seamap（CC BY 4.0）与 Seascape（ODbL，水深）；设置页与署名栏常驻「不得用于航行」警告
 - 在线目录新增 MapTiler 卫星影像（需自备密钥，条款未核对）
 

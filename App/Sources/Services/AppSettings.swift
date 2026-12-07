@@ -21,7 +21,7 @@ final class AppSettings {
         theme = ThemeMode(rawValue: d.string(forKey: "theme") ?? "") ?? .day
         distance = DistanceUnit(rawValue: d.string(forKey: "distUnit") ?? "") ?? .nm
         speed = SpeedUnit(rawValue: d.string(forKey: "speedUnit") ?? "") ?? .kn
-        cacheMB = d.object(forKey: "cacheMB") as? Int ?? 50
+        cacheMB = d.object(forKey: "cacheMB") as? Int ?? 500
         baseStyle = BaseStyle(rawValue: d.string(forKey: "baseStyle") ?? "") ?? .offline
         orientation = OrientationMode(rawValue: d.string(forKey: "orient") ?? "") ?? .north
     }
