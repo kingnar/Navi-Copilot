@@ -71,17 +71,18 @@ struct LayersView: View {
                 Text("\(e.coverage)｜\(e.termsVerified ? "条款已核对" : "条款待核实")｜\(e.offlineAllowed ? "可离线" : "不可离线")")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if base {
-                Button { if !store.isOn(id) { store.selectBase(e.spec, custom: custom) } } label: {
-                    HStack {
-                        Image(systemName: store.isOn(id) ? "largecircle.fill.circle" : "circle").foregroundStyle(store.isOn(id) ? Color.accentColor : .secondary)
-                        header.foregroundStyle(.primary)
-                        Spacer()
-                    }
-                }.buttonStyle(.plain)
-            } else {
-                Toggle(isOn: Binding(get: { store.isOn(id) }, set: { _ in store.toggleOverlay(e.spec, custom: custom) })) { header }
-            }
+            Button {
+                if base { if !store.isOn(id) { store.selectBase(e.spec, custom: custom) } }
+                else { store.toggleOverlay(e.spec, custom: custom) }
+            } label: {
+                HStack {
+                    Image(systemName: store.isOn(id) ? (base ? "largecircle.fill.circle" : "checkmark.circle.fill") : "circle")
+                        .foregroundStyle(store.isOn(id) ? Color.accentColor : .secondary)
+                    header.foregroundStyle(.primary)
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain)
             if e.spec.urlTemplate.contains("{key}") {
                 SecureField("密钥（存入 Keychain）", text: Binding(
                     get: { keyDraft[id] ?? (store.key(for: id) == nil ? "" : "••••••") },
@@ -89,9 +90,6 @@ struct LayersView: View {
                     .textFieldStyle(.roundedBorder)
             }
             if let err = store.errors[id] { Text(err).font(.caption).foregroundStyle(.red) }
-            if custom {
-                Toggle("作为底图（与其他底图互斥）", isOn: Binding(get: { base }, set: { store.setCustomRole(id, base: $0) })).font(.caption)
-            }
             if store.isOn(id) {
                 HStack {
                     Text("透明度").font(.caption)
