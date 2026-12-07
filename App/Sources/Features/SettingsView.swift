@@ -11,6 +11,12 @@ struct SettingsView: View {
         Form {
             Picker("显示模式", selection: $settings.themeChoice) { ForEach(ThemeChoice.allCases) { Text($0.title).tag($0) } }
                 .pickerStyle(.segmented)
+            if settings.theme != .day {
+                Section("夜间亮度") {
+                    HStack { Image(systemName: "moon.fill").font(.caption); Slider(value: $settings.dimLevel, in: 0.15...1); Image(systemName: "sun.max.fill").font(.caption) }
+                    Text("夜晚 / 红光模式在整个画面上叠一层调光（含底图、控件与弹出页）：夜晚去蓝压暗，红光只留红色。按驾驶台实际灯光调到刚好看清为止。").font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section("单位") {
                 Picker("距离", selection: $settings.distance) { ForEach(DistanceUnit.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
                 Picker("速度", selection: $settings.speed) { ForEach(SpeedUnit.allCases) { Text($0.title).tag($0) } }.pickerStyle(.segmented)

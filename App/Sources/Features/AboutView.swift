@@ -26,8 +26,13 @@ struct AboutView: View {
                     Text("MapLibre Native（BSD-2）· Natural Earth（公有领域）· Noto Sans 字形（SIL OFL 1.1）· GDAL S-57 码表（MIT）· NOAA ENC 样例（美国政府公有领域）· OpenStreetMap / OpenFreeMap 等在线源按各自条款署名并常显。完整清单见仓库 THIRD_PARTY_NOTICES.md。")
                         .font(.footnote)
                 }
+                Section("版权") {
+                    Text("© 2026 jamieyeoh. 保留所有权利。")
+                    Text("领航助手由 jamieyeoh 独立设计与开发（净室自研）。第三方组件与数据版权归各自权利人所有，见上方许可说明。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 Section("隐私") {
-                    Text("不收集、不上传任何数据。位置与 MMSI 只存在本机；记录文件含船位与 MMSI，分享前请自行确认。密钥只存 Keychain。")
+                    Text("不收集、不上传个人数据，无账号、无统计。位置与 MMSI 只存在本机；记录文件含船位与 MMSI，分享前请自行确认。密钥只存 Keychain。开启天气图层时，只会把地图视野内的格点经纬度与预报时刻发给 Open-Meteo 与（浪 / 海流）自建中转服务器；视野跟随本船时这些格点会靠近本船位置，但不发送船名或 MMSI。")
                         .font(.footnote)
                 }
             }

@@ -1,5 +1,7 @@
 # 第三方声明
 
+本项目自有代码与设计 © 2026 jamieyeoh，保留所有权利；以下为所用第三方组件与数据的来源与许可。
+
 | 组件 | 版本 | 许可 | 来源 | 备注 |
 | :--- | :--- | :--- | :--- | :--- |
 | MapLibre Native（iOS，SPM） | 7.1.0 | BSD-2-Clause（待核实，以上游 LICENSE 为准） | https://github.com/maplibre/maplibre-gl-native-distribution | M0 引入 |

@@ -44,13 +44,14 @@ struct ContentView: View {
         .tint(pal.accent(settings.theme))
         .preferredColorScheme(settings.themeChoice == .auto ? nil : (settings.theme == .day ? .light : .dark))
         .onChange(of: systemScheme) { settings.systemDark = systemScheme == .dark }
-        .onAppear { pushWeather(); settings.systemDark = systemScheme == .dark; MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; controller.berthStore = berths; controller.routeStore = routes; controller.chartHint = { chartHint = $0 }; controller.chartStore = charts; model.onTick = { [routes, alarm, track] snap in if routes.tick(snap, at: ProcessInfo.processInfo.systemUptime) { alarm.beepOnce() }; track.tick(snap); alarm.rotUpdate(snap) }; controller.trackLog = track; controller.onRegionChange = { [weather] b in weather.viewChanged(south: b.sw.latitude, west: b.sw.longitude, north: b.ne.latitude, east: b.ne.longitude) }; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()) }
+        .onAppear { ThemeVeil.shared.apply(mode: settings.theme, level: settings.dimLevel); pushWeather(); settings.systemDark = systemScheme == .dark; MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; controller.berthStore = berths; controller.routeStore = routes; controller.chartHint = { chartHint = $0 }; controller.chartStore = charts; model.onTick = { [routes, alarm, track] snap in if routes.tick(snap, at: ProcessInfo.processInfo.systemUptime) { alarm.beepOnce() }; track.tick(snap); alarm.rotUpdate(snap) }; controller.trackLog = track; controller.onRegionChange = { [weather] b in weather.viewChanged(south: b.sw.latitude, west: b.sw.longitude, north: b.ne.latitude, east: b.ne.longitude) }; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()) }
         .onChange(of: scenePhase) { handlePhase(scenePhase) }
         .onChange(of: model.link) { UIApplication.shared.isIdleTimerDisabled = model.isLive }
         .onChange(of: charts.revision) { controller.applyCharts() }
         .onChange(of: weather.revision) { pushWeather() }
         .onChange(of: tiles.layers) { controller.setTileLayers(tiles.resolved()); sync() }
-        .onChange(of: settings.theme) { sync() }
+        .onChange(of: settings.theme) { sync(); ThemeVeil.shared.apply(mode: settings.theme, level: settings.dimLevel) }
+        .onChange(of: settings.dimLevel) { ThemeVeil.shared.apply(mode: settings.theme, level: settings.dimLevel) }
         .onChange(of: settings.orientation) { sync() }
         .onChange(of: settings.follow) { sync() }
         .onChange(of: settings.baseStyle) { sync() }

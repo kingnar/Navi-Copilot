@@ -31,7 +31,7 @@ struct BaseStylePicker: View {
             if selected(b) && b == .mapTiler { mapTiler }
         }
         if store.baseLayer == nil && settings.baseStyle != .offline {
-            Text("在线矢量底图需要联网，船上连插头 WiFi 时不可用；夜间 / 暮色红光模式暂不作用于在线底图，夜航请用离线底图。").font(.caption).foregroundStyle(.orange)
+            Text("在线矢量底图需要联网，船上连插头 WiFi 时不可用。夜晚 / 红光模式的调光对在线底图同样生效。").font(.caption).foregroundStyle(.orange)
         }
         if let n = settings.styleNote { Text(n).font(.caption).foregroundStyle(.red) }
     }

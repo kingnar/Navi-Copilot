@@ -5,6 +5,8 @@ import Observation
 @MainActor
 @Observable
 final class AppSettings {
+    /// 夜晚 / 红光的亮度（0.15…1，越小越暗）。
+    var dimLevel: Double { didSet { UserDefaults.standard.set(dimLevel, forKey: "dimLevel") } }
     var themeChoice: ThemeChoice { didSet { UserDefaults.standard.set(themeChoice.rawValue, forKey: "themeChoice") } }
     /// 系统当前是否深色（由界面层同步，「自动」模式用）。
     var systemDark = false
@@ -36,6 +38,7 @@ final class AppSettings {
         else {   // 迁移旧版：day / dusk / night → 白天 / 夜晚 / 红光；从未设过则自动
             switch d.string(forKey: "theme") { case "day": themeChoice = .day; case "dusk": themeChoice = .night; case "night": themeChoice = .red; default: themeChoice = .auto }
         }
+        dimLevel = d.object(forKey: "dimLevel") as? Double ?? 0.45
         distance = DistanceUnit(rawValue: d.string(forKey: "distUnit") ?? "") ?? .nm
         speed = SpeedUnit(rawValue: d.string(forKey: "speedUnit") ?? "") ?? .kn
         cacheMB = d.object(forKey: "cacheMB") as? Int ?? 500

@@ -1,4 +1,6 @@
-# Navi-Copilot
+# Navi-Copilot（领航助手）
+
+© 2026 jamieyeoh. 保留所有权利。
 
 协作规则、命令契约与发布流程见 [AGENTS.md](AGENTS.md)。
 
