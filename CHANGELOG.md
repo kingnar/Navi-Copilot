@@ -4,8 +4,6 @@
 
 ## [Unreleased]
 
-## [Unreleased]
-
 ### Added
 - 数据链路延迟：每源固定延迟（设置页）、VDO UTC 秒戳估时龄、乱序旧数据保护（FMEA #6）
 
