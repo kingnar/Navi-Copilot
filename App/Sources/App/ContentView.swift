@@ -11,6 +11,9 @@ struct ContentView: View {
     @State private var controller = MapController()
     @State private var fps = 0.0
     @State private var showDisclaimer = true
+    /// 署名条：启动时显示几秒后自动收起；署名内容变化（开关天气 / 换底图）时再显示几秒。完整署名随时可在「关于」页与地图左下角 ⓘ 查看。
+    @State private var showAttribution = true
+    private let autoHideSeconds: UInt64 = 8
     @State private var showSettings = false
     @State private var berths = BerthStore()
     @State private var showBerths = false
@@ -128,14 +131,27 @@ struct ContentView: View {
                 }
                 if model.berthMode { BerthGaugeView(model: model, store: berths, settings: settings, alarm: alarm).frame(maxWidth: .infinity, alignment: .leading) }
                 if let h = chartHint { Text(h).font(.caption).foregroundStyle(.orange).padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8)).frame(maxWidth: .infinity, alignment: .leading) }
-                if let a = attribution { HStack { Spacer(); Text(a).font(.caption2).padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6)) }.padding(.bottom, 2) }
+                if showAttribution, let a = attribution { HStack { Spacer(); Text(a).font(.caption2).padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6)) }.padding(.bottom, 2) }
                 if showDisclaimer && !model.berthMode { disclaimer }   // 靠泊页面板很高，免责声明暂收起（「关于」页仍可查看），避免顶出屏幕
             }
             .padding(10)
+            .animation(.easeInOut(duration: 0.3), value: showAttribution)
+            .animation(.easeInOut(duration: 0.3), value: showDisclaimer)
+            // 免责声明：打开软件时固定显示几秒后自动收起（也可点 ✕ 提前关）
+            .task {
+                try? await Task.sleep(nanoseconds: autoHideSeconds * 1_000_000_000)
+                showDisclaimer = false
+            }
+            // 署名条：启动时及署名内容变化时显示几秒后自动收起；完整署名在「关于」页与地图左下角 ⓘ
+            .task(id: attribution) {
+                showAttribution = true
+                try? await Task.sleep(nanoseconds: autoHideSeconds * 1_000_000_000)
+                if !Task.isCancelled { showAttribution = false }
+            }
         }
     }
 
-    /// 许可要求的署名：常显，不藏在开关后面。
+    /// 许可要求的署名：启动与变化时显示数秒（见上），之后收起。
     private var attribution: String? {
         // 天气图层开启时常显数据署名（Open-Meteo CC BY 4.0；Copernicus Marine 浪 / 海流）（审 P16）
         var wx: [String] = []
