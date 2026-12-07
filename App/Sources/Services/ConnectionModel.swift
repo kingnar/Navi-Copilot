@@ -213,6 +213,8 @@ final class ConnectionModel {
     private func ingest(_ line: String) {
         let t = now
         var valid = false
+        let delay = UserDefaults.standard.double(forKey: "linkDelaySec")
+        if fusion.config.sourceDelay[sourceName] != delay { fusion.config.sourceDelay = [sourceName: delay, "VDO": delay] }
         switch NMEA.parse(line) {
         case .success(let s):
             valid = true
@@ -225,7 +227,7 @@ final class ConnectionModel {
                     let bits = AISBits(payload: pkt.payload, fillBits: pkt.fillBits),
                     let msg = AISDecoder.decode(bits) {
                 if pkt.isOwnShip, case .position(let p) = msg {
-                    fusion.ingest(ownAIS: p, source: "VDO", at: t)
+                    fusion.ingest(ownAIS: p, source: "VDO", at: t, utcNow: replaying ? nil : Date().timeIntervalSince1970)
                     if let h = p.heading { rotCheck.addHeading(Double(h), at: t) }
                 }
                 store.ingest(msg, fromOwnChannel: pkt.isOwnShip, at: t)

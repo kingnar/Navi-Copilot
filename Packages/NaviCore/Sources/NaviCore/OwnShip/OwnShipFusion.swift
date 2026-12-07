@@ -19,6 +19,10 @@ public struct FusionConfig: Sendable {
     /// 指定某量的唯一来源（nil = 自动）。
     public var pinned: [Quantity: Origin] = [:]
     public var kalman = HeadingKalman.Config()
+    /// 每个数据源的固定链路延迟（秒，默认 0）：观测时刻 = 到达时刻 − 延迟（FMEA #6）。键为 `ingest` 的 source 名。
+    public var sourceDelay: [String: Double] = [:]
+    /// VDO 秒戳估时龄的上限（秒）；超过视为无法判断而不修正（秒戳只有 0–59，回绕不可分辨）。
+    public var maxStampAge = 30.0
     public init() {}
 }
 
@@ -86,7 +90,8 @@ public struct OwnShipFusion: Sendable {
 
     // MARK: 输入
 
-    public mutating func ingest(_ d: NMEAData, source: String, at t: Double) {
+    public mutating func ingest(_ d: NMEAData, source: String, at arrival: Double) {
+        let t = arrival - max(0, config.sourceDelay[source] ?? 0)
         switch d {
         case .gga(let g):
             guard g.valid, let la = g.latitude, let lo = g.longitude else { rejectedInvalid += 1; return }
@@ -115,7 +120,10 @@ public struct OwnShipFusion: Sendable {
     }
 
     /// 本船 AIS（VDO）位置报告（类型 1/2/3/18）。不可用值不进融合。
-    public mutating func ingest(ownAIS p: AISPosition, source: String, at t: Double) {
+    /// `utcNow`：到达时的 UTC 墙钟（自 1970 起的秒）。给出时用报文的 UTC 秒戳估计报告已「老」了多久并从观测时刻里扣掉；
+    /// 回放等没有可信墙钟的场合传 nil。
+    public mutating func ingest(ownAIS p: AISPosition, source: String, at arrival: Double, utcNow: Double? = nil) {
+        let t = arrival - max(0, config.sourceDelay[source] ?? 0) - Self.stampAge(second: p.second, utcNow: utcNow, limit: config.maxStampAge)
         if let la = p.latitude, let lo = p.longitude {
             put(&positions, .ownAIS, Position(latitude: la, longitude: lo), t, source)
         } else { rejectedInvalid += 1 }
@@ -195,9 +203,20 @@ public struct OwnShipFusion: Sendable {
 
     // MARK: 内部
 
+    /// UTC 秒戳 → 报告时龄（秒）。秒戳不可用（≥60）、无墙钟、或差值超过 limit 时返回 0（不修正）。
+    static func stampAge(second: Int, utcNow: Double?, limit: Double) -> Double {
+        guard let u = utcNow, (0..<60).contains(second) else { return 0 }
+        var age = (u.truncatingRemainder(dividingBy: 60)) - Double(second)
+        if age < 0 { age += 60 }
+        // 报告的秒戳取整，真实时刻在 [second, second+1)，故时龄在 (age-1, age]；取中值更不偏
+        age = max(0, age - 0.5)
+        return age <= limit ? age : 0
+    }
+
     private var allowedHeadingOrigins: [Origin] { config.useNMEAHeading ? [.nmeaHeading, .ownAIS] : [.ownAIS] }
 
     private mutating func ingestHeading(_ h: Double, _ o: Origin, _ source: String, _ t: Double) {
+        if let last = headings[o]?.t, t < last { return }      // 乱序旧数据不得覆盖较新观测
         put(&headings, o, h, t, source)          // 先记录，供源间比对；是否进融合由下面的白名单决定
         guard allowedHeadingOrigins.contains(o) || config.pinned[.heading] == o else { return }
         // 滤波器跟随当前选中的艏向来源；来源切换时重置。
@@ -224,7 +243,7 @@ public struct OwnShipFusion: Sendable {
     }
 
     private func put<V>(_ dict: inout [Origin: Track<V>], _ o: Origin, _ v: V, _ t: Double, _ source: String) {
-        if var tr = dict[o] { tr.update(v, t: t, source: source); dict[o] = tr }
+        if var tr = dict[o] { if t < tr.t { return }; tr.update(v, t: t, source: source); dict[o] = tr }
         else { dict[o] = Track(value: v, t: t, source: source) }
     }
 

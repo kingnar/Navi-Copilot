@@ -33,6 +33,10 @@ struct SettingsView: View {
                 dimRow("距左舷", "dimPort", 16); dimRow("距右舷", "dimStbd", 16)
                 Text("靠泊关键点由此推算；默认值为演示船，上船前务必改成实船数据。").font(.caption).foregroundStyle(.orange)
             }
+            Section("数据链路延迟") {
+                DelayRow()
+                Text("设备到 App 的固定延迟（秒，默认 0）。观测时刻 = 到达时刻 − 延迟，用于靠泊与融合；VDO 另按报文 UTC 秒戳自动估时龄（回放时不用）。需实船对时后才能填准。").font(.caption).foregroundStyle(.secondary)
+            }
             Section("靠泊告警") {
                 Toggle("危险级声音", isOn: $alarm.enabled)
                 Text("声音只作辅助，不替代目视与正规瞭望；设备静音键下仍会响，须在仪表上点「确认」才能静音。").font(.caption).foregroundStyle(.secondary)
@@ -52,4 +56,9 @@ private struct DimRow: View {
     @AppStorage private var v: Double
     init(title: String, key: String, def: Double) { self.title = title; self.key = key; self.def = def; _v = AppStorage(wrappedValue: def, key) }
     var body: some View { Stepper(value: $v, in: 0...400, step: 1) { HStack { Text(title); Spacer(); Text(String(format: "%.0f m", v)).monospacedDigit() } } }
+}
+
+private struct DelayRow: View {
+    @AppStorage("linkDelaySec") private var v: Double = 0
+    var body: some View { Stepper(value: $v, in: 0...5, step: 0.1) { HStack { Text("固定延迟"); Spacer(); Text(String(format: "%.1f s", v)).monospacedDigit() } } }
 }
