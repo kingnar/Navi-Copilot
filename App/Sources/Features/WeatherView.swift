@@ -29,8 +29,8 @@ struct WeatherView: View {
                     }
                 }
                 Section("数据来源") {
-                    source("\(weather.model.title) · 风 / 气压", weather.forecastUpdated, weather.forecastError, used: weather.needsForecast)
-                    source("\(weather.marineSource) · 浪 / 海流", weather.marineUpdated, weather.marineError, used: weather.needsMarine)
+                    source("\(weather.model.title) · 风 / 气压", weather.forecastUpdated, weather.forecastError, used: weather.needsForecast, busy: weather.busy)
+                    source("\(weather.marineSource) · 浪 / 海流", weather.marineUpdated, weather.marineError, used: weather.needsMarine, busy: weather.busy)
                     if let n = weather.marineFallbackNote { Text(n).font(.caption).foregroundStyle(.orange) }
                     DisclosureGroup("浪 / 海流中转地址") {
                         TextField("https://…/api/v1/ocean", text: Binding(get: { weather.oceanRelay }, set: { weather.oceanRelay = $0.trimmingCharacters(in: .whitespaces) }))
@@ -54,12 +54,12 @@ struct WeatherView: View {
         }
     }
 
-    private func source(_ name: String, _ t: Date?, _ err: String?, used: Bool) -> some View {
+    private func source(_ name: String, _ t: Date?, _ err: String?, used: Bool, busy: Bool) -> some View {
         HStack {
             Circle().fill(err != nil ? .red : (t != nil ? .green : .gray)).frame(width: 9, height: 9)
             Text(name).font(.callout)
             Spacer()
-            Text(err ?? (t.map { "更新于 " + $0.formatted(date: .omitted, time: .shortened) } ?? (used ? "待获取" : "未加载")))
+            Text(err ?? (t.map { "更新于 " + $0.formatted(date: .omitted, time: .shortened) } ?? (used ? (busy ? "获取中…" : "待获取") : "未加载")))
                 .font(.caption).foregroundStyle(err != nil ? .red : .secondary)
         }
     }

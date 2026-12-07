@@ -64,6 +64,17 @@ final class WeatherModel {
 
     @ObservationIgnored private var bounds: (s: Double, w: Double, n: Double, e: Double)?
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var inflight: (s: Double, w: Double, n: Double, e: Double)?
+
+    /// 视野中心移动 < 25% 跨度，且跨度变化在 ±25% 内，视为同一视野。
+    private static func similar(_ a: (s: Double, w: Double, n: Double, e: Double), _ b: (s: Double, w: Double, n: Double, e: Double)) -> Bool {
+        let h = a.n - a.s, w = a.e - a.w
+        guard h > 0, w > 0, b.n > b.s, b.e > b.w else { return false }
+        let r1 = (b.n - b.s) / h, r2 = (b.e - b.w) / w
+        guard (0.8...1.25).contains(r1), (0.8...1.25).contains(r2) else { return false }
+        let dy = abs((b.n + b.s) - (a.n + a.s)) / 2, dx = abs((b.e + b.w) - (a.e + a.w)) / 2
+        return dy < 0.25 * h && dx < 0.25 * w
+    }
 
     init() {
         let d = UserDefaults.standard
@@ -81,7 +92,10 @@ final class WeatherModel {
 
     /// 地图视野变化：去抖后刷新。
     func viewChanged(south: Double, west: Double, north: Double, east: Double) {
-        bounds = (south, west, north, east)
+        let nb = (s: south, w: west, n: north, e: east)
+        defer { bounds = nb }
+        // 正在取数且视野只是小幅移动：不要作废进行中的请求（否则海流中转要等 20 s 以上，一动就重来，永远出不来）。
+        if busy, let f = inflight, Self.similar(f, nb) { return }
         refreshSoon()
     }
 
@@ -180,7 +194,7 @@ final class WeatherModel {
         var u = URLComponents(url: base.appendingPathComponent("points"), resolvingAgainstBaseURL: false)!
         u.queryItems = [.init(name: "lat", value: j(pts.map(\.lat))), .init(name: "lon", value: j(pts.map(\.lon))),
                         .init(name: "t", value: dates.map { String(Int($0.timeIntervalSince1970)) }.joined(separator: ","))]
-        var req = URLRequest(url: u.url!, timeoutInterval: 90)
+        var req = URLRequest(url: u.url!, timeoutInterval: 60)
         req.setValue(NaviUserAgent.value, forHTTPHeaderField: "User-Agent")
         let (data, resp) = try await Self.session.data(for: req)
         guard let h = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
@@ -198,21 +212,37 @@ final class WeatherModel {
 
     func refresh() async {
         guard show, let b = bounds, needsForecast || needsMarine else { points = []; revision += 1; return }
-        busy = true; defer { busy = false }
+        busy = true; inflight = b
+        defer { busy = false; inflight = nil }
         let cols = 4, rows = 5
         var lats: [Double] = [], lons: [Double] = []
         let dLat = b.n - b.s, dLon = b.e - b.w
         guard dLat > 0, dLon > 0, dLat < 40, dLon < 60 else { points = []; forecastError = "视野过大，请放大地图"; revision += 1; return }
+        // 格点吸附到 0.05°：小幅平移后坐标不变，服务器缓存可命中。
+        func snap(_ x: Double) -> Double { (x / 0.05).rounded() * 0.05 }
         for r in 0..<rows { for c in 0..<cols {
-            lats.append(b.s + dLat * (0.08 + 0.84 * Double(r) / Double(rows - 1)))
-            lons.append(b.w + dLon * (0.08 + 0.84 * Double(c) / Double(cols - 1)))
+            lats.append(snap(b.s + dLat * (0.08 + 0.84 * Double(r) / Double(rows - 1))))
+            lons.append(snap(b.w + dLon * (0.08 + 0.84 * Double(c) / Double(cols - 1))))
         } }
         let when = Date().addingTimeInterval(Double(hourOffset) * 3600)
-        let r = await sample(lats: lats, lons: lons, at: Array(repeating: when, count: lats.count), forecast: needsForecast, marine: needsMarine)
-        guard !Task.isCancelled else { return }
-        points = r.pts; revision += 1
-        if needsForecast { forecastError = r.fErr; if r.fErr == nil { forecastUpdated = .now } }
-        if needsMarine { marineError = r.mErr; if r.mErr == nil { marineUpdated = .now } }
+        let dates = Array(repeating: when, count: lats.count)
+        let f = needsForecast, m = needsMarine
+        var merged = zip(lats, lons).map { WxPoint(lat: $0, lon: $1) }
+        // 风 / 气压与浪 / 海流并行取数，谁先到谁先上图（海流中转冷启动要 20 s 以上，不能拖住风和气压）。
+        await withTaskGroup(of: (Bool, [WxPoint], String?).self) { g in
+            if f { g.addTask { let r = await self.sample(lats: lats, lons: lons, at: dates, forecast: true, marine: false); return (true, r.pts, r.fErr) } }
+            if m { g.addTask { let r = await self.sample(lats: lats, lons: lons, at: dates, forecast: false, marine: true); return (false, r.pts, r.mErr) } }
+            for await (isForecast, pts, err) in g {
+                guard !Task.isCancelled, pts.count == merged.count else { continue }
+                for i in merged.indices {
+                    if isForecast { merged[i].windKn = pts[i].windKn; merged[i].windFrom = pts[i].windFrom; merged[i].pressure = pts[i].pressure }
+                    else { merged[i].waveM = pts[i].waveM; merged[i].waveFrom = pts[i].waveFrom; merged[i].curKn = pts[i].curKn; merged[i].curTo = pts[i].curTo }
+                }
+                points = merged; revision += 1
+                if isForecast { forecastError = err; if err == nil { forecastUpdated = .now } }
+                else { marineError = err; if err == nil { marineUpdated = .now } }
+            }
+        }
     }
 
     // MARK: 沿线天气与 ETA
