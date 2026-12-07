@@ -22,16 +22,7 @@ struct LayersView: View {
                     Text("船上连接引航插头的 WiFi 时通常没有互联网，在线图层不可用；泊位线请在岸上联网时画好并存入泊位库。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                Section("底图（二选一；下方图层叠加在它上面）") {
-                    Picker("底图", selection: $settings.baseStyle) { ForEach(BaseStyle.allCases) { Text($0.title).tag($0) } }
-                        .pickerStyle(.inline).labelsHidden()
-                    if settings.baseStyle.notForNavigation {
-                        Text("Open Waters 明示：仅供查看，不得用于航行；水深未归算到海图基准面、不含潮位，不要用它判断水深或富余水深。").font(.caption).foregroundStyle(.red)
-                    }
-                    if settings.baseStyle != .offline {
-                        Text("在线矢量底图需要联网；夜间 / 暮色红光模式不作用于在线底图。").font(.caption).foregroundStyle(.orange)
-                    }
-                }
+                Section("底图（下方图层叠加在它上面）") { BaseStylePicker(settings: settings) }
                 Section("内置目录") { ForEach(TileCatalog.all.filter { $0.group == .builtin }) { row($0) } }
                 Section("需自备密钥（条款待核实）") { ForEach(TileCatalog.all.filter { $0.group == .userKey }) { row($0) } }
                 Section("自定义服务器") {

@@ -64,3 +64,4 @@
 3. 补黄金样本覆盖报文 2/4/19/21 与 NMEA 标准语句第三方样本；VDO 秒戳估时龄（P07）尚未实现。
 
 - v0.8.4（2026-12-07，未打 tag）：按用户决定把 CaptMate 前 5 项在线海图纳入内置——Open Waters Seamap / Seascape 作为矢量底图样式（模拟器验证可渲染，带「不得用于航行」警告），MapTiler 卫星入目录需自备密钥；NOAA 与 OpenFreeMap 早已内置。OpenSeaMap / OSM / Esri 由用户自行添加自定义源。
+- v0.8.6（2026-12-07，未打 tag）：底图选择抽成 BaseStylePicker（设置页与海图图层页共用）；Open Waters 两开关可同时开（Seamap 样式内含 Seascape 图层，按 id 切显隐）；MapTiler 8 项 + Keychain 密钥 + 保存。**MapTiler 未用真实密钥实测**，真机填密钥后需逐项看一遍（尤其 Vector、Custom 与 ocean-v4/topo-v4/base-v4 是否可用）。

@@ -26,12 +26,40 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
 
     var theme: ThemeMode = .day { didSet { if oldValue != theme { applyTheme() } } }
     var orientation: OrientationMode = .north
-    var baseStyle: BaseStyle = .offline {
+    var selection = StyleSelection() {
         didSet {
-            guard oldValue != baseStyle, let m = mapView else { return }
-            styleReady = false
-            m.styleURL = baseStyle.url ?? BaseStyle.offlineURL
+            guard oldValue != selection, mapView != nil else { return }
+            if oldValue.loadID == selection.loadID { applyOWVisibility(); return }   // 只改了 Seascape 显隐
+            loadStyle()
         }
+    }
+    var baseStyle: BaseStyle { selection.base }
+    private var styleTask: Task<Void, Never>?
+
+    private func loadStyle() {
+        guard let m = mapView else { return }
+        styleReady = false
+        styleTask?.cancel()
+        if selection.mapTilerVector, let key = selection.key {
+            styleTask = Task { [weak self] in
+                do {
+                    let u = try await MapTilerVectorStyle.build(key: key)
+                    guard !Task.isCancelled else { return }
+                    self?.mapView?.styleURL = u
+                } catch {
+                    MapTilerVectorStyle.cleanup()
+                    self?.styleFailed?("MapTiler 矢量样式生成失败：\(error.localizedDescription)")
+                }
+            }
+        } else {
+            MapTilerVectorStyle.cleanup()
+            m.styleURL = selection.url ?? BaseStyle.offlineURL
+        }
+    }
+
+    private func applyOWVisibility() {
+        guard styleReady, baseStyle == .openWaters, let style = mapView?.style else { return }
+        for id in StyleSelection.seascapeLayerIDs { style.layer(withIdentifier: id)?.isVisible = !selection.hideSeascapeLayers }
     }
     /// 在线样式加载失败：调用方据此退回离线并提示。
     var styleFailed: ((String) -> Void)?
@@ -66,7 +94,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         map.delegate = self
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         map.addGestureRecognizer(tap)
-        if baseStyle != .offline, let u = baseStyle.url { map.styleURL = u }   // 先于 attach 设置的样式
+        if selection.base != .offline { loadStyle() }   // 先于 attach 设置的样式
         map.preferredFramesPerSecond = .init(rawValue: 30)
         timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         RunLoop.main.add(timer!, forMode: .common)
@@ -94,6 +122,10 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     // MARK: 样式
 
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+        MapTilerVectorStyle.cleanup()   // 样式文件含密钥，加载完立即删
+        if baseStyle == .openWaters {
+            for id in StyleSelection.seascapeLayerIDs { style.layer(withIdentifier: id)?.isVisible = !selection.hideSeascapeLayers }
+        }
         // 离线底图：全球 50m 垫底 + 中国周边 10m（z≥6）；同色填充，10m 裁剪边不可见。
         if baseStyle == .offline, let bg = style.layer(withIdentifier: "background"),
            let u50 = Bundle.main.url(forResource: "land50", withExtension: "geojson", subdirectory: "style/basemap"),
@@ -287,6 +319,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     }
 
     func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+        MapTilerVectorStyle.cleanup()
         guard baseStyle != .offline else { return }
         styleFailed?("在线样式加载失败，已退回离线底图：\(error.localizedDescription)")
     }

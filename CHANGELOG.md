@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Added
+- Open Waters 的 Seamap 与 Seascape 改为两个独立开关，可同时打开（至少保留一个）
+- MapTiler 底图 8 项可选（Streets / Ocean / Satellite / Satellite with labels / Topo / Basic / Vector / Custom），密钥存 Keychain，点「保存」生效；未用真实密钥实测
+
+### Removed
+- 在线目录里的 `maptiler-sat` 栅格条目（由 MapTiler 底图取代）
+
 ### Changed
 - 环境缓存上限默认值由 50 MB 改为 500 MB（只影响从未手动改过该项的安装；浏览过的瓦片自动缓存，不做批量预取）
 

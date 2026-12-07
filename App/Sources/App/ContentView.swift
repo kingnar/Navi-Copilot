@@ -48,6 +48,9 @@ struct ContentView: View {
         .onChange(of: settings.orientation) { sync() }
         .onChange(of: settings.follow) { sync() }
         .onChange(of: settings.baseStyle) { sync() }
+        .onChange(of: settings.owSeamap) { sync() }
+        .onChange(of: settings.owSeascape) { sync() }
+        .onChange(of: settings.mtRevision) { sync() }
         .sheet(isPresented: $showLayers) { LayersView(store: tiles, controller: controller, userAgent: NaviUserAgent.value, settings: settings) }
         .sheet(isPresented: $showAbout) { AboutView(version: version) }
         .sheet(isPresented: $showCharts) { ChartsView(store: charts, controller: controller) }
@@ -79,8 +82,13 @@ struct ContentView: View {
         controller.theme = settings.theme
         controller.orientation = settings.orientation
         controller.follow = settings.follow
-        controller.styleFailed = { [settings] msg in settings.styleNote = msg; settings.baseStyle = .offline }
-        controller.baseStyle = settings.baseStyle
+        controller.styleFailed = { [settings] msg in
+            // 错误信息里可能带请求地址（含密钥），一律抹掉
+            var m = msg
+            if let k = MapTilerKey.saved { m = m.replacingOccurrences(of: k, with: "***") }
+            settings.styleNote = m; settings.baseStyle = .offline
+        }
+        controller.selection = settings.styleSelection()
         controller.frameLog = { fps = $0 }
     }
 
@@ -118,7 +126,7 @@ struct ContentView: View {
 
     /// 许可要求的署名：常显，不藏在开关后面。
     private var attribution: String? {
-        let a = Array(Set(tiles.layers.map(\.spec.attribution).filter { !$0.isEmpty } + [settings.baseStyle.attribution].compactMap { $0 })).sorted()
+        let a = Array(Set(tiles.layers.map(\.spec.attribution).filter { !$0.isEmpty } + [settings.styleSelection().attribution].compactMap { $0 })).sorted()
         return a.isEmpty ? nil : a.joined(separator: "｜")
     }
 

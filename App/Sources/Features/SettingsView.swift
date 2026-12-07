@@ -16,14 +16,7 @@ struct SettingsView: View {
                 Picker("速度", selection: $settings.speed) { ForEach(SpeedUnit.allCases) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
             }
             Section("底图样式") {
-                Picker("底图", selection: $settings.baseStyle) { ForEach(BaseStyle.allCases) { Text($0.title).tag($0) } }
-                if settings.baseStyle != .offline {
-                    Text("在线矢量底图需要联网，船上连插头 WiFi 时不可用；夜间 / 暮色红光模式暂不作用于在线底图，夜航请用离线底图。").font(.caption).foregroundStyle(.orange)
-                }
-                if settings.baseStyle.notForNavigation {
-                    Text("Open Waters 明示：仅供查看，不得用于航行；海标可能缺失或过时，水深未归算到海图基准面、不含潮位。不要用它判断水深或计算富余水深。").font(.caption).foregroundStyle(.red)
-                }
-                if let n = settings.styleNote { Text(n).font(.caption).foregroundStyle(.red) }
+                BaseStylePicker(settings: settings)
             }
             Section("缓存") {
                 Picker("环境缓存上限", selection: $settings.cacheMB) { ForEach([0, 50, 200, 500], id: \.self) { Text($0 == 0 ? "关闭" : "\($0) MB").tag($0) } }
