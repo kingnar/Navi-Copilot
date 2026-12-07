@@ -200,6 +200,7 @@ final class WeatherModel {
     }
 
     struct RelayError: Error { var message: String }
+    static let relayKeyAccount = "oceanRelayKey"
 
     /// Copernicus Marine 中转：GET points?lat=&lon=&t=（t 为 unix 秒），返回浪高 / 浪向 / 流速 / 流向。
     private func relay(_ base: URL, _ pts: inout [WxPoint], _ dates: [Date]) async throws {
@@ -209,6 +210,7 @@ final class WeatherModel {
                         .init(name: "t", value: dates.map { String(Int($0.timeIntervalSince1970)) }.joined(separator: ","))]
         var req = URLRequest(url: u.url!, timeoutInterval: 60)
         req.setValue(NaviUserAgent.value, forHTTPHeaderField: "User-Agent")
+        if let k = Keychain.get(Self.relayKeyAccount), !k.isEmpty { req.setValue(k, forHTTPHeaderField: "X-Relay-Key") }   // 中转访问口令，只存 Keychain
         let (data, resp) = try await Self.session.data(for: req)
         guard let h = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard h.statusCode == 200 else {

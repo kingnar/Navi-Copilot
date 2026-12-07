@@ -7,6 +7,7 @@ struct WeatherView: View {
     let routes: RouteStore
     let model: ConnectionModel
     @Environment(\.dismiss) private var dismiss
+    @State private var relayKey = Keychain.get(WeatherModel.relayKeyAccount) ?? ""
 
     var body: some View {
         NavigationStack {
@@ -35,8 +36,11 @@ struct WeatherView: View {
                     DisclosureGroup("浪 / 海流中转地址") {
                         TextField("https://…/api/v1/ocean", text: Binding(get: { weather.oceanRelay }, set: { weather.oceanRelay = $0.trimmingCharacters(in: .whitespaces) }))
                             .textInputAutocapitalization(.never).autocorrectionDisabled().font(.footnote.monospaced())
+                        SecureField("访问口令（服务器启用鉴权时填）", text: $relayKey)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled().font(.footnote.monospaced())
+                            .onChange(of: relayKey) { Keychain.set(relayKey.trimmingCharacters(in: .whitespacesAndNewlines), for: WeatherModel.relayKeyAccount); weather.refreshSoon() }
                         Button("恢复默认") { weather.oceanRelay = WeatherModel.defaultRelay }
-                        Text("留空或不通时自动回退到 Open-Meteo Marine。只接受 https。").font(.caption).foregroundStyle(.secondary)
+                        Text("口令只存本机钥匙串，随请求发给中转；留空或不通时自动回退到 Open-Meteo Marine。只接受 https。").font(.caption).foregroundStyle(.secondary)
                     }
                     if weather.busy { ProgressView("获取中…") }
                     Text("风 / 气压：经 Open-Meteo 取所选模式（非商业免费，条款与署名要求【待核实】）。浪 / 海流：Copernicus Marine 全球分析预报（浪 0.083° 每 3 h；海流为含潮流与波浪漂流的表层总流速，0.083° 每 1 h），经新加坡服务器中转，Generated using E.U. Copernicus Marine Service Information。只发送格点经纬度与时刻；船上无互联网时不可用。风向 / 浪向为来向，流向为去向。").font(.caption).foregroundStyle(.secondary)

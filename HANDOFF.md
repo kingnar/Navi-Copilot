@@ -1,4 +1,4 @@
-# HANDOFF（四栏快照 · 2026-12-07 · v0.9.11）
+# HANDOFF（四栏快照 · 2026-12-07 · v0.9.12）
 
 > 只保留当前快照；逐版本历史见 `git log` 与 `CHANGELOG.md`；验证 / 未验证矩阵与风险表见 `docs/review/GEMINI_REVIEW_HANDOFF.md` §6–§8。
 
@@ -18,16 +18,16 @@
 ## 3. 当前完成进度
 - M0–M7 全部完成；M8 收尾完成（关于 / 免责声明、前后台生命周期、FMEA 验收记录、图标、版权）。`release.sh --version 1.0.0` dry-run 通过，**未执行**。
 - 质量门：`scripts/check.sh` 全绿（NaviCore 163 测试、S57Kit 11 测试、App 模拟器构建、契约体检）；中转服务 13 个 pytest。
-- 产物：`build/NaviCopilot-0.9.11.ipa`（build 32）。
-- 本轮（0.9.3–0.9.11，0.9.5 = 告警冗余编码 + 红光按钮可读性）：天气并行取数 / 增量上图 / 小幅移动不作废 / 格点吸附 0.05°；夜晚与红光改调光层（模拟器验证）；新图标（`scripts/gen_icon.swift`）；jamieyeoh 署名；CHANGELOG 整理。
+- 产物：`build/NaviCopilot-0.9.12.ipa`（build 33）。
+- 本轮（0.9.3–0.9.12，0.9.5 = 告警冗余编码 + 红光按钮可读性）：天气并行取数 / 增量上图 / 小幅移动不作废 / 格点吸附 0.05°；夜晚与红光改调光层（模拟器验证）；新图标（`scripts/gen_icon.swift`）；jamieyeoh 署名；CHANGELOG 整理。
 - 已提交：HEAD 前后见 `git log -3`；审核交接清单 `docs/review/GEMINI_REVIEW_HANDOFF.md` 已生成，待用户送 Gemini。
 - **未验证（要点）**：0.8.3 之后多数功能未在真机复测（含天气并行取数、调光层、图标）；真实设备语句 / ROT / 单客户端占用；M1.5 实录与全部阈值标定；真实 ArcGIS / WMS / MBTiles / 文件选择器；MapTiler 真实密钥；天地图条款；静音键与中断下的告警声。
 
 ## 4. 下一步待办指令
 1. 用户把 `docs/review/GEMINI_REVIEW_HANDOFF.md`（及仓库）交 Gemini 审核；结果回来后逐条分类「采纳 / 驳回 / 待验证」，只改被采纳项。
-2. 用户装 0.9.11 真机复测：天气页数据源两行状态（哪行变红回报文字）、夜晚 / 红光亮度与可读性、图标显示。
-3. 审核（Gemini 0.9.5）处置见 docs/review/GEMINI_REVIEW_TRIAGE_0.9.5.md，待办 P07/P08/P09/P11/P13–P16 等；红光单色告警分级已用形状 / 线型 / 文字补足（0.9.11，模拟器红光验证）；真机夜间肉眼可辨度待复测。
-4. 中转服务加访问控制（共享密钥或按来源限流；现为无鉴权 + 全局 60 次/分钟）——待用户决定。
+2. 用户装 0.9.12 真机复测：天气页数据源两行状态（哪行变红回报文字）、夜晚 / 红光亮度与可读性、图标显示。
+3. 审核（Gemini 0.9.5）处置见 docs/review/GEMINI_REVIEW_TRIAGE_0.9.5.md，待办 P07/P08/P09/P11/P13–P16 等；红光单色告警分级已用形状 / 线型 / 文字补足（0.9.12，模拟器红光验证）；真机夜间肉眼可辨度待复测。
+4. 中转服务鉴权：代码已就绪（0.9.12），待用户确认后部署到 oci-sg 并启用口令（步骤见 server/ocean-relay/README.md）。
 5. M1.5：上船录 2–3 段真实靠泊数据，重标定新鲜度 / 滤波 / 精度等级 / 告警阈值 / 系泊抑制。
 6. 发布：用户确认后 `scripts/release.sh --version 1.0.0 --agent claude-code --confirm`（本地 tag）；推送需再次确认。
 7. v1.1 候选：OpenFreeMap 港区离线包（需自写限速下载器）、Wheel-over 线、物标点选、SLCONS/BERTHS→泊位线、安装位置标定、航向偏置、灯标 / 浮标符号、天气图标防重叠。

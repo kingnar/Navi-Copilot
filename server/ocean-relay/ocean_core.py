@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import math
+import threading
 import time
 from dataclasses import dataclass, field
 
@@ -103,16 +104,33 @@ class TTLCache:
 
 
 class RateLimiter:
-    """全局滑动窗口限流：保护上游账号，防止被滥用。"""
+    """滑动窗口限流（线程安全）：可按键（来源 IP）分别计数，防止个别来源耗尽全局额度（审 P03）。"""
 
-    def __init__(self, per_minute: int = 60):
+    def __init__(self, per_minute: int = 60, max_keys: int = 2000):
         self.per_minute = per_minute
-        self.hits: list[float] = []
+        self.max_keys = max_keys
+        self.hits: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
 
-    def allow(self, now: float | None = None) -> bool:
+    def allow(self, key: str = "", now: float | None = None) -> bool:
         now = time.time() if now is None else now
-        self.hits = [h for h in self.hits if now - h < 60]
-        if len(self.hits) >= self.per_minute:
-            return False
-        self.hits.append(now)
+        with self._lock:
+            h = [x for x in self.hits.get(key, []) if now - x < 60]
+            if len(h) >= self.per_minute:
+                self.hits[key] = h
+                return False
+            h.append(now)
+            self.hits[key] = h
+            if len(self.hits) > self.max_keys:   # 清掉已过期的键，防内存被伪造来源撑大
+                self.hits = {k: v for k, v in self.hits.items() if v and now - v[-1] < 60}
+            return True
+
+
+def check_token(expected: str | None, given: str | None) -> bool:
+    """共享令牌校验：未配置令牌（expected 为空）视为不启用；比较用常量时间。"""
+    if not expected:
         return True
+    if not given:
+        return False
+    import hmac
+    return hmac.compare_digest(expected.encode(), given.encode())

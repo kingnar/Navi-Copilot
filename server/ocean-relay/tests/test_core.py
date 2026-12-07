@@ -61,3 +61,15 @@ def test_parse_rejects_too_many_slices():
     la = ",".join(["30"] * 13); lo = ",".join(["120"] * 13)
     with pytest.raises(oc.BadRequest):
         oc.parse_points(la, lo, ts, now=1000)
+
+
+def test_ratelimiter_per_key_isolated():
+    r = oc.RateLimiter(2)
+    assert r.allow("a", now=0) and r.allow("a", now=1) and not r.allow("a", now=2)
+    assert r.allow("b", now=2)            # 另一来源不受影响
+
+
+def test_token_check():
+    assert oc.check_token(None, None) and oc.check_token("", "x")      # 未配置 = 不鉴权
+    assert oc.check_token("s3cret", "s3cret")
+    assert not oc.check_token("s3cret", None) and not oc.check_token("s3cret", "") and not oc.check_token("s3cret", "wrong")

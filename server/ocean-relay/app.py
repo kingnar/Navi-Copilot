@@ -8,14 +8,19 @@ import logging
 import threading
 import time
 
-from fastapi import FastAPI, HTTPException, Query
+import os
+
+from fastapi import FastAPI, HTTPException, Query, Request
 
 import ocean_core as oc
 
 log = logging.getLogger("ocean-relay")
 app = FastAPI(title="ocean-relay", docs_url=None, redoc_url=None, openapi_url=None)
 _cache = oc.TTLCache()
-_limit = oc.RateLimiter(60)
+_limit = oc.RateLimiter(60)        # 全局：保护上游账号
+_ip_limit = oc.RateLimiter(20)     # 单来源 IP：个别来源不能耗尽全局额度
+_bad_auth = oc.RateLimiter(10)     # 令牌错误的尝试次数（每 IP 每分钟）
+TOKEN = os.environ.get("RELAY_TOKEN") or None   # 共享令牌；未设置则不鉴权（兼容旧客户端）
 _lock = threading.Lock()   # 工具箱 / xarray 取数串行，避免并发打爆内存
 ATTRIBUTION = "Generated using E.U. Copernicus Marine Service Information"
 
@@ -94,13 +99,22 @@ def health():
 
 
 @app.get("/api/v1/ocean/points")
-def points(lat: str = Query(...), lon: str = Query(...), t: str = Query(...)):
+def points(request: Request, lat: str = Query(...), lon: str = Query(...), t: str = Query(...)):
+    # 来源 IP：服务在 Caddy 之后，取 Caddy 追加的最后一段 X-Forwarded-For
+    xff = request.headers.get("x-forwarded-for", "")
+    ip = (xff.split(",")[-1].strip() if xff else (request.client.host if request.client else "")) or "?"
+    if not oc.check_token(TOKEN, request.headers.get("x-relay-key")):
+        if not _bad_auth.allow(ip):
+            raise HTTPException(429, "尝试过于频繁")
+        raise HTTPException(401, "未授权：请在 App 的天气页填写中转访问口令")
+    if not _ip_limit.allow(ip):
+        raise HTTPException(429, "请求过于频繁，请稍后再试")
     try:
         pts = oc.parse_points(lat, lon, t)
     except oc.BadRequest as e:
         raise HTTPException(400, str(e))
     if not _logged_in():
-        raise HTTPException(503, "服务器尚未登录 Copernicus Marine（在服务器执行 copernicusmarine login）")
+        raise HTTPException(503, "服务暂不可用")   # 不向公网泄露运维命令
     if not _limit.allow():
         raise HTTPException(429, "请求过于频繁，请稍后再试")
     started = time.time()
@@ -109,7 +123,6 @@ def points(lat: str = Query(...), lon: str = Query(...), t: str = Query(...)):
             res = compute(pts)
     except Exception as e:   # 上游登录失效 / 网络 / 数据集变更：不泄露细节
         log.exception("copernicus 取数失败")
-        name = type(e).__name__
-        raise HTTPException(503, f"Copernicus Marine 取数失败（{name}）；若从未登录，请先在服务器执行 copernicusmarine login")
+        raise HTTPException(503, "上游取数失败，请稍后再试")   # 细节只进服务器日志
     return {"points": res, "source": "Copernicus Marine（GLOBAL_ANALYSISFORECAST PHY/WAV 001_024/001_027）",
             "attribution": ATTRIBUTION, "elapsedMs": int((time.time() - started) * 1000)}
