@@ -57,7 +57,7 @@ struct BerthGaugeView: View {
                     Button { alarm.acknowledge() } label: {
                         Label(alarm.acknowledged ? "已确认（降级后复位）" : "危险！点此确认静音", systemImage: alarm.acknowledged ? "speaker.slash" : "speaker.wave.3.fill")
                             .frame(maxWidth: .infinity, minHeight: 44)
-                    }.buttonStyle(.borderedProminent).tint(Color(pal.danger)).disabled(alarm.acknowledged)
+                    }.buttonStyle(.borderedProminent).tint(Color(pal.danger)).foregroundStyle(settings.theme == .day ? Color.white : Color.black).disabled(alarm.acknowledged)
                 }
                 HStack(spacing: 16) {
                     Text(String(format: "夹角 %.0f°", r.angleDeg))
@@ -81,6 +81,7 @@ struct BerthGaugeView: View {
             Text(String(format: "%.1f m", k.distance)).font(.title3.bold().monospacedDigit())
                 .foregroundStyle(k.distance < 0 ? Color(pal.danger) : .primary)
             HStack(spacing: 3) {
+                if a != .ok { Label(a == .danger ? "危险" : "注意", systemImage: a == .danger ? "exclamationmark.triangle.fill" : "exclamationmark.triangle").font(.caption.weight(.bold)).labelStyle(.titleAndIcon) }
                 Image(systemName: cm >= 0 ? "arrow.down.to.line" : "arrow.up.to.line")
                 Text(String(format: "%.0f cm/s", abs(cm))).font(.title3.bold().monospacedDigit()).lineLimit(1).fixedSize()
                 Text(abs(cm) < 0.5 ? "—" : (cm > 0 ? "靠拢" : "离开")).font(.caption)

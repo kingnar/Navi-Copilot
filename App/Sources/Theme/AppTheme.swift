@@ -35,7 +35,7 @@ struct Palette {
                            danger: c(0xFF5A4F), caution: c(0xE0A030), safe: c(0x4FA070), receding: c(0x6B7580))
         case .night:
             return Palette(water: c(0x120000), land: c(0x3A0A0A), own: c(0xFF3030), ownLine: c(0xFF3030), prediction: c(0xC02020),
-                           danger: c(0xFF6A6A), caution: c(0xD84040), safe: c(0x9A2A2A), receding: c(0x6A1414))
+                           danger: c(0xFF5A5A), caution: c(0xB84040), safe: c(0x802828), receding: c(0x501818))
         }
     }
 

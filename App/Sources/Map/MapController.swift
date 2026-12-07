@@ -221,7 +221,8 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         for lvl in ["danger", "caution"] {
             let vl = MLNLineStyleLayer(identifier: "ais-vec-\(lvl)", source: vec)
             vl.predicate = NSPredicate(format: "level == %@", lvl)
-            vl.lineWidth = NSExpression(forConstantValue: 1.2)
+            vl.lineWidth = NSExpression(forConstantValue: lvl == "danger" ? 2.4 : 1.6)
+            if lvl == "caution" { vl.lineDashPattern = NSExpression(forConstantValue: [3, 2]) }   // 线型也区分级别
             style.addLayer(vl)
         }
 
@@ -255,8 +256,8 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         for a in ["ok", "caution", "danger"] {
             let k = MLNCircleStyleLayer(identifier: "own-kp-\(a)", source: own)
             k.predicate = NSPredicate(format: "kind == 'kp' AND alert == %@", a)
-            k.circleRadius = NSExpression(forConstantValue: 5)
-            k.circleStrokeWidth = NSExpression(forConstantValue: 1.5)
+            k.circleRadius = NSExpression(forConstantValue: a == "danger" ? 9 : (a == "caution" ? 6.5 : 4))   // 大小也区分级别
+            k.circleStrokeWidth = NSExpression(forConstantValue: a == "danger" ? 3 : 1.5)
             style.addLayer(k)
         }
         let dot = MLNCircleStyleLayer(identifier: "own-dot", source: own)
@@ -430,7 +431,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         let dot = style.layer(withIdentifier: "own-dot") as? MLNCircleStyleLayer
         dot?.circleColor = NSExpression(forConstantValue: p.own); dot?.circleStrokeColor = NSExpression(forConstantValue: p.water)
         for l in [RiskLevel.danger, .caution, .safe, .receding] {
-            style.setImage(Self.triangle(color: p.color(l), outline: p.water), forName: "tri-\(Self.name(l))")
+            style.setImage(Self.triangle(level: l, color: p.color(l), outline: p.water), forName: "tri-\(Self.name(l))")
         }
         let dim: (Double, Double) = { switch theme { case .day: (1, 0); case .dusk: (0.5, -0.3); case .night: (0.22, -1) } }()
         for id in tileLayerIDs {
@@ -462,13 +463,32 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         switch l { case .danger: "danger"; case .caution: "caution"; case .safe: "safe"; case .receding: "receding" }
     }
 
-    static func triangle(color: UIColor, outline: UIColor) -> UIImage {
-        let size = CGSize(width: 18, height: 22)
+    /// AIS 目标图标：**形状随风险级别变化**，不单靠颜色（红光单色下仍可分辨）。
+    /// 危险 = 实心三角 + 外围实线圈；注意 = 实心三角 + 外围虚线圈；安全 = 实心三角；远离 = 空心小三角。
+    static func triangle(level: RiskLevel, color: UIColor, outline: UIColor) -> UIImage {
+        let size = CGSize(width: 40, height: 40)
         return UIGraphicsImageRenderer(size: size).image { _ in
-            let path = UIBezierPath()
-            path.move(to: CGPoint(x: 9, y: 1)); path.addLine(to: CGPoint(x: 17, y: 21))
-            path.addLine(to: CGPoint(x: 9, y: 16.5)); path.addLine(to: CGPoint(x: 1, y: 21)); path.close()
-            color.setFill(); path.fill(); outline.setStroke(); path.lineWidth = 1; path.stroke()
+            let c = CGPoint(x: 20, y: 20)
+            let k: CGFloat = level == .receding ? 0.85 : 1.0
+            func tri() -> UIBezierPath {
+                let path = UIBezierPath()
+                func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: c.x + (x - 9) * k, y: c.y + (y - 11) * k) }
+                path.move(to: pt(9, 1)); path.addLine(to: pt(17, 21)); path.addLine(to: pt(9, 16.5)); path.addLine(to: pt(1, 21)); path.close()
+                return path
+            }
+            switch level {
+            case .danger, .caution:
+                let ring = UIBezierPath(arcCenter: c, radius: 17, startAngle: 0, endAngle: .pi * 2, clockwise: true)
+                outline.setStroke(); ring.lineWidth = level == .danger ? 6 : 5; ring.stroke()   // 底衬，保证在任何底图上可见
+                color.setStroke(); ring.lineWidth = level == .danger ? 3.5 : 2.5
+                if level == .caution { ring.setLineDash([5, 4], count: 2, phase: 0) }
+                ring.stroke()
+                let t = tri(); color.setFill(); t.fill(); outline.setStroke(); t.lineWidth = 1; t.stroke()
+            case .safe:
+                let t = tri(); color.setFill(); t.fill(); outline.setStroke(); t.lineWidth = 1; t.stroke()
+            case .receding:
+                let t = tri(); outline.setStroke(); t.lineWidth = 4; t.stroke(); color.setStroke(); t.lineWidth = 2; t.stroke()   // 空心
+            }
         }
     }
 

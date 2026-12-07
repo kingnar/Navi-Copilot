@@ -58,7 +58,7 @@ struct BaseStylePicker: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
         }
         HStack {
-            Button("保存") { save() }.buttonStyle(.borderedProminent).disabled(keyDraft.isEmpty)
+            Button("保存") { save() }.buttonStyle(.bordered).disabled(keyDraft.isEmpty)
             Button("删除密钥", role: .destructive) { Keychain.set("", for: MapTilerKey.account); keyDraft = ""; saved = "已删除密钥"; settings.mtRevision += 1 }
                 .buttonStyle(.bordered).disabled(MapTilerKey.saved == nil && keyDraft.isEmpty)
         }

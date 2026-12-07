@@ -21,11 +21,22 @@ struct TargetListView: View {
         }
     }
 
+    /// 风险级别：符号 + 文字，不单靠颜色。
+    private static func symbol(_ l: RiskLevel) -> String {
+        switch l { case .danger: "exclamationmark.triangle.fill"; case .caution: "exclamationmark.triangle"; case .safe: "triangle.fill"; case .receding: "triangle" }
+    }
+    private static func word(_ l: RiskLevel) -> String {
+        switch l { case .danger: "危险"; case .caution: "注意"; case .safe: "安全"; case .receding: "远离" }
+    }
+
     private func row(_ r: TargetRow) -> some View {
         let p = Palette.of(settings.theme)
         let lvl = r.assessment?.level ?? .receding
         return HStack(spacing: 10) {
-            Image(systemName: "triangle.fill").foregroundStyle(Color(p.color(lvl)))
+            VStack(spacing: 2) {
+                Image(systemName: Self.symbol(lvl)).foregroundStyle(Color(p.color(lvl)))
+                Text(Self.word(lvl)).font(.caption2.weight(.semibold)).foregroundStyle(Color(p.color(lvl)))
+            }.frame(width: 34)
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.target.name ?? String(r.target.mmsi)).font(.body.weight(.semibold))
                 Text("MMSI \(String(r.target.mmsi))\(r.target.isClassB ? " · B" : " · A")").font(.caption).foregroundStyle(.secondary)

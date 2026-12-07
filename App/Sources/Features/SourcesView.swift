@@ -22,7 +22,7 @@ struct SourcesView: View {
                         TextField("端口", text: $model.port).keyboardType(.numberPad).frame(width: 80)
                     }
                     HStack {
-                        Button("连接") { model.connect() }.buttonStyle(.borderedProminent)
+                        Button("连接") { model.connect() }.buttonStyle(.bordered)
                         Button("演示船") { model.startDemo() }.buttonStyle(.bordered)
                         Button("演示 +200 船") { model.startDemo(targets: 200) }.buttonStyle(.bordered)
                         Button("断开") { model.disconnect() }.buttonStyle(.bordered)
@@ -148,7 +148,7 @@ private struct TerminalHealthSection: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("疑似本船：\(c.name ?? "MMSI \(c.mmsi)")（0.25 nm 内、航向相近）").font(.callout)
                     HStack {
-                        Button("确认为本船") { model.adoptOwnCandidate() }.buttonStyle(.borderedProminent)
+                        Button("确认为本船") { model.adoptOwnCandidate() }.buttonStyle(.bordered)
                         Button("忽略") { model.dismissOwnCandidate() }.buttonStyle(.bordered)
                     }
                 }
