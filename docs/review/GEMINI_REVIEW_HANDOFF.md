@@ -60,7 +60,7 @@ scripts/             setup / check / build_ipa / release / gen_icon
 
 ```
 TCP/UDP/回放/演示 → LineFramer(CR/LF、$/! 黏连拆分) → 校验和 → 解码(标准语句 + AIS 多片组包)
-  → OwnShipFusion(逐量选源、按源类型新鲜度、无效不填充、源延迟、VDO 秒戳估时龄)
+  → OwnShipFusion(逐量按固定优先级自动选源〔无手动入口〕、单一天线参考点〔不做分源换算，见 SPEC §1〕、按源类型新鲜度、无效不填充、源延迟、VDO 秒戳估时龄)
   → 靠泊 / CPA / 航线 / 预测 / 潮汐 → @Observable 模型（UI 节流）
   → MapController 按图层节流写 MLNShapeSource（靠泊模式本船 10 Hz，其余 2 Hz；AIS 2 Hz）
 ```

@@ -8,7 +8,7 @@
 ## 2. 已锁定数据与约束
 - 范围与里程碑 M0–M8 经用户批准；每里程碑会话上限，超 1.5 倍停手报告并把 ◇ 项移 v1.1。iPad 与 iPhone 同等精修。
 - 设备：用户主力 iPhone 15 Pro Max（iOS 27.0.1）；另有 iPad Pro 11 寸一代（仅 WiFi，无蜂窝 → 船上按完全离线设计）。部署目标 iOS 27.0。工具链：Xcode 27.2、Swift 6.4.2、XcodeGen 2.49.0、MapLibre 7.1.0（exactVersion）；iOS 27.2 模拟器已装。
-- 插头事实（用户确认）：KSN11-WB / CP3-BW **无 ROT、有 GNSS、WiFi+蓝牙** → 融合默认：位置 / SOG / COG 取插头 GNSS（须标定天线位置），艏向 / ROT 取 VDO；靠泊精度只到「AIS 级」；终端级与零偏校核降为 v1.1。
+- 插头事实（用户确认）：KSN11-WB / CP3-BW **无 ROT、有 GNSS、WiFi+蓝牙** → 融合默认：位置 / SOG / COG 与艏向 / ROT 按固定优先级自动选源（无手动指定入口）；v1 为单一天线参考点，不做分源天线换算（见 SPEC §1）；靠泊精度只到「AIS 级」；终端级与零偏校核降为 v1.1。
 - 净室：不解密 FairPlay / SENC / S-63；竞品笔记不入库（在 `~/Developer/_research/navi-copilot/`）。密钥只走 Keychain / 服务器；禁读 / 打印 `.env*`。
 - 提交纪律：trailer `Agent: claude-code` + `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`；禁 `--no-verify`；**无 git remote，未推送，未打 tag**。推送 / 打 tag / `release.sh --confirm` 必须用户确认；用户当前决定「先不发布」。
 - 版权：「© 2026 jamieyeoh. 保留所有权利。」（关于页、Info.plist、README、THIRD_PARTY_NOTICES）；未选开源许可证。
