@@ -32,7 +32,7 @@ public enum Units {
 }
 
 /// 船体尺寸：AIS 类型 5 的 A/B/C/D，相对报告位置（天线）。
-public struct ShipDimensions: Sendable, Equatable {
+public struct ShipDimensions: Sendable, Equatable, Codable {
     public var toBow: Double, toStern: Double, toPort: Double, toStarboard: Double
     public init(toBow: Double, toStern: Double, toPort: Double, toStarboard: Double) {
         self.toBow = toBow; self.toStern = toStern; self.toPort = toPort; self.toStarboard = toStarboard

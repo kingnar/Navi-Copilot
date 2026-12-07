@@ -1,9 +1,20 @@
 import SwiftUI
+import NaviCore
 @preconcurrency import MapLibre
 
 struct SettingsView: View {
     @Bindable var settings: AppSettings
     @Bindable var alarm: BerthAlarm
+    let model: ConnectionModel
+    @AppStorage("ownProfileMode") private var profileMode = ProfileMode.auto.rawValue
+    static func sourceNote(_ s: ProfileSource) -> String {
+        switch s {
+        case .ais: "来源：本船 AIS 静态报告（本次连接）。"
+        case .cached: "来源：该 MMSI 上次收到的 AIS 缓存，等待本次报告。"
+        case .manual: "尚未收到 AIS 静态报告，暂用手填值。"
+        case .default: "尚未收到 AIS 静态报告，也没手填过：当前是演示船默认值，不是实船数据！"
+        }
+    }
     private func dimRow(_ title: String, _ key: String, _ def: Double) -> some View {
         DimRow(title: title, key: key, def: def)
     }
@@ -28,9 +39,23 @@ struct SettingsView: View {
                 Text("只缓存浏览过的瓦片并遵守服务器缓存头；OSM 等禁止离线包的源不会被批量预取。").font(.caption).foregroundStyle(.secondary)
             }
             Section("本船（天线到船体四边的距离，米）") {
-                dimRow("距船首", "dimBow", 120); dimRow("距船尾", "dimStern", 70)
-                dimRow("距左舷", "dimPort", 16); dimRow("距右舷", "dimStbd", 16)
-                Text("靠泊关键点由此推算；默认值为演示船，上船前务必改成实船数据。").font(.caption).foregroundStyle(.orange)
+                Picker("取值方式", selection: $profileMode) {
+                    Text("自动（AIS）").tag(ProfileMode.auto.rawValue)
+                    Text("手动").tag(ProfileMode.manual.rawValue)
+                }.pickerStyle(.segmented)
+                if profileMode == ProfileMode.manual.rawValue {
+                    dimRow("距船首", "dimBow", 120); dimRow("距船尾", "dimStern", 70)
+                    dimRow("距左舷", "dimPort", 16); dimRow("距右舷", "dimStbd", 16)
+                    Text("手动模式：只用上面的手填值，不受 AIS 静态报告影响；吃水在「潮汐 → 富余水深」里填。靠泊关键点由此推算，上船前务必改成实船数据。").font(.caption).foregroundStyle(.orange)
+                } else {
+                    let p = model.profile, d = p.dims
+                    LabeledContent("船长 × 船宽") { Text(String(format: "%.0f × %.0f m", d.length, d.beam)).monospacedDigit() }
+                    LabeledContent("天线距 首 / 尾 / 左 / 右") { Text(String(format: "%.0f / %.0f / %.0f / %.0f m", d.toBow, d.toStern, d.toPort, d.toStarboard)).monospacedDigit() }
+                    if let dr = p.draught { LabeledContent("吃水") { Text(String(format: "%.1f m", dr)).monospacedDigit() } }
+                    Text(Self.sourceNote(p.dimsSource)).font(.caption).foregroundStyle(p.dimsSource == .ais ? Color.secondary : Color.orange)
+                    ForEach(p.issues, id: \.self) { Text($0).font(.caption).foregroundStyle(.orange) }
+                    Text("自动模式：插上插头收到船上 AIS 的静态报告后自动取用，手填值保留不被覆盖；取不到或不对时切到「手动」。").font(.caption).foregroundStyle(.secondary)
+                }
             }
             Section("数据链路延迟") {
                 DelayRow()

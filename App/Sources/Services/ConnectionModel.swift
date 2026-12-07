@@ -47,6 +47,8 @@ final class ConnectionModel {
     var rotBias: RotBiasCheck.Result = .collecting(["无数据"])
     var ownCandidate: AISTarget?
     var ownMMSINote: String?
+    /// 本次连接收到的本船 AIS 静态信息（VDO 类型 5 / 24）；nil = 尚未收到。
+    var ownStaticInfo: OwnStatic?
     /// 每 0.5 s 与快照一起调用（航线导航等外部模块挂接）。
     @ObservationIgnored var onTick: ((OwnShipSnapshot) -> Void)?
     private var health = SourceHealth()
@@ -166,7 +168,7 @@ final class ConnectionModel {
 
     private func resetPipeline() {
         framer = LineFramer(); assembler = AISAssembler(); fusion = OwnShipFusion(); store = AISTargetStore(); rows = []
-        health = SourceHealth(); rotCheck = RotBiasCheck(); ownCandidate = nil; ownMMSINote = nil
+        health = SourceHealth(); rotCheck = RotBiasCheck(); ownCandidate = nil; ownMMSINote = nil; ownStaticInfo = nil
         uiTask?.cancel()
         uiTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -333,6 +335,7 @@ final class ConnectionModel {
         proprietaryHints = health.proprietary.keys.sorted().map { k in "P\(k)（\(health.proprietary[k] ?? 0) 条）" + (ProprietaryRegistry.manufacturer(of: k).map { " · \($0)" } ?? " · 未识别，原样见监视页") }
         crossIssues = fusion.crossCheck(at: t)
         rotBias = rotCheck.evaluate(at: t)
+        refreshOwnStatic()
         // 本船识别：收不到 VDO 位置 / 艏向时，用 COG 近似艏向找同船
         let s = snapshot
         if ownCandidate == nil, store.ownMMSI == nil, let p = s.position?.value,
@@ -342,20 +345,49 @@ final class ConnectionModel {
         }
     }
 
+    // MARK: 本船尺寸 / 吃水：默认自动取船上 AIS 的静态报告，手填为备选
+
+    private static func cacheKey(_ mmsi: Int) -> String { "ownStaticCache.\(mmsi)" }
+    private static func loadCache(_ mmsi: Int?) -> OwnStatic? {
+        guard let mmsi, let d = UserDefaults.standard.data(forKey: cacheKey(mmsi)) else { return nil }
+        return try? JSONDecoder().decode(OwnStatic.self, from: d)
+    }
+    private static func saveCache(_ o: OwnStatic) {
+        guard let d = try? JSONEncoder().encode(o) else { return }
+        UserDefaults.standard.set(d, forKey: cacheKey(o.mmsi))
+        UserDefaults.standard.set(o.mmsi, forKey: "lastOwnMMSI")
+    }
+
+    /// 把本船库里的静态报告同步到界面状态，并按 MMSI 写缓存（不碰用户的手填值）。
+    private func refreshOwnStatic() {
+        guard let o = store.ownStatic, o != ownStaticInfo else { return }
+        ownStaticInfo = o
+        Self.saveCache(o)
+    }
+
+    /// 尺寸 / 吃水的有效值与来源。自动模式：本次 AIS → 该 MMSI 缓存 → 手填 → 内置默认；手动模式：只用手填值。
+    var profile: OwnShipProfile.Resolved {
+        let u = UserDefaults.standard
+        let mode = ProfileMode(rawValue: u.string(forKey: "ownProfileMode") ?? "") ?? .auto
+        let mmsi = ownStaticInfo?.mmsi ?? store.ownMMSI ?? (u.object(forKey: "lastOwnMMSI") as? Int)
+        return OwnShipProfile.resolve(mode: mode, live: ownStaticInfo, cached: Self.loadCache(mmsi),
+                                      manualDims: OwnShipDims.current, manualDraught: u.object(forKey: "ukcDraft") as? Double ?? 10,
+                                      manualSet: OwnShipDims.isSet)
+    }
+
     /// 用户确认候选为本船：隐藏该目标，并把其 AIS 尺寸回填为建议值（仍可在设置页手动改）。
     func adoptOwnCandidate() {
         guard let c = ownCandidate, let t = store.adoptAsOwn(mmsi: c.mmsi) else { return }
-        if let d = t.dims {
-            let u = UserDefaults.standard
-            u.set(d.toBow, forKey: "dimBow"); u.set(d.toStern, forKey: "dimStern"); u.set(d.toPort, forKey: "dimPort"); u.set(d.toStarboard, forKey: "dimStbd")
+        if let d = t.dims {   // 作为该 MMSI 的缓存，自动模式下按「缓存」采用；不覆盖手填值
+            Self.saveCache(OwnStatic(mmsi: c.mmsi, name: t.name, shipType: t.shipType, dims: d, updatedAt: now))
         }
-        ownMMSINote = "已认定 MMSI \(c.mmsi)\(t.name.map { "（\($0)）" } ?? "") 为本船" + (t.dims != nil ? "，尺寸来自其 AIS 静态报告，请核对" : "")
+        ownMMSINote = "已认定 MMSI \(c.mmsi)\(t.name.map { "（\($0)）" } ?? "") 为本船" + (t.dims != nil ? "，尺寸来自其 AIS 静态报告（自动模式下按「缓存」采用），请核对" : "")
         ownCandidate = nil
     }
     func dismissOwnCandidate() { ownCandidate = nil }
 
-    /// 本船尺寸：来自设置页「本船」（未改过时为演示默认值 ≈ 190 m × 32 m，天线在船中偏后）。
-    var ownDims: ShipDimensions? { OwnShipDims.current }
+    /// 本船尺寸有效值（见 `profile`）；从未取到也未手填时为演示默认值 ≈ 190 m × 32 m。
+    var ownDims: ShipDimensions? { profile.dims }
 }
 
 struct TargetRow: Identifiable {

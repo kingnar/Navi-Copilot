@@ -63,7 +63,7 @@ struct ContentView: View {
         .sheet(isPresented: $showAbout) { AboutView(version: version) }
         .sheet(isPresented: $showCharts) { ChartsView(store: charts, controller: controller) }
         .sheet(isPresented: $showBerths) { BerthView(store: berths, controller: controller, startDraw: { berths.startDrawing() }) }
-        .sheet(isPresented: $showSettings) { SettingsView(settings: settings, alarm: alarm).presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $showSettings) { SettingsView(settings: settings, alarm: alarm, model: model).presentationDetents([.medium, .large]) }
     }
 
     /// 前后台（FMEA #7）：进入后台先用 beginBackgroundTask 保持连接一段宽限期；宽限到期才断线，回前台重连。.inactive 不处理。

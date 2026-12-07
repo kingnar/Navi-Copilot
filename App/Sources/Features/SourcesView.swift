@@ -154,6 +154,7 @@ private struct TerminalHealthSection: View {
                 }
             }
             if let n = model.ownMMSINote { Text(n).font(.caption).foregroundStyle(.secondary) }
+            OwnDataChecklist(model: model)
         }
     }
 
@@ -169,6 +170,67 @@ private struct TerminalHealthSection: View {
                 Text(String(format: "ROT 零偏 %+.2f ± %.2f °/min", b, ci)).font(.callout.monospacedDigit())
                 Text(ok ? "在容差内：可挂「终端级」（未经实测标定）" : "超出容差：请到设备页面重新标定 ROT").font(.caption).foregroundStyle(ok ? Color.secondary : Color.red)
             }
+        }
+    }
+}
+
+/// 本船数据获取清单：默认全自动（插头 / 船上 AIS 的动态与静态报告），逐项显示是否真的取到、来自哪里。
+private struct OwnDataChecklist: View {
+    let model: ConnectionModel
+    @AppStorage("ownProfileMode") private var modeRaw = ProfileMode.auto.rawValue
+
+    private enum State { case ok(String), waiting(String), missing(String), manual(String), warn(String) }
+
+    private func line(_ title: String, _ s: State) -> some View {
+        let (icon, color, text): (String, Color, String) = switch s {
+        case .ok(let t): ("checkmark.circle.fill", .green, t)
+        case .waiting(let t): ("clock", .orange, t)
+        case .missing(let t): ("xmark.circle", .red, t)
+        case .manual(let t): ("pencil.circle", .secondary, t)
+        case .warn(let t): ("exclamationmark.triangle.fill", .orange, t)
+        }
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: icon).foregroundStyle(color).font(.caption)
+            Text(title).font(.callout)
+            Spacer()
+            Text(text).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+        }
+    }
+
+    private func dynamic<V: Sendable & Equatable>(_ r: Reading<V>?, none: String) -> State {
+        guard let r else { return .missing(none) }
+        let src: String = switch r.origin { case .gnss: "插头 GNSS"; case .ownAIS: "VDO"; case .nmeaHeading: "HDT"; case .terminalROT: "ROT 语句" }
+        return r.fresh ? .ok("自动 · \(src)") : .warn("过期 · \(src) · \(Int(r.ageSeconds)) s")
+    }
+
+    private func stat(_ src: ProfileSource, _ value: String, hasLive: Bool) -> State {
+        switch src {
+        case .ais: return .ok("自动 · AIS · \(value)")
+        case .cached: return .warn("缓存 · \(value)（等待本次报告）")
+        case .manual: return modeRaw == ProfileMode.manual.rawValue ? .manual("手动 · \(value)") : .warn("手填值 · \(value)（未收到 AIS 静态）")
+        case .default: return model.isLive ? .waiting("等待 AIS 静态报告 · 暂用演示值 \(value)") : .waiting("未连接 · 演示值 \(value)")
+        }
+    }
+
+    var body: some View {
+        let p = model.profile
+        let s = model.snapshot
+        let o = model.ownStaticInfo
+        let d = p.dims
+        Group {
+            Text("本船数据获取（默认全自动）").font(.subheadline.bold())
+            line("位置", dynamic(s.position, none: "无数据"))
+            line("航速 / 航向", dynamic(s.velocity, none: "无数据"))
+            line("艏向", dynamic(s.heading, none: "无数据"))
+            line("转首率 ROT", dynamic(s.rot, none: "无（靠泊降级为单一横移速度）"))
+            line("船名 / MMSI", o.map { .ok("自动 · " + [$0.name, "MMSI \($0.mmsi)"].compactMap { $0 }.joined(separator: " · ")) }
+                 ?? (model.isLive ? .waiting("等待 AIS 静态报告（类型 5 / 24，约 6 分钟一次）") : .missing("未连接")))
+            line("船长 × 船宽", stat(p.dimsSource, String(format: "%.0f × %.0f m", d.length, d.beam), hasLive: o != nil))
+            line("天线位置（距首 / 尾 / 左 / 右）", stat(p.dimsSource, String(format: "%.0f / %.0f / %.0f / %.0f m", d.toBow, d.toStern, d.toPort, d.toStarboard), hasLive: o != nil))
+            line("吃水", p.draught.map { stat(p.draughtSource, String(format: "%.1f m", $0), hasLive: o != nil) } ?? .waiting("AIS 未录入吃水，请手填"))
+            ForEach(p.issues, id: \.self) { Text("⚠︎ \($0)").font(.caption).foregroundStyle(.orange) }
+            Text("尺寸来自船上 AIS 自己的 GNSS 天线（A/B/C/D）；吃水为船员手录，可能过期，请与引航卡核对。自动取不到或不对时，在 设置 → 本船 切到「手动」。")
+                .font(.caption2).foregroundStyle(.secondary)
         }
     }
 }

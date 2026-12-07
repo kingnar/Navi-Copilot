@@ -48,6 +48,7 @@ public final class EmitterServer: @unchecked Sendable {
                 let truth = sc.truth(at: t)
                 var lines = ScenarioSentences.gnss(truth, utcSecondOfDay: 8 * 3600 + tick)
                 if tick % 10 == 0 { lines.append(ScenarioSentences.vdo(truth, second: tick)) }
+                if tick % 360 == 5 { lines.append(contentsOf: ScenarioSentences.vdoStatic()) }
                 // 他船：每艘每 3 个场景秒报一次（轮转），VDM 通道
                 for (i, o) in others.enumerated() where (tick + i) % 3 == 0 {
                     lines.append(o.vdm(at: t, second: tick))

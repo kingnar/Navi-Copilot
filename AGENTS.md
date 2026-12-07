@@ -47,3 +47,5 @@
 - Copernicus Marine（2026-12-07）：STAC 元数据公开，但 ARCO Zarr 数据块无凭证即 403，手机端不可直连（Zarr+blosc+临时凭证），故走服务器中转（`server/ocean-relay/`）；旧域名 `my.cmems-du.eu` 已被他人占用，勿用。海流选 merged-uv 的 utotal/vtotal（含潮流）；浪向 VMDR 为来向，流向为去向。
 - ocean-relay 实测（2026-12-07）：venv 必须装 scipy（xarray `interp` 依赖，缺则报 ModuleNotFoundError 被包成「取数失败」）；`open_dataset` 是懒加载，逐点 `interp` 会逐点发请求（20 点 58 s），先 `sel(time).load()` 每时间片一次再内存插值降到 19 s；接口 `t` 是 Unix 秒（非 ISO）；App 中转请求超时设 90 s。登录凭证只由用户在服务器上自己输入。
 - `scripts/build_ipa.sh` 版本号是位置参数（`build_ipa.sh 0.9.2`），写 `--version` 或不传会产出错名 IPA；`release.sh` 要求工作区干净才能 dry-run。
+- 本船静态信息（2026-12-07）：VDO 一律不进 AIS 目标列表，但其类型 5 / 24 由 `AISTargetStore.ownStatic` 收；尺寸 / 吃水有效值只经 `OwnShipProfile.resolve` 取（自动 AIS → MMSI 缓存 → 手填 → 默认），**不要**把 AIS 值写回手填键（`dimBow` 等）覆盖用户输入。真实插头是否输出类型 5 / 24 未验证。
+- 模拟器验收易踩坑：`scripts/check.sh` 构建到 `build/DD`，而 `launch` 用的 `build/DD-sim` 是另一目录，改完代码必须先 `xcodebuild … -derivedDataPath build/DD-sim build` 再 launch，否则看到的是旧包（本轮曾两次误看旧包）。

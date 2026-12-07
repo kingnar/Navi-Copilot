@@ -24,19 +24,46 @@ public struct AISTarget: Sendable, Equatable, Identifiable {
     }
 }
 
+/// 本船的 AIS 静态报告（类型 5 / 24）合并结果，来自 VDO 或与本船 MMSI 相同的 VDM。
+/// 尺寸是船上 AIS 自己 GNSS 天线到船体四边的距离（A/B/C/D）；吃水由船员手动录入，可能过期。
+public struct OwnStatic: Sendable, Equatable, Codable {
+    public var mmsi: Int
+    public var name: String?
+    public var callsign: String?
+    public var imo: Int?
+    public var shipType: Int?
+    public var dims: ShipDimensions?
+    /// 吃水（米）；0 = 未录入。
+    public var draughtMetres: Double?
+    public var destination: String?
+    public var updatedAt: Double
+    public init(mmsi: Int, name: String? = nil, callsign: String? = nil, imo: Int? = nil, shipType: Int? = nil,
+                dims: ShipDimensions? = nil, draughtMetres: Double? = nil, destination: String? = nil, updatedAt: Double) {
+        self.mmsi = mmsi; self.name = name; self.callsign = callsign; self.imo = imo; self.shipType = shipType
+        self.dims = dims; self.draughtMetres = draughtMetres; self.destination = destination; self.updatedAt = updatedAt
+    }
+    /// 用于判断「内容是否变了」的签名（尺寸 + 吃水）。
+    public var signature: String {
+        let d = dims.map { "\(Int($0.toBow)),\(Int($0.toStern)),\(Int($0.toPort)),\(Int($0.toStarboard))" } ?? "-"
+        return "\(mmsi)|\(d)|\(draughtMetres.map { String(format: "%.1f", $0) } ?? "-")"
+    }
+}
+
 /// AIS 目标库：合并动态与静态报文、排除本船、按时龄过期。纯值类型，调用方串行持有。
 public struct AISTargetStore: Sendable {
     public private(set) var targets: [Int: AISTarget] = [:]
     public var ownMMSI: Int?
     public var expirySeconds = 600.0
     public private(set) var ignoredOwnReports = 0
+    /// 本船静态信息（收到本船类型 5 / 24 后才有）。
+    public private(set) var ownStatic: OwnStatic?
 
     public init(ownMMSI: Int? = nil) { self.ownMMSI = ownMMSI }
 
     /// `fromOwnChannel` 表示来自 VDO（本船自身）；VDM 里 MMSI 与本船相同的也剔除。
     public mutating func ingest(_ msg: AISMessage, fromOwnChannel: Bool = false, at t: Double) {
         if fromOwnChannel && ownMMSI == nil { ownMMSI = msg.mmsi }   // VDO 的 MMSI 即本船，之后 VDM 回显也剔除（审 P10）
-        if fromOwnChannel || msg.mmsi == ownMMSI { ignoredOwnReports += 1; return }
+        if fromOwnChannel || msg.mmsi == ownMMSI { ignoredOwnReports += 1; mergeOwnStatic(msg, at: t); return }
         var tg = targets[msg.mmsi] ?? AISTarget(mmsi: msg.mmsi, lastSeen: t)
         tg.lastSeen = t
         switch msg {
@@ -67,6 +94,32 @@ public struct AISTargetStore: Sendable {
             }
         }
         targets[msg.mmsi] = tg
+    }
+
+    private mutating func mergeOwnStatic(_ msg: AISMessage, at t: Double) {
+        var o = ownStatic?.mmsi == msg.mmsi ? ownStatic! : OwnStatic(mmsi: msg.mmsi, updatedAt: t)
+        switch msg {
+        case .staticVoyage(let v):
+            o.name = v.shipName.nonEmpty ?? o.name
+            o.callsign = v.callsign.nonEmpty ?? o.callsign
+            o.imo = v.imo > 0 ? v.imo : o.imo
+            o.shipType = v.shipType
+            if v.lengthMetres != nil, v.beamMetres != nil {
+                o.dims = ShipDimensions(toBow: Double(v.toBow), toStern: Double(v.toStern), toPort: Double(v.toPort), toStarboard: Double(v.toStarboard))
+            }
+            o.draughtMetres = v.draughtDecimetres > 0 ? Double(v.draughtDecimetres) / 10 : nil
+            o.destination = v.destination.nonEmpty ?? o.destination
+        case .classBStatic(let b):
+            if let n = b.shipName?.nonEmpty { o.name = n }
+            if let c = b.callsign?.nonEmpty { o.callsign = c }
+            if let ty = b.shipType { o.shipType = ty }
+            if let bow = b.toBow, let st = b.toStern, let po = b.toPort, let sb = b.toStarboard, bow + st > 0, po + sb > 0 {
+                o.dims = ShipDimensions(toBow: Double(bow), toStern: Double(st), toPort: Double(po), toStarboard: Double(sb))
+            }
+        default: return
+        }
+        o.updatedAt = t
+        ownStatic = o
     }
 
     /// 把某目标认定为本船：此后其报文按本船剔除，并移出目标列表；返回其数据供回填尺寸。
