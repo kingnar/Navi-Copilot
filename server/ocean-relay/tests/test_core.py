@@ -70,6 +70,8 @@ def test_ratelimiter_per_key_isolated():
 
 
 def test_token_check():
-    assert oc.check_token(None, None) and oc.check_token("", "x")      # 未配置 = 不鉴权
+    # fail-closed：未配置令牌默认拒绝，仅显式 allow_anon 才放行（审核 N-13）
+    assert not oc.check_token(None, None) and not oc.check_token("", "x")
+    assert oc.check_token(None, None, allow_anon=True) and oc.check_token("", "x", allow_anon=True)
     assert oc.check_token("s3cret", "s3cret")
     assert not oc.check_token("s3cret", None) and not oc.check_token("s3cret", "") and not oc.check_token("s3cret", "wrong")

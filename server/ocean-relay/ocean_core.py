@@ -126,10 +126,10 @@ class RateLimiter:
             return True
 
 
-def check_token(expected: str | None, given: str | None) -> bool:
-    """共享令牌校验：未配置令牌（expected 为空）视为不启用；比较用常量时间。"""
+def check_token(expected: str | None, given: str | None, allow_anon: bool = False) -> bool:
+    """共享令牌校验（fail-closed）：未配置令牌时默认拒绝，只有显式 allow_anon=True 才放行；比较用常量时间。"""
     if not expected:
-        return True
+        return allow_anon
     if not given:
         return False
     import hmac

@@ -65,6 +65,12 @@ struct ContentView: View {
         .onChange(of: settings.dimLevel) { ThemeVeil.shared.apply(mode: settings.theme, level: settings.dimLevel) }
         .onChange(of: settings.orientation) { coordinator.syncMapSettings() }
         .onChange(of: settings.follow) { coordinator.syncMapSettings() }
+        .alert("向引航插头发送 AIS 静态查询？", isPresented: Binding(get: { model.queryConsentNeeded }, set: { if !$0 { model.queryConsentNeeded = false } })) {
+            Button("允许") { model.resolveQueryConsent(allow: true) }
+            Button("不允许", role: .cancel) { model.resolveQueryConsent(allow: false) }
+        } message: {
+            Text("App 会写入 $ECAIQ,SSD / VSD 以取回本船尺寸与吃水。部分插头会把该语句转发到船载 AIS 总线，仅当你确认插头只读设备或允许时再选「允许」。可随时在数据源页更改；不允许时仍可手填或手动查询。")
+        }
         .onChange(of: settings.baseStyle) { coordinator.syncMapSettings() }
         .onChange(of: settings.owSeamap) { coordinator.syncMapSettings() }
         .onChange(of: settings.owSeascape) { coordinator.syncMapSettings() }
@@ -322,7 +328,7 @@ struct ContentView: View {
             line("COG", s.velocity.flatMap { $0.fresh ? $0.value.cogTrue.map { String(format: "%.0f°", $0) } : nil }, stale: s.velocity.map { !$0.fresh } ?? false)
             line("SOG", s.velocity.flatMap { $0.fresh ? $0.value.sogKnots.map { Fmt.speed($0, settings.speed) } : nil }, stale: s.velocity.map { !$0.fresh } ?? false)
             if let w = model.stwKnots { line("STW", Fmt.speed(w, settings.speed)) }
-            if let dep = model.bridgeDepthMeters { line("DEP", String(format: "%.1f m", dep)) }
+            if let dep = model.bridgeDepthMeters { line("测深*", String(format: "%.1f m", dep)) }   // * 参考面取决于 DPT（含偏移）/ DBT（换能器下），见监视页
             if let sig = model.gnssSigmaMeters { line("σ", String(format: "%.1f m", sig)) }
             if let c = coordinator.cursorCoord, let pos = s.position?.value {
                 let res = ManoeuvringAids.eblVrm(fromLat: pos.latitude, fromLon: pos.longitude, toLat: c.lat, toLon: c.lon)

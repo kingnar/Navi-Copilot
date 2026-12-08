@@ -65,9 +65,11 @@ enum OwnShipDims {
 
 /// 传感器融合与主动查询偏好（存 UserDefaults）。
 enum SensorPrefs {
+    /// 用户是否已做过选择（未做过则首次 TCP 连接时询问）。
+    static var allowActiveAISQueryDecided: Bool { UserDefaults.standard.object(forKey: "allowActiveAISQuery") != nil }
     static var allowActiveAISQuery: Bool {
         get {
-            if UserDefaults.standard.object(forKey: "allowActiveAISQuery") == nil { return true }
+            if UserDefaults.standard.object(forKey: "allowActiveAISQuery") == nil { return false }   // 默认关闭（审核 N-14）
             return UserDefaults.standard.bool(forKey: "allowActiveAISQuery")
         }
         set { UserDefaults.standard.set(newValue, forKey: "allowActiveAISQuery") }

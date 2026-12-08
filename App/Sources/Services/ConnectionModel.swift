@@ -102,6 +102,8 @@ final class ConnectionModel {
     @ObservationIgnored private var extraFramer = LineFramer()
 
     // 插头自动扫描 & 登轮提示 & 双天线实测偏移
+    /// 首次 TCP 连接且用户尚未决定是否允许主动 AIS 查询：ContentView 据此弹窗。
+    var queryConsentNeeded = false
     var scanning = false
     var discoveredPlugs: [DiscoveredPlug] = []
     var scanMessage: String?
@@ -176,8 +178,7 @@ final class ConnectionModel {
         bleSource.onStateMessage = { [weak self] msg in self?.bleMessage = msg; self?.bleScanning = (msg.contains("正在扫描")) }
         replayEngine.onLine = { [weak self] rec in
             guard let self else { return }
-            self.sourceName = rec.source
-            self.ingest(rec.raw, at: rec.monotonic)
+            self.ingest(rec.raw, at: rec.monotonic, sourceOverride: rec.source)   // 不改写 sourceName，恢复实时源后名称不会残留日志来源（审核 N-17）
         }
         // seek / 循环重启：回放时基的观测一条不留
         replayEngine.onReset = { [weak self] in
@@ -213,18 +214,26 @@ final class ConnectionModel {
             start(UDPSource.events(.init(port: p)))
         } else {
             var cfg = TCPSourceConfig(host: host, port: p)
-            let canQuery = SensorPrefs.allowActiveAISQuery && !DevicePresets.isLoopback(host)
-            let allowQueryInSession = SensorPrefs.allowActiveAISQuery
+            // 主动 AIS 静态查询（$ECAIQ）默认关闭：写入可能经插头转发到船载 AIS 总线，须用户明确同意（审核 N-14）。
+            // 回环地址（本机演示船）无风险，直接允许；其余首次连接弹窗询问，选择后记住。
+            let loop = DevicePresets.isLoopback(host)
+            if !loop && !SensorPrefs.allowActiveAISQueryDecided { queryConsentNeeded = true }
+            let allowQueryInSession = loop || SensorPrefs.allowActiveAISQuery
             if allowQueryInSession {
                 cfg.onReadyPayloads = [Data(NMEAQuery.querySSD.utf8), Data(NMEAQuery.queryVSD.utf8)]
             }
             let (outStream, outCont) = AsyncStream<Data>.makeStream()
             activeOutbound = outCont
-            start(TCPSource.events(cfg, outbound: allowQueryInSession ? outStream : nil))
-            if allowQueryInSession {
-                scheduleStaticRetry(canQuery: canQuery || DevicePresets.isLoopback(host))
-            }
+            start(TCPSource.events(cfg, outbound: outStream))   // 出站通道始终保留，手动「立即查询」与同意后补发要用
+            if allowQueryInSession { scheduleStaticRetry() }
         }
+    }
+
+    /// 用户在首连弹窗里的选择；同意后立即补发一次查询。
+    func resolveQueryConsent(allow: Bool) {
+        SensorPrefs.allowActiveAISQuery = allow
+        queryConsentNeeded = false
+        if allow, isLive { queryAISStaticNow() }
     }
 
     func startBLEScan() {
@@ -273,9 +282,8 @@ final class ConnectionModel {
         extraLink = .idle
     }
 
-    private func scheduleStaticRetry(canQuery: Bool) {
+    private func scheduleStaticRetry() {
         staticRetryTask?.cancel()
-        guard canQuery else { return }
         staticRetryTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(3))
             guard let self, !Task.isCancelled, self.isLive else { return }
@@ -410,6 +418,8 @@ final class ConnectionModel {
         framer = LineFramer(); assembler = AISAssembler()
         cachedFusionConfig = SensorPrefs.buildFusionConfig()
         fusion = OwnShipFusion(config: cachedFusionConfig)
+        snapshot = fusion.snapshot(at: now)   // 切源 / 回放后立即清掉旧快照，别让它在下个 0.5 s 前继续显示为新鲜（审核 N-16）
+        profileCache = nil
         store = AISTargetStore(); rows = []; atonTargets = []; safetyBroadcasts = []
         health = SourceHealth(); rotCheck = RotBiasCheck(); predCheck = PredictionCheck(horizon: predCheck.horizon)
         predictionSummary = nil; ownCandidate = nil; ownMMSINote = nil; ownStaticInfo = nil; ppuStatusNote = nil
@@ -870,6 +880,17 @@ final class ConnectionModel {
 
     /// 按指定位置源解析本船尺寸：`dims` 的参考点随位置源变化（VDO = AIS A/B/C/D；GNSS = PPU 偏移，无标定则沿用 AIS）。
     func profile(positionOrigin: Origin?) -> OwnShipProfile.Resolved {
+        // 10 Hz 的 mapFrame 会反复调用且内部读多项 UserDefaults：同键 1 s 内复用（审核 N-18；手改尺寸最迟 1 s 生效）
+        let key = "\(String(describing: positionOrigin))|\(ownStaticInfo?.updatedAt ?? 0)|\(demoRunning)|\(store.ownMMSI ?? 0)"
+        let t = ProcessInfo.processInfo.systemUptime
+        if let c = profileCache, c.key == key, t - c.at < 1 { return c.value }
+        let v = resolveProfile(positionOrigin: positionOrigin)
+        profileCache = (key, t, v)
+        return v
+    }
+    @ObservationIgnored private var profileCache: (key: String, at: Double, value: OwnShipProfile.Resolved)?
+
+    private func resolveProfile(positionOrigin: Origin?) -> OwnShipProfile.Resolved {
         let u = UserDefaults.standard
         let mmsi = ownStaticInfo?.mmsi.nilIfZero ?? store.ownMMSI ?? (u.object(forKey: "lastOwnMMSI") as? Int)
         let rec = OwnShipStore.shared.record(for: mmsi)

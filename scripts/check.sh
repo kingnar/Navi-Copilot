@@ -31,10 +31,21 @@ fi
 # 在此追加本项目的其他离线检查
 for pkg in NaviCore S57Kit; do
   step "swift test：$pkg"
-  (cd "Packages/$pkg" && swift test 2>&1 | tail -3)
-  # tail 吞掉了退出码，下面显式再判断一次
-  (cd "Packages/$pkg" && swift test >/dev/null 2>&1) || { echo "[check] $pkg 单测失败" >&2; exit 1; }
+  # 只跑一遍：输出落临时文件，失败时打印尾部，成功时只显示摘要（此前跑两遍，白耗时）
+  LOG="$(mktemp -t navi-swifttest)"
+  if (cd "Packages/$pkg" && swift test > "$LOG" 2>&1); then tail -3 "$LOG"; rm -f "$LOG"
+  else tail -30 "$LOG"; rm -f "$LOG"; echo "[check] $pkg 单测失败" >&2; exit 1; fi
 done
+
+# 中转服务测试：本机装有 pytest 才跑，否则明示跳过（不静默）
+if [[ -d server/ocean-relay/tests ]]; then
+  if python3 -c "import pytest" >/dev/null 2>&1; then
+    step "pytest：server/ocean-relay"
+    (cd server/ocean-relay && PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q -p no:cacheprovider tests) || { echo "[check] ocean-relay 测试失败" >&2; exit 1; }
+  else
+    echo "[check] 跳过 ocean-relay pytest：本机无 pytest（pip install pytest 后可启用）"
+  fi
+fi
 
 step "App 工程生成 + 模拟器构建"
 command -v xcodegen >/dev/null 2>&1 || { echo "[check] 缺 xcodegen，请先 scripts/setup.sh" >&2; exit 1; }

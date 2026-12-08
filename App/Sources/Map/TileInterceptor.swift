@@ -39,7 +39,7 @@ final class TileInterceptor: URLProtocol {
               let y = Int(parts[3].replacingOccurrences(of: ".png", with: "")),
               let e = Self.entry(parts[0]) else { return fail(404) }
         // 坐标范围校验：越界会令 1 << z 溢出 / 除零（审 P11）
-        guard (0...22).contains(z), x >= 0, y >= 0, x < (2 << z), y < (1 << z) else { return fail(400) }
+        guard (0...22).contains(z), x >= 0, y >= 0, x < (1 << z), y < (1 << z) else { return fail(400) }
         let target = TileMath.XYZ(z: z, x: x, y: y)
         if let mb = e.mbtiles {
             guard let d = mb.tile(z: z, x: x, y: y) else { return fail(404) }

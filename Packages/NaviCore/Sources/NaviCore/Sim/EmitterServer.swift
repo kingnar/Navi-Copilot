@@ -18,7 +18,10 @@ public final class EmitterServer: @unchecked Sendable {
         self.targetCount = targetCount
         self.scenario = scenario
         self.timeScale = timeScale
-        listener = try NWListener(using: .tcp, on: port == 0 ? .any : NWEndpoint.Port(rawValue: port)!)
+        // 演示船只给本机 App 用，不得对同一 Wi-Fi 的其他设备开放（审核 N-22）
+        let params = NWParameters.tcp
+        params.requiredInterfaceType = .loopback
+        listener = try NWListener(using: params, on: port == 0 ? .any : NWEndpoint.Port(rawValue: port)!)
     }
 
     /// 启动并等待监听就绪。

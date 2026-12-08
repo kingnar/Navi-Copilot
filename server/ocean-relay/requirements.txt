@@ -1,6 +1,7 @@
-copernicusmarine>=2.0
-fastapi>=0.110
-uvicorn>=0.29
-numpy
+# 只设上界防大版本破坏；精确版本以服务器上实测可用的 pip freeze 为准（待运维核实后锁定）
+copernicusmarine>=2.0,<3
+fastapi>=0.110,<1
+uvicorn>=0.29,<1
+numpy<3
 xarray
-scipy
+scipy<2

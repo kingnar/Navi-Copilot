@@ -68,7 +68,8 @@ final class BerthMonitor {
     func stop() { task?.cancel(); task = nil }
 
     private func step() {
-        guard model.berthMode else { alarm.update(worst: .ok, dataValid: true); return }
+        // 回放时靠泊声音一律静音（回放的是历史数据，不应触发实时告警，审核 N-71）
+        guard model.berthMode, !model.replaying else { alarm.update(worst: .ok, dataValid: true); return }
         let ev = BerthEvaluator.evaluate(model: model, store: store, display: display)
         alarm.update(worst: ev.worst, dataValid: ev.input != nil)
     }

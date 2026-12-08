@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# 构建无签名 IPA（用户自行重签）并自检。用法：scripts/build_ipa.sh [版本号，默认取 project.yml 的 MARKETING_VERSION]
+# 构建无签名 IPA（用户自行重签）并自检。用法：scripts/build_ipa.sh <版本号>（必填，如 0.9.19；会注入包内 CFBundleShortVersionString 并自检）
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VER="${1:-$(awk -F'"' '/MARKETING_VERSION/{print $2; exit}' App/project.yml)}"
+VER="${1:-}"
+[[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "[build_ipa] 用法：scripts/build_ipa.sh <X.Y.Z>（版本号必填）" >&2; exit 2; }
+# build 号取 project.yml 当前值（发版时与版本号一起改）
+BUILD_NO="$(awk '/CURRENT_PROJECT_VERSION:/{print $2; exit}' App/project.yml)"
+[[ -n "$BUILD_NO" ]] || { echo "[build_ipa] 读不到 CURRENT_PROJECT_VERSION" >&2; exit 2; }
 ARCHIVE=build/NaviCopilot.xcarchive
 STAGE=build/ipa
 OUT="build/NaviCopilot-${VER}.ipa"
@@ -18,7 +22,8 @@ step "archive（无签名）"
 rm -rf "$ARCHIVE" "$STAGE"
 xcodebuild -project App/NaviCopilot.xcodeproj -scheme NaviCopilot -configuration Release \
   -destination 'generic/platform=iOS' -derivedDataPath build/DD -clonedSourcePackagesDirPath build/SPM \
-  -archivePath "$ARCHIVE" CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" archive > build/archive.log 2>&1 \
+  -archivePath "$ARCHIVE" MARKETING_VERSION="$VER" CURRENT_PROJECT_VERSION="$BUILD_NO" \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" archive > build/archive.log 2>&1 \
   || { tail -30 build/archive.log; fail "xcodebuild archive"; }
 
 APP="$ARCHIVE/Products/Applications/NaviCopilot.app"
@@ -37,6 +42,8 @@ while IFS= read -r f; do
 done < <(find "$APP" -type f \( -perm -u+x -o -name '*.dylib' \))
 otool -l "$BIN" | grep -A4 LC_ENCRYPTION_INFO | grep -q 'cryptid 1' && fail "存在有效加密段"
 [[ -f "$APP/style/style.json" ]] || fail "缺 style/style.json"
+GOT="$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist")"
+[[ "$GOT" == "$VER" ]] || fail "包内版本 $GOT ≠ 期望 $VER"
 echo "[build_ipa] 自检通过"
 
 step "打包 IPA"

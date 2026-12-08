@@ -94,7 +94,11 @@ public enum TileTemplate {
         var u = t.replacingOccurrences(of: "{q}", with: "{quadkey}").replacingOccurrences(of: "{bbox}", with: "{bbox-epsg-3857}")
         let tms = u.contains("{-y}")
         u = u.replacingOccurrences(of: "{-y}", with: "{y}")
-        if let k = key { u = u.replacingOccurrences(of: "{key}", with: k) }
+        if let k = key {
+            // 密钥里的 & # 空格等会改写 URL 结构：按查询值字符集做 percent-encode（审核 N-26）
+            let enc = k.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._~"))) ?? k
+            u = u.replacingOccurrences(of: "{key}", with: enc)
+        }
         if u.contains("{s}") {
             let subs = subdomains ?? defaultSubdomains
             return ResolvedTiles(urls: subs.map { u.replacingOccurrences(of: "{s}", with: $0) }, tms: tms)

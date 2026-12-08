@@ -20,7 +20,9 @@ _cache = oc.TTLCache()
 _limit = oc.RateLimiter(60)        # 全局：保护上游账号
 _ip_limit = oc.RateLimiter(20)     # 单来源 IP：个别来源不能耗尽全局额度
 _bad_auth = oc.RateLimiter(10)     # 令牌错误的尝试次数（每 IP 每分钟）
-TOKEN = os.environ.get("RELAY_TOKEN") or None   # 共享令牌；未设置则不鉴权（兼容旧客户端）
+TOKEN = os.environ.get("RELAY_TOKEN") or None   # 共享令牌
+# fail-closed：未设令牌时默认拒绝所有取数请求；仅当运维显式设置 RELAY_ALLOW_ANON=1 才允许匿名（不建议，会被陌生人消耗上游额度）
+ALLOW_ANON = os.environ.get("RELAY_ALLOW_ANON") == "1"
 _lock = threading.Lock()   # 工具箱 / xarray 取数串行，避免并发打爆内存
 ATTRIBUTION = "Generated using E.U. Copernicus Marine Service Information"
 
@@ -95,7 +97,7 @@ def _logged_in() -> bool:
 
 @app.get("/api/v1/ocean/health")
 def health():
-    return {"ok": True, "loggedIn": _logged_in(), "attribution": ATTRIBUTION}
+    return {"ok": True, "attribution": ATTRIBUTION}   # 不暴露上游登录态
 
 
 @app.get("/api/v1/ocean/points")
@@ -103,7 +105,9 @@ def points(request: Request, lat: str = Query(...), lon: str = Query(...), t: st
     # 来源 IP：服务在 Caddy 之后，取 Caddy 追加的最后一段 X-Forwarded-For
     xff = request.headers.get("x-forwarded-for", "")
     ip = (xff.split(",")[-1].strip() if xff else (request.client.host if request.client else "")) or "?"
-    if not oc.check_token(TOKEN, request.headers.get("x-relay-key")):
+    if not TOKEN and not ALLOW_ANON:
+        raise HTTPException(503, "中转未配置访问口令（服务端须设置 RELAY_TOKEN）")
+    if not oc.check_token(TOKEN, request.headers.get("x-relay-key"), ALLOW_ANON):
         if not _bad_auth.allow(ip):
             raise HTTPException(429, "尝试过于频繁")
         raise HTTPException(401, "未授权：请在 App 的天气页填写中转访问口令")

@@ -3,7 +3,7 @@ import NaviCore
 
 struct SourcesView: View {
     @Bindable var model: ConnectionModel
-    @AppStorage("allowActiveAISQuery") private var allowQuery = true
+    @AppStorage("allowActiveAISQuery") private var allowQuery = false
     @State private var showQuickSheet = false
     @State private var showLogs = false
 
