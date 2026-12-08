@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### Added
+- **S-57 更新应用（P1a）**：`S57Dataset` 拆为两阶段——记录层 `S57Cell`（解析 `.000`、保留原始属性字节与指针）+ 几何组装 `S57Dataset(cell:catalogue:)`；新增 `S57Cell.apply(update:)` / `S57Dataset(base:updates:catalogue:)`，支持 RUIN 插入 / 删除 / 修改、VRPC·SGCC·FFPC·FSPC 指针与坐标操作、ATTF 的 0x7F 删属性；Fail-Closed（UPDN 跳号 / 重复、EDTN 不符、跨图幅、RVER 不连续、悬空引用均整份拒绝并保持原状）。以 7 幅真实 NOAA 图幅回归：基础图幅输出与重构前逐字节一致（黄金 SHA256），更新后要素净增量与原始字节统计一致、环全部闭合。S57Kit 测试 27 → 34。
 - `scripts/gen_s52_tables.py`：从 OpenCPN `chartsymbols.xml`（GPL，个人自用）生成 S-52 调色板与查找表 JSON（默认写 `build/s52/`，不入库；校验必需色名与 DEPARE 条目）。
 
 ### Docs

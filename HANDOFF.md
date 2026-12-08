@@ -1,4 +1,4 @@
-# HANDOFF 交接快照（2026-12-08 · S-52 演进 P0 完成并提交）
+# HANDOFF 交接快照（2026-12-08 · S-52 演进 P0 完成；P1a 完成待提交）
 
 > 只保留当前快照（≤80 行）；历史见 `git log` 与 `CHANGELOG.md`；规则见 `AGENTS.md`。
 
@@ -14,12 +14,12 @@
 - 4.0.3 符号部分确认的 CSP：`SNDFRM04 SAFCON01 TOPMAR01 RESARE04 OBSTRN07 WRECKS05 UDWHAZ05 LIGHTS06 SLCONS04`；`SEABED01 DEPCNT03 DEPVAL02` 在 S-101 目录中存在，S-52 4.0.3 名称【待核实】，`OVERSC01` 未核。
 
 ## 3. 当前完成进度
-- 分支 `feat/s52-p0-baseline`（基于 main@1baf020），P0 文档已提交：`docs/spec/S52_PORTRAYAL_SPEC.md`（新）、`docs/testdata/README.md`、`THIRD_PARTY_NOTICES.md`、`CHANGELOG.md`、本文件。
+- 分支 `feat/s52-p0-baseline`（基于 main@1baf020），P0 文档已提交；P1a 改动在工作区：`docs/spec/S52_PORTRAYAL_SPEC.md`（新）、`docs/testdata/README.md`、`THIRD_PARTY_NOTICES.md`、`CHANGELOG.md`、本文件。
 - 已下载（仓库外 `~/Developer/_research/noaa-enc/`）NOAA 目录 52 MB + 8 幅旧金山湾图幅；其 `.000/.001+` 已拷到 `docs/testdata/s57/`（gitignore，暂无测试引用）。
 - 发现：旧样例 `US5CA13M` 已不在 NOAA 当日目录。基线 `scripts/check.sh` 全绿（NaviCore 263 / S57Kit 27）。
 
 ## 4. 下一步待办指令
-1. 已有 `scripts/gen_s52_tables.py`（OpenCPN XML → `build/s52/colors.json` + `lookups.json`，输出不入库）。下一步：P1a 之后在 S57Kit 里消费这两份 JSON（先决定装进 App 资源还是运行时生成）。
-2. 可并行开工 P1a：`S57Dataset` 拆成记录层 + 几何组装（黄金回归：重构前后现有样例输出逐项一致），再写 `S57Updater`（依据 S-57 Ed 3.1 §8 与 S-52 附录 1；RUIN + VRPC/SGCC/FFPC/FSPC + ATTF 0x7F；EDTN 变更作废旧更新、UPDN 跳号 Fail-Closed、重复导入同一 UPDN 拒绝）。
-3. P1b：按使用带合并 + M_COVR 遮罩 + `ChartStore` 保存 `.001+` + `activeChartDatumNote` 改按 M_COVR；低带要素防吞字须覆盖点、面标注、沿线文字。
-4. 待核实：MapLibre 环境缓存 `key=`、N-46、BLE #23、真机项。
+1. 提交 P1a（`Packages/S57Kit` 的 `Cell.swift`、`Dataset.swift`、`GoldenTests.swift`、`UpdaterTests.swift`，及 CHANGELOG / HANDOFF）。
+2. P1b：`ChartStore` 保存并应用 `.001+`（用 `S57Dataset(base:updates:)`）；**单个更新失败时保留已成功应用的部分并标注「更新未应用」，不要整幅拒绝**——实测 `US5CA16M.001` 是 402 字节、EDTN=0（基础为 46）的空更新，现被 `editionMismatch` 拒绝；`cacheVersion` 递增；`activeChartDatumNote` 改按 M_COVR；按使用带（INTU）合并图层 + M_COVR 遮罩；低带要素防吞字须覆盖点、面标注、沿线文字。
+3. 其后 P2（水深面 / 安全等深线，按 SPEC §9 的 SEABED01 / DEPARE03）、P3（点符号 / 水深点 / 孤立危险物）。颜色 / 查找表由 `scripts/gen_s52_tables.py` 生成，P2 前先定如何装进 App。
+4. 待核实：更新指针 / 坐标「插入」索引语义（现按首个新项落在 `ix`，真实数据下环全闭合，但 S-57 原文条款未核）；RVER 严格 +1 校验是否会误伤其他生产者的数据；MapLibre 环境缓存 `key=`、N-46、BLE #23、真机项。

@@ -69,74 +69,38 @@ public struct S57Dataset: Sendable {
     public static let maxExpandedCoordinates = 12_000_000
 
     public init(data: Data, catalogue: Catalogue) throws {
-        let iso = try ISO8211File(data: data)
-        var meta = S57Metadata()
-        var nodes: [UInt64: Node] = [:], edges: [UInt64: Edge] = [:]
-        var featRecs: [ISORecord] = []
-        var sawDSID = false
+        try self.init(cell: try S57Cell(data: data), catalogue: catalogue)
+    }
 
-        func rowDict(_ tag: String, _ bytes: [UInt8], level: Int = 0) -> [[String: ISOValue]] {
-            guard let d = iso.defs[tag] else { return [] }
-            return d.decode(bytes, textLevel: level).map { r in
-                var m: [String: ISOValue] = [:]
-                for (i, v) in r.enumerated() where i < d.labels.count { m[d.labels[i]] = v }
-                return m
-            }
-        }
-        func str(_ v: ISOValue?) -> String {
-            String(decoding: v?.bytesValue ?? [], as: UTF8.self)
-                .trimmingCharacters(in: .controlCharacters)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-        }
+    /// 基础图幅 + 按序号连续的更新文件（`.001`、`.002`…）。任一更新不合法即整体抛错。
+    public init(base: Data, updates: [Data], catalogue: Catalogue) throws {
+        var cell = try S57Cell(data: base)
+        for u in updates { try cell.apply(update: u) }
+        try self.init(cell: cell, catalogue: catalogue)
+    }
 
-        for rec in iso.records {
-            guard iso.records.count <= Self.maxRecords else { throw S57Error.tooManyRecords }
-            if let b = rec.field("DSID"), let r = rowDict("DSID", b).first {
-                sawDSID = true
-                guard r["RCNM"]?.intValue == 10 else { throw S57Error.notBaseCell }
-                meta.name = str(r["DSNM"]); meta.edition = str(r["EDTN"]); meta.update = str(r["UPDN"])
-                meta.issueDate = str(r["ISDT"]); meta.intendedUsage = r["INTU"]?.intValue ?? 0
-                if let s = rec.field("DSSI"), let q = rowDict("DSSI", s).first {
-                    meta.structure = q["DSTR"]?.intValue ?? 0; meta.attrLevel = q["AALL"]?.intValue ?? 0; meta.natLevel = q["NALL"]?.intValue ?? 0
-                    meta.countMeta = q["NOMR"]?.intValue ?? 0; meta.countCartographic = q["NOCR"]?.intValue ?? 0
-                    meta.countGeo = q["NOGR"]?.intValue ?? 0; meta.countCollection = q["NOLR"]?.intValue ?? 0
-                    meta.countIsolatedNodes = q["NOIN"]?.intValue ?? 0; meta.countConnectedNodes = q["NOCN"]?.intValue ?? 0
-                    meta.countEdges = q["NOED"]?.intValue ?? 0; meta.countFaces = q["NOFA"]?.intValue ?? 0
-                }
-            }
-            if let b = rec.field("DSPM"), let r = rowDict("DSPM", b).first {
-                meta.horizontalDatum = r["HDAT"]?.intValue ?? 0; meta.verticalDatum = r["VDAT"]?.intValue ?? 0
-                meta.soundingDatum = r["SDAT"]?.intValue ?? 0; meta.compilationScale = r["CSCL"]?.intValue ?? 0
-                meta.depthUnits = r["DUNI"]?.intValue ?? 0; meta.coordUnits = r["COUN"]?.intValue ?? 0
-                if let c = r["COMF"]?.intValue, c > 0 { meta.coordMultiplier = Double(c) }
-                if let s = r["SOMF"]?.intValue, s > 0 { meta.soundingMultiplier = Double(s) }
-            }
-            // RCNM 在 DDR 里可被声明成 b18 得到负值：先限定 0...255 再用（审核 N-04）
-            if let b = rec.field("VRID"), let v = rowDict("VRID", b).first, let rcnm = v["RCNM"]?.intValue, (0...255).contains(rcnm), let rcid = v["RCID"]?.intValue {
-                let key = Self.key(rcnm, rcid)
-                let sg2d = rec.fields("SG2D").flatMap { rowDict("SG2D", $0) }
-                let sg3d = rec.fields("SG3D").flatMap { rowDict("SG3D", $0) }
-                let vrpt = rec.fields("VRPT").flatMap { rowDict("VRPT", $0) }
-                if rcnm == 110 || rcnm == 120 {
-                    nodes[key] = Node(xy: sg2d.compactMap { Self.xy($0) }, xyz: sg3d.compactMap { Self.xyz($0) })
-                } else if rcnm == 130 {
-                    var begin: UInt64?, end: UInt64?
-                    for p in vrpt {
-                        guard let nb = p["NAME"]?.bytesValue, let k = Self.nameKey(nb) else { continue }
-                        if p["TOPI"]?.intValue == 1 { begin = k } else if p["TOPI"]?.intValue == 2 { end = k }
-                    }
-                    edges[key] = Edge(begin: begin, end: end, xy: sg2d.compactMap { Self.xy($0) })
-                }
-            }
-            if rec.field("FRID") != nil { featRecs.append(rec) }
-        }
-        guard sawDSID else { throw S57Error.missingMetadata }
+    /// 阶段 2：从记录层组装几何与属性。
+    public init(cell: S57Cell, catalogue: Catalogue) throws {
+        let meta = cell.metadata
         // 拒绝清单（SPEC / 审 P10）：非 WGS-84、非经纬度、非米、非链节点拓扑
         guard meta.horizontalDatum == 2 else { throw S57Error.unsupportedDatum("HDAT=\(meta.horizontalDatum)（需 2=WGS 84）") }
         guard meta.coordUnits == 1 else { throw S57Error.unsupportedDatum("COUN=\(meta.coordUnits)（需 1=经纬度）") }
         guard meta.depthUnits == 1 else { throw S57Error.unsupportedDatum("DUNI=\(meta.depthUnits)（需 1=米）") }
         guard meta.structure == 2 else { throw S57Error.unsupportedTopology(meta.structure) }
         self.metadata = meta
+
+        var nodes: [UInt64: Node] = [:], edges: [UInt64: Edge] = [:]
+        for (key, r) in cell.spatial {
+            if r.rcnm == 110 || r.rcnm == 120 {
+                nodes[key] = Node(xy: r.sg2d, xyz: r.sg3d)
+            } else if r.rcnm == 130 {
+                var begin: UInt64?, end: UInt64?
+                for p in r.vrpt {
+                    if p.topi == 1 { begin = p.key } else if p.topi == 2 { end = p.key }
+                }
+                edges[key] = Edge(begin: begin, end: end, xy: r.sg2d)
+            }
+        }
 
         let comf = meta.coordMultiplier, somf = meta.soundingMultiplier
         func validCoord(lon: Double, lat: Double) -> Coord? {
@@ -160,24 +124,20 @@ public struct S57Dataset: Sendable {
         }
 
         var out: [S57Feature] = []
-        var incomplete = 0, skipped = 0
+        var incomplete = 0, skipped = cell.skippedRecords
         var coordBudget = Self.maxExpandedCoordinates
-        out.reserveCapacity(featRecs.count)
-        for rec in featRecs {
-            guard let fr = rowDict("FRID", rec.field("FRID")!).first, let objl = fr["OBJL"]?.intValue, let rcid = fr["RCID"]?.intValue,
-                  let prim = fr["PRIM"]?.intValue else { skipped += 1; continue }
+        out.reserveCapacity(cell.features.count)
+        for rec in cell.features {
+            let objl = rec.objl, rcid = rec.rcid, prim = rec.prim
             let acr = catalogue.objects[objl]?.acronym ?? "OBJL\(objl)"
             var attrs: [String: S57Attr] = [:]
-            for (tag, lvl) in [("ATTF", meta.attrLevel), ("NATF", meta.natLevel)] {
-                for b in rec.fields(tag) { for r in rowDict(tag, b, level: lvl) {
-                    guard let code = r["ATTL"]?.intValue, let def = catalogue.attributes[code], let raw = r["ATVL"]?.bytesValue else { continue }
-                    if let v = Self.attr(raw, def.type, level: lvl) { attrs[def.acronym] = v }
-                } }
+            for (rows, lvl) in [(rec.attf, meta.attrLevel), (rec.natf, meta.natLevel)] {
+                for r in rows {
+                    guard let def = catalogue.attributes[r.code] else { continue }
+                    if let v = Self.attr(r.raw, def.type, level: lvl) { attrs[def.acronym] = v }
+                }
             }
-            let ptrs = rec.fields("FSPT").flatMap { rowDict("FSPT", $0) }.compactMap { r -> Ptr? in
-                guard let nb = r["NAME"]?.bytesValue, let k = Self.nameKey(nb) else { return nil }
-                return Ptr(key: k, rcnm: Int(nb[0]), ornt: r["ORNT"]?.intValue ?? 1, usag: r["USAG"]?.intValue ?? 1, mask: r["MASK"]?.intValue ?? 255)
-            }
+            let ptrs = rec.fspt
             // 展开前先估算该要素将产生的坐标数（面要素环 + 可见边界各一份），超预算整体丢弃
             let cost: Int = {
                 switch prim {
