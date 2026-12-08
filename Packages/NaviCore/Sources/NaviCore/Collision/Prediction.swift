@@ -13,10 +13,9 @@ public enum Prediction {
         let v = sogKnots * Units.mpsPerKnot
         let c0 = cogDeg * .pi / 180
         let w = rotDegPerMin * .pi / 10800                  // rad/s
+        // 对地速度大小不变、航迹向以 ROT 匀速转动 = 以航迹向为「艏向」、u = SOG、v = 0 的恒 (u, v, r) 圆弧
         return stride(from: 0.0, through: horizon, by: step).map { t in
-            if abs(w) < 1e-7 { return Vec2(v * sin(c0) * t, v * cos(c0) * t) }
-            let c1 = c0 + w * t
-            return Vec2(v / w * (cos(c0) - cos(c1)), v / w * (sin(c1) - sin(c0)))
+            ShipKinematics.displacement(u: v, v: 0, r: w, psi: c0, t: t)
         }
     }
 }

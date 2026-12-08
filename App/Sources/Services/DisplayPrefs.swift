@@ -1,0 +1,53 @@
+import Foundation
+import Observation
+import NaviCore
+
+/// 本船图形显示偏好（矢量时间、直线矢量、艏向线、侧艏向线、横线、刻度）。写 UserDefaults；纯显示偏好。
+/// 由 ContentView 持有并传给 `MapController`，渲染层不再直接读 UserDefaults。
+@MainActor
+@Observable
+final class DisplayPrefs {
+    /// 航迹 / 首中尾矢量时间（分钟，1 / 3 / 6 / 12 / 30）。
+    var vectorMinutes: Double { didSet { UserDefaults.standard.set(vectorMinutes, forKey: "vectorMinutes") } }
+    var straightVector: Bool { didSet { UserDefaults.standard.set(straightVector, forKey: "straightVector") } }
+    var showHeadingLine: Bool { didSet { UserDefaults.standard.set(showHeadingLine, forKey: "showHeadingLine") } }
+    /// 侧艏向线相对角：0 = 关，3 / 5 / 10。
+    var sideHeadingDeg: Int { didSet { UserDefaults.standard.set(sideHeadingDeg, forKey: "sideHeadingDeg") } }
+    /// 船中横线：auto = 助泊开、航行关。
+    var beamLineMode: String { didSet { UserDefaults.standard.set(beamLineMode, forKey: "beamLineMode") } }
+    var showTicks: Bool { didSet { UserDefaults.standard.set(showTicks, forKey: "showTicks") } }
+    /// 预测校核的预测时长（秒）。
+    var checkHorizon: Double { didSet { UserDefaults.standard.set(checkHorizon, forKey: "checkHorizon") } }
+
+    init() {
+        let d = UserDefaults.standard
+        let m = d.object(forKey: "vectorMinutes") as? Double ?? 6
+        vectorMinutes = OwnShipDisplayPrefs.minuteChoices.contains(m) ? m : 6
+        straightVector = d.object(forKey: "straightVector") as? Bool ?? false
+        showHeadingLine = d.object(forKey: "showHeadingLine") as? Bool ?? true
+        sideHeadingDeg = [0, 3, 5, 10].contains(d.integer(forKey: "sideHeadingDeg")) ? d.integer(forKey: "sideHeadingDeg") : 0
+        beamLineMode = d.string(forKey: "beamLineMode") ?? "auto"
+        showTicks = d.object(forKey: "showTicks") as? Bool ?? true
+        let h = d.object(forKey: "checkHorizon") as? Double ?? 30
+        checkHorizon = [15.0, 30, 60].contains(h) ? h : 30
+    }
+
+    /// NaviCore 图形生成器用的偏好值。
+    var core: OwnShipDisplayPrefs {
+        var p = OwnShipDisplayPrefs()
+        p.vectorMinutes = vectorMinutes
+        p.straightVector = straightVector
+        p.showHeadingLine = showHeadingLine
+        p.sideHeadingDeg = sideHeadingDeg > 0 ? Double(sideHeadingDeg) : nil
+        p.beamLine = beamLineMode == "on" ? true : (beamLineMode == "off" ? false : nil)
+        p.showTicks = showTicks
+        return p
+    }
+
+    /// 矢量时间在 1 / 3 / 6 / 12 / 30 档之间步进（±1 档）。
+    func stepMinutes(_ delta: Int) {
+        let c = OwnShipDisplayPrefs.minuteChoices
+        let i = c.firstIndex(of: vectorMinutes) ?? 2
+        vectorMinutes = c[max(0, min(c.count - 1, i + delta))]
+    }
+}

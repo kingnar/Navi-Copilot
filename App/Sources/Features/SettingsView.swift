@@ -5,9 +5,9 @@ import NaviCore
 struct SettingsView: View {
     @Bindable var settings: AppSettings
     @Bindable var alarm: BerthAlarm
+    @Bindable var display: DisplayPrefs
     let model: ConnectionModel
     @AppStorage("ownProfileMode") private var profileMode = ProfileMode.auto.rawValue
-    @AppStorage("berthVectorScale") private var vectorScale = VectorScale.standard.rawValue
     static func sourceNote(_ s: ProfileSource) -> String {
         switch s {
         case .ais: "来源：本船 AIS 静态报告（本次连接）。"
@@ -62,13 +62,23 @@ struct SettingsView: View {
                 DelayRow()
                 Text("设备到 App 的固定延迟（秒，默认 0）。观测时刻 = 到达时刻 − 延迟，用于靠泊与融合；VDO 另按报文 UTC 秒戳自动估时龄（回放时不用）。需实船对时后才能填准。").font(.caption).foregroundStyle(.secondary)
             }
-            Section("助泊速度矢量") {
-                Picker("矢量放大", selection: $vectorScale) {
-                    Text("标准 0.5 m/s = 1 船长").tag(VectorScale.standard.rawValue)
-                    Text("加大 0.3 m/s = 1 船长").tag(VectorScale.large.rawValue)
-                    Text("特大 0.2 m/s = 1 船长").tag(VectorScale.xlarge.rawValue)
+            Section("本船图形（艏向线 / 航迹矢量 / 首中尾矢量）") {
+                Picker("矢量时间", selection: $display.vectorMinutes) {
+                    ForEach(OwnShipDisplayPrefs.minuteChoices, id: \.self) { Text("\(Int($0)) 分钟").tag($0) }
                 }
-                Text("助泊模式有旋转趋势时，船首 / 船中 / 船尾各画一条速度矢量（每秒刷新）。线长与速度成正比、按船长定标，使 5–30 cm/s 的低速也肉眼可见；单条最长 2 倍船长，低于 2 cm/s 不画线。阈值与比例未经实录标定。").font(.caption).foregroundStyle(.secondary)
+                Toggle("强制直线矢量", isOn: $display.straightVector)
+                Toggle("显示艏向线（固定 2 海里）", isOn: $display.showHeadingLine)
+                Picker("侧艏向线", selection: $display.sideHeadingDeg) {
+                    Text("关").tag(0); Text("±3°").tag(3); Text("±5°").tag(5); Text("±10°").tag(10)
+                }
+                Picker("船中横线", selection: $display.beamLineMode) {
+                    Text("自动（助泊开）").tag("auto"); Text("开").tag("on"); Text("关").tag("off")
+                }
+                Toggle("时间刻度", isOn: $display.showTicks)
+                Picker("预测校核时长", selection: $display.checkHorizon) {
+                    Text("15 秒").tag(15.0); Text("30 秒").tag(30.0); Text("60 秒").tag(60.0)
+                }
+                Text("航迹矢量与艏向线从船中（有尺寸与艏向时）画出，线长 = 所选分钟数的航程，严格与速度成正比。|ROT| ≥ 2°/分钟且 ROT 时龄 ≤ 15 秒时矢量按 ROT 弯曲（实线最多转 90°，其后淡点至 135°），否则画直线。助泊模式有旋转趋势时，船首 / 船中 / 船尾各画一条预测弧线（每秒刷新）。阈值与比例均未经实录标定。").font(.caption).foregroundStyle(.secondary)
             }
             Section("靠泊告警") {
                 Toggle("危险级声音", isOn: $alarm.enabled)

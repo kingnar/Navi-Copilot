@@ -49,6 +49,14 @@ final class ConnectionModel {
     var ownMMSINote: String?
     /// 本次连接收到的本船 AIS 静态信息（VDO 类型 5 / 24）；nil = 尚未收到。
     var ownStaticInfo: OwnStatic?
+    /// 预测校核（SPEC §4.2）：2 Hz 节流更新；样本不足为 nil（界面显示「采集中」）。
+    var predictionSummary: PredictionCheck.Summary?
+    @ObservationIgnored private var predCheck = PredictionCheck(horizon: 30)
+    /// 预测校核时长（秒）；变更时重新采集。
+    func setCheckHorizon(_ h: Double) {
+        guard h != predCheck.horizon else { return }
+        predCheck = PredictionCheck(horizon: h); predictionSummary = nil
+    }
     /// 每 0.5 s 与快照一起调用（航线导航等外部模块挂接）。
     @ObservationIgnored var onTick: ((OwnShipSnapshot) -> Void)?
     private var health = SourceHealth()
@@ -168,7 +176,7 @@ final class ConnectionModel {
 
     private func resetPipeline() {
         framer = LineFramer(); assembler = AISAssembler(); fusion = OwnShipFusion(); store = AISTargetStore(); rows = []
-        health = SourceHealth(); rotCheck = RotBiasCheck(); ownCandidate = nil; ownMMSINote = nil; ownStaticInfo = nil
+        health = SourceHealth(); rotCheck = RotBiasCheck(); predCheck = PredictionCheck(horizon: predCheck.horizon); predictionSummary = nil; ownCandidate = nil; ownMMSINote = nil; ownStaticInfo = nil
         uiTask?.cancel()
         uiTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -177,6 +185,7 @@ final class ConnectionModel {
                 self.snapshot = self.fusion.snapshot(at: self.now)
                 self.stwKnots = self.stwLast.flatMap { self.now - $0.t < 10 ? $0.v : nil }
                 self.rows = self.mapFrame().rows
+                self.updatePredictionCheck()
                 self.refreshTerminal()
                 self.onTick?(self.snapshot)
             }
@@ -309,6 +318,22 @@ final class ConnectionModel {
             }
         }
         return MapFrame(snapshot: snap, ownMotion: own, rows: rows)
+    }
+
+    /// 预测校核喂数：位置 / 速度 / 艏向任一不新鲜即暂停（不拿旧值比）；ROT 须新鲜且时龄 ≤ 15 s。
+    private func updatePredictionCheck() {
+        let s = snapshot
+        let ok = s.position?.fresh == true && s.velocity?.fresh == true && s.heading?.fresh == true
+        guard ok, let p = s.position?.value, let v = s.velocity?.value, let sog = v.sogKnots, let cog = v.cogTrue else {
+            predCheck.update(now: now, lat: 0, lon: 0, sogKnots: 0, cogDeg: 0, headingDeg: nil, rotDegPerMin: nil, valid: false)
+            if predictionSummary != nil { predictionSummary = predCheck.summary }
+            return
+        }
+        var rot: Double?
+        if let r = s.rot, r.fresh, case .degPerMin(let d) = r.value { rot = OwnShipGraphics.usableROT(d, ageSeconds: r.ageSeconds) }
+        predCheck.update(now: now, lat: p.latitude, lon: p.longitude, sogKnots: sog, cogDeg: cog, headingDeg: s.heading?.value, rotDegPerMin: rot, valid: true)
+        let sum = predCheck.summary
+        if sum != predictionSummary { predictionSummary = sum }
     }
 
     /// 靠泊计算输入：位置 / 速度 / 艏向任一不新鲜则返回 nil 并给出原因（不得用旧值填充）；ROT 不新鲜按「无 ROT」降级。

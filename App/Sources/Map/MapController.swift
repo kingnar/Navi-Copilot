@@ -15,7 +15,11 @@ enum OrientationMode: String, CaseIterable, Identifiable {
 final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     weak var model: ConnectionModel?
     private(set) var mapView: MLNMapView?
-    private var ownSource: MLNShapeSource?
+    private let ownLayer = OwnShipLayer()
+    /// 本船图形显示偏好（由 ContentView 注入）。
+    var display: DisplayPrefs?
+    /// 本船图形状态摘要变化回调（图例用）。
+    var onOwnInfo: ((OwnShipDisplayInfo) -> Void)? { didSet { ownLayer.onInfo = onOwnInfo } }
     private var aisSource: MLNShapeSource?
     private var aisVecSource: MLNShapeSource?
     private var timer: Timer?
@@ -170,11 +174,10 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         ca.backgroundOpacity = NSExpression(forConstantValue: 0)
         if let a = style.layer(withIdentifier: anchorID) { style.insertLayer(ca, above: a) } else { style.addLayer(ca) }
         anchorID = "s57-anchor"
-        let own = MLNShapeSource(identifier: "own", shape: nil, options: nil)
         let ais = MLNShapeSource(identifier: "ais", shape: nil, options: nil)
         let vec = MLNShapeSource(identifier: "ais-vec", shape: nil, options: nil)
-        [own, ais, vec].forEach { style.addSource($0) }
-        ownSource = own; aisSource = ais; aisVecSource = vec
+        [ais, vec].forEach { style.addSource($0) }
+        aisSource = ais; aisVecSource = vec
 
         let wx = MLNShapeSource(identifier: "wx", shape: nil, options: nil)
         style.addSource(wx); wxSource = wx
@@ -234,66 +237,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         sym.iconIgnoresPlacement = NSExpression(forConstantValue: true)
         style.addLayer(sym)
 
-        let hull = MLNFillStyleLayer(identifier: "own-hull", source: own)
-        hull.predicate = NSPredicate(format: "kind == 'hull'")
-        style.addLayer(hull)
-        let hullLine = MLNLineStyleLayer(identifier: "own-hull-line", source: own)
-        hullLine.predicate = NSPredicate(format: "kind == 'hull'")
-        hullLine.lineWidth = NSExpression(forConstantValue: 1.5)
-        style.addLayer(hullLine)
-        // 艏向线 / 航迹线按趋势（平稳 / 左 / 右）× 强弱分层着色；线型随趋势变化，红光单色下仍可分辨左右
-        for kind in ["heading", "cog"] {
-            for tr in ["steady", "port", "starboard"] {
-                for st in [0, 1] {
-                    let l = MLNLineStyleLayer(identifier: "own-\(kind)-\(tr)-\(st)", source: own)
-                    l.predicate = NSPredicate(format: "kind == %@ AND tr == %@ AND st == %d", kind, tr, st)
-                    l.lineWidth = NSExpression(forConstantValue: (kind == "heading" ? 2.0 : 1.5) * (st == 1 ? 1.7 : 1.0))
-                    switch tr {
-                    case "port": l.lineDashPattern = NSExpression(forConstantValue: [4, 2])
-                    case "starboard": l.lineDashPattern = NSExpression(forConstantValue: [1, 2])
-                    default: if kind == "cog" { l.lineDashPattern = NSExpression(forConstantValue: [2, 2]) }
-                    }
-                    style.addLayer(l)
-                }
-            }
-        }
-        let pr = MLNLineStyleLayer(identifier: "own-pred", source: own)
-        pr.predicate = NSPredicate(format: "kind == 'pred'")
-        pr.lineWidth = NSExpression(forConstantValue: 2.0)
-        style.addLayer(pr)
-        let ph = MLNLineStyleLayer(identifier: "own-predhull", source: own)
-        ph.predicate = NSPredicate(format: "kind == 'predhull'")
-        ph.lineWidth = NSExpression(forConstantValue: 1.5)
-        ph.lineDashPattern = NSExpression(forConstantValue: [3, 2])
-        style.addLayer(ph)
-        // 助泊：首 / 中 / 尾速度矢量（左红右绿；左 = 短划线，右 = 点线，无横移 = 实线）
-        for side in ["steady", "port", "starboard"] {
-            let l = MLNLineStyleLayer(identifier: "own-vec-\(side)", source: own)
-            l.predicate = NSPredicate(format: "kind == 'vec' AND side == %@", side)
-            l.lineWidth = NSExpression(forConstantValue: 3.0)
-            if side == "port" { l.lineDashPattern = NSExpression(forConstantValue: [4, 2]) }
-            if side == "starboard" { l.lineDashPattern = NSExpression(forConstantValue: [1, 2]) }
-            style.addLayer(l)
-        }
-        for (pt, r) in [("bow", 7.0), ("mid", 5.0), ("stern", 3.0)] {   // 首 > 中 > 尾，圆点由大到小
-            let d = MLNCircleStyleLayer(identifier: "own-vdot-\(pt)", source: own)
-            d.predicate = NSPredicate(format: "kind == 'vdot' AND pt == %@", pt)
-            d.circleRadius = NSExpression(forConstantValue: r)
-            d.circleStrokeWidth = NSExpression(forConstantValue: 1.5)
-            style.addLayer(d)
-        }
-        for a in ["ok", "caution", "danger"] {
-            let k = MLNCircleStyleLayer(identifier: "own-kp-\(a)", source: own)
-            k.predicate = NSPredicate(format: "kind == 'kp' AND alert == %@", a)
-            k.circleRadius = NSExpression(forConstantValue: a == "danger" ? 9 : (a == "caution" ? 6.5 : 4))   // 大小也区分级别
-            k.circleStrokeWidth = NSExpression(forConstantValue: a == "danger" ? 3 : 1.5)
-            style.addLayer(k)
-        }
-        let dot = MLNCircleStyleLayer(identifier: "own-dot", source: own)
-        dot.predicate = NSPredicate(format: "kind == 'pos'")
-        dot.circleRadius = NSExpression(forConstantValue: 5)
-        dot.circleStrokeWidth = NSExpression(forConstantValue: 1.5)
-        style.addLayer(dot)
+        ownLayer.install(in: style)
         styleReady = true
         applyTheme()
         applyCharts()
@@ -452,24 +396,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
             (style.layer(withIdentifier: "background") as? MLNBackgroundStyleLayer)?.backgroundColor = NSExpression(forConstantValue: p.water)
             for id in ["land", "land10"] { (style.layer(withIdentifier: id) as? MLNFillStyleLayer)?.fillColor = NSExpression(forConstantValue: p.land) }
         }
-        let fill = (style.layer(withIdentifier: "own-hull") as? MLNFillStyleLayer)
-        fill?.fillColor = NSExpression(forConstantValue: p.own); fill?.fillOpacity = NSExpression(forConstantValue: 0.35)
-        (style.layer(withIdentifier: "own-hull-line") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.ownLine)
-        for kind in ["heading", "cog"] {
-            for (tr, col) in [("steady", p.ownLine), ("port", p.danger), ("starboard", p.safe)] {
-                for st in [0, 1] { (style.layer(withIdentifier: "own-\(kind)-\(tr)-\(st)") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: col) }
-            }
-        }
-        for (side, col) in [("steady", p.ownLine), ("port", p.danger), ("starboard", p.safe)] {
-            (style.layer(withIdentifier: "own-vec-\(side)") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: col)
-        }
-        for pt in ["bow", "mid", "stern"] {
-            let d = style.layer(withIdentifier: "own-vdot-\(pt)") as? MLNCircleStyleLayer
-            d?.circleColor = NSExpression(forConstantValue: p.ownLine); d?.circleStrokeColor = NSExpression(forConstantValue: p.water)
-        }
-        (style.layer(withIdentifier: "own-pred") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.prediction)
-        let dot = style.layer(withIdentifier: "own-dot") as? MLNCircleStyleLayer
-        dot?.circleColor = NSExpression(forConstantValue: p.own); dot?.circleStrokeColor = NSExpression(forConstantValue: p.water)
+        ownLayer.applyTheme(in: style, palette: p)
         for l in [RiskLevel.danger, .caution, .safe, .receding] {
             style.setImage(Self.triangle(level: l, color: p.color(l), outline: p.water), forName: "tri-\(Self.name(l))")
         }
@@ -490,11 +417,6 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         bl?.lineDashPattern = nil
         (style.layer(withIdentifier: "berth-draft") as? MLNCircleStyleLayer)?.circleColor = NSExpression(forConstantValue: berthColor)
         (style.layer(withIdentifier: "berth-draft") as? MLNCircleStyleLayer)?.circleStrokeColor = NSExpression(forConstantValue: p.water)
-        (style.layer(withIdentifier: "own-predhull") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.prediction)
-        for (a, col) in [("ok", p.safe), ("caution", p.caution), ("danger", p.danger)] {
-            let k = style.layer(withIdentifier: "own-kp-\(a)") as? MLNCircleStyleLayer
-            k?.circleColor = NSExpression(forConstantValue: col); k?.circleStrokeColor = NSExpression(forConstantValue: p.water)
-        }
         (style.layer(withIdentifier: "ais-vec-danger") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.danger)
         (style.layer(withIdentifier: "ais-vec-caution") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.caution)
     }
@@ -535,17 +457,6 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     // MARK: 定时写入
 
     private var lastCenter: CLLocationCoordinate2D?
-    private var trend = TrendTracker()
-    private var vecCache: [ShipVector]?
-    private var scaleCache: (tick: Int, value: VectorScale) = (-100, .standard)
-
-    /// 助泊矢量放大档位（设置页 `berthVectorScale`）；每秒读一次。
-    private func vectorScale() -> VectorScale {
-        if tickCount - scaleCache.tick >= 10 {
-            scaleCache = (tickCount, VectorScale(rawValue: UserDefaults.standard.string(forKey: "berthVectorScale") ?? "") ?? .standard)
-        }
-        return scaleCache.value
-    }
 
     private func tick() {
         guard styleReady, let model, let map = mapView else { return }
@@ -557,123 +468,10 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         let doAIS = tickCount % aisEvery == 0
         guard doOwn || doAIS else { return }
         let frame = model.mapFrame(includeTargets: doAIS)
-        if doOwn { writeOwn(frame, map: map) }
+        if doOwn, let r = ownLayer.write(frame, model: model, berthStore: berthStore, prefs: display?.core ?? OwnShipDisplayPrefs(), tickCount: tickCount, map: map) {
+            follow(r.lat, r.lon, heading: r.heading, map: map)
+        }
         if doAIS { writeAIS(frame); writeBerthLines(); writeRoute(); writeTrack() }
-    }
-
-    private func writeOwn(_ f: MapFrame, map: MLNMapView) {
-        guard let o = f.ownMotion, let hdgReading = f.snapshot.heading else {
-            // 无艏向：只画位置点
-            if let pos = f.snapshot.position?.value {
-                let pt = MLNPointFeature(); pt.coordinate = CLLocationCoordinate2D(latitude: pos.latitude, longitude: pos.longitude)
-                pt.attributes = ["kind": "pos"]
-                ownSource?.shape = pt
-                follow(pos.latitude, pos.longitude, heading: nil, map: map)
-            } else { ownSource?.shape = nil }
-            return
-        }
-        let hdg = hdgReading.value
-        let frame = LocalFrame(lat0: o.lat, lon0: o.lon)
-        var feats: [MLNShape & MLNFeature] = []
-        func ll(_ v: Vec2) -> CLLocationCoordinate2D { let p = frame.toLatLon(v); return CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon) }
-        func line(_ pts: [Vec2], kind: String) -> MLNPolylineFeature {
-            var c = pts.map(ll); let l = MLNPolylineFeature(coordinates: &c, count: UInt(c.count)); l.attributes = ["kind": kind]; return l
-        }
-        let pt = MLNPointFeature(); pt.coordinate = CLLocationCoordinate2D(latitude: o.lat, longitude: o.lon); pt.attributes = ["kind": "pos"]
-        feats.append(pt)
-        if let dims = o.dims {
-            var ring = ShipGeometry.hull(ref: Vec2(0, 0), headingDeg: hdg, dims: dims).map(ll)
-            let poly = MLNPolygonFeature(coordinates: &ring, count: UInt(ring.count)); poly.attributes = ["kind": "hull"]
-            feats.append(poly)
-        }
-        let h = hdg * .pi / 180
-        let sog = o.sogKnots
-        var rot = 0.0, rotFast = false
-        var rotKnown: Double?
-        if let r = f.snapshot.rot?.value {
-            switch r { case .degPerMin(let v): rot = v; rotKnown = v; case .fastTurn: rotFast = true }
-        }
-        let berthNow = model?.berthMode == true
-        let tr = trend.update(sogKnots: sog, cogDeg: o.cogDeg, headingDeg: hdg, rotDegPerMin: rotKnown)
-        let trName = tr.side.rawValue, stFlag = tr.strong ? 1 : 0
-        func tline(_ pts: [Vec2], kind: String) -> MLNPolylineFeature {
-            let l = line(pts, kind: kind); l.attributes = ["kind": kind, "tr": trName, "st": stFlag]; return l
-        }
-        // 趋势方向的单侧倒钩（线端箭头）：左 / 右各一侧，红光单色下靠它区分
-        func barb(_ end: Vec2, dir: Vec2, len: Double, kind: String) -> MLNPolylineFeature? {
-            guard tr.side != .steady, dir.length > 1e-9 else { return nil }
-            let d = Vec2(dir.e / dir.length, dir.n / dir.length)
-            let sgn = tr.side == .starboard ? 1.0 : -1.0
-            let a = 150.0 * .pi / 180 * sgn
-            let back = Vec2(d.e * cos(a) - d.n * sin(a), d.e * sin(a) + d.n * cos(a))
-            return tline([end, end + back * len], kind: kind)
-        }
-        // 线长：航行模式 = SOG × 360 s；助泊模式 = 速度 × 船长 / V_ref（放大，仍与速度成正比），单条封顶 2 倍船长
-        let sogMps = sog * Units.mpsPerKnot
-        let shipLen = o.dims?.length ?? 0
-        let scale = vectorScale()
-        var trackLen: Double? = sogMps * 360
-        if berthNow, shipLen > 0 { trackLen = ShipVectors.length(speed: sogMps, shipLength: shipLen, scale: scale) }
-        let stub = shipLen > 0 ? shipLen : 100.0                  // 低速时艏向线只作朝向指示
-        let headLen = trackLen.map { sog >= 0.15 || berthNow ? max($0, stub) : stub } ?? stub
-        let hd = Vec2(sin(h), cos(h))
-        feats.append(tline([Vec2(0, 0), hd * headLen], kind: "heading"))
-        if let b = barb(hd * headLen, dir: hd * -1, len: max(headLen * 0.1, 8), kind: "heading") { feats.append(b) }
-        if sog >= 0.15 || abs(rot) >= 2 || (berthNow && trackLen != nil) {
-            let c = o.cogDeg
-            if let L = trackLen, L > 0, sogMps > 1e-6 {
-                let cr = c * .pi / 180
-                let cd = Vec2(sin(cr), cos(cr))
-                feats.append(tline([Vec2(0, 0), cd * L], kind: "cog"))
-                if let b = barb(cd * L, dir: cd * -1, len: max(L * 0.1, 8), kind: "cog") { feats.append(b) }
-            }
-            if !rotFast, abs(rot) >= 2, Prediction.isVisible(sogKnots: sog, rotDegPerMin: rot) {
-                feats.append(line(Prediction.arc(sogKnots: sog, cogDeg: c, rotDegPerMin: rot), kind: "pred"))
-            }
-        }
-        // 助泊：有旋转趋势时画首 / 中 / 尾速度矢量；速度值每 1 s 刷新一次，起点跟随船体每帧更新
-        if berthNow, let dims = o.dims, tr.fromTurn, shipLen > 0 {
-            let fresh = ShipVectors.compute(sogKnots: sog, cogDeg: o.cogDeg, headingDeg: hdg, rotDegPerMin: rot, dims: dims)
-            if vecCache == nil || tickCount % 10 == 0 { vecCache = fresh }
-            if let cache = vecCache, cache.count == fresh.count {
-                for (cur, old) in zip(fresh, cache) {
-                    let sp = old.speed
-                    let dot = MLNPointFeature(); dot.coordinate = ll(cur.origin)
-                    dot.attributes = ["kind": "vdot", "pt": cur.point.rawValue]
-                    feats.append(dot)
-                    guard let L = ShipVectors.length(speed: sp, shipLength: shipLen, scale: scale) else { continue }
-                    let d = Vec2(old.velocity.e / sp, old.velocity.n / sp)
-                    let end = cur.origin + d * L
-                    var c1 = [ll(cur.origin), ll(end)]
-                    let main = MLNPolylineFeature(coordinates: &c1, count: 2); main.attributes = ["kind": "vec", "side": old.side.rawValue]
-                    feats.append(main)
-                    let bl = min(max(L * 0.22, 5), 40)
-                    for sgn in [-1.0, 1.0] {   // 两侧倒钩 = 箭头
-                        let a = 150.0 * .pi / 180 * sgn
-                        let back = Vec2(d.e * cos(a) - d.n * sin(a), d.e * sin(a) + d.n * cos(a))
-                        var cb = [ll(end), ll(end + back * bl)]
-                        let bf = MLNPolylineFeature(coordinates: &cb, count: 2); bf.attributes = ["kind": "vec", "side": old.side.rawValue]
-                        feats.append(bf)
-                    }
-                }
-            }
-        } else { vecCache = nil }
-        if model?.berthMode == true, let m = model, let bi = m.berthInput().input,
-           let ln = berthStore?.active(near: bi.lat, lon: bi.lon), let res = Berthing.evaluate(bi, line: ln) {
-            for k in res.points {
-                let kp = MLNPointFeature(); kp.coordinate = ll(k.position)
-                let a = Berthing.pointAlert(k)
-                kp.attributes = ["kind": "kp", "alert": a == .danger ? "danger" : (a == .caution ? "caution" : "ok")]
-                feats.append(kp)
-            }
-            if res.degradation != .fastTurn, bi.sogKnots >= 0.05 || abs(f.snapshot.rot.flatMap { if case .degPerMin(let d) = $0.value { d } else { nil } } ?? 0) >= 2 {
-                var ring = Berthing.predictHull(bi, after: 60).map(ll); ring.append(ring[0])
-                let pl = MLNPolylineFeature(coordinates: &ring, count: UInt(ring.count)); pl.attributes = ["kind": "predhull"]
-                feats.append(pl)
-            }
-        }
-        ownSource?.shape = MLNShapeCollectionFeature(shapes: feats)
-        follow(o.lat, o.lon, heading: hdg, map: map)
     }
 
     private func follow(_ lat: Double, _ lon: Double, heading: Double?, map: MLNMapView) {

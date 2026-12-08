@@ -49,3 +49,4 @@
 - `scripts/build_ipa.sh` 版本号是位置参数（`build_ipa.sh 0.9.2`），写 `--version` 或不传会产出错名 IPA；`release.sh` 要求工作区干净才能 dry-run。
 - 本船静态信息（2026-12-07）：VDO 一律不进 AIS 目标列表，但其类型 5 / 24 由 `AISTargetStore.ownStatic` 收；尺寸 / 吃水有效值只经 `OwnShipProfile.resolve` 取（自动 AIS → MMSI 缓存 → 手填 → 默认），**不要**把 AIS 值写回手填键（`dimBow` 等）覆盖用户输入。真实插头是否输出类型 5 / 24 未验证。
 - 模拟器验收易踩坑：`scripts/check.sh` 构建到 `build/DD`，而 `launch` 用的 `build/DD-sim` 是另一目录，改完代码必须先 `xcodebuild … -derivedDataPath build/DD-sim build` 再 launch，否则看到的是旧包（本轮曾两次误看旧包）。
+- 本船图形（2026-12-07）：刚体转动时「船体中心」速度与天线速度不同，矢量 / 弧线必须经 `ShipKinematics` 换算，不要拿天线速度直接画；MapLibre 的 Polygon 要素也会被 line 图层描边，本船船体线须单独输出线要素；弧线形状冻结 1 s 刷新而起点每帧跟随，否则弯曲线会抖；几何生成放 NaviCore `OwnShipGraphics`（可单测），App 只做坐标转换与图层样式。

@@ -29,7 +29,8 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var systemScheme
     @State private var bgTask = UIBackgroundTaskIdentifier.invalid
     @State private var chartHint: String?
-    @AppStorage("berthVectorScale") private var vectorScaleRaw = VectorScale.standard.rawValue
+    @State private var display = DisplayPrefs()
+    @State private var ownInfo: OwnShipDisplayInfo?
 
     private var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
@@ -48,10 +49,11 @@ struct ContentView: View {
         .tint(pal.accent(settings.theme))
         .preferredColorScheme(settings.themeChoice == .auto ? nil : (settings.theme == .day ? .light : .dark))
         .onChange(of: systemScheme) { settings.systemDark = systemScheme == .dark }
-        .onAppear { ThemeVeil.shared.apply(mode: settings.theme, level: settings.dimLevel); pushWeather(); settings.systemDark = systemScheme == .dark; MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; model.berthLines = { [berths] in berths.lines }; controller.berthStore = berths; controller.routeStore = routes; controller.chartHint = { chartHint = $0 }; controller.chartStore = charts; model.onTick = { [routes, alarm, track] snap in if routes.tick(snap, at: ProcessInfo.processInfo.systemUptime) { alarm.beepOnce() }; track.tick(snap); alarm.rotUpdate(snap) }; controller.trackLog = track; controller.onRegionChange = { [weather] b in weather.viewChanged(south: b.sw.latitude, west: b.sw.longitude, north: b.ne.latitude, east: b.ne.longitude) }; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()) }
+        .onAppear { ThemeVeil.shared.apply(mode: settings.theme, level: settings.dimLevel); pushWeather(); settings.systemDark = systemScheme == .dark; MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; controller.display = display; model.setCheckHorizon(display.checkHorizon); controller.onOwnInfo = { ownInfo = $0 }; model.berthLines = { [berths] in berths.lines }; controller.berthStore = berths; controller.routeStore = routes; controller.chartHint = { chartHint = $0 }; controller.chartStore = charts; model.onTick = { [routes, alarm, track] snap in if routes.tick(snap, at: ProcessInfo.processInfo.systemUptime) { alarm.beepOnce() }; track.tick(snap); alarm.rotUpdate(snap) }; controller.trackLog = track; controller.onRegionChange = { [weather] b in weather.viewChanged(south: b.sw.latitude, west: b.sw.longitude, north: b.ne.latitude, east: b.ne.longitude) }; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()) }
         .onChange(of: scenePhase) { handlePhase(scenePhase) }
         .onChange(of: model.link) { UIApplication.shared.isIdleTimerDisabled = model.isLive }
         .onChange(of: charts.revision) { controller.applyCharts() }
+        .onChange(of: display.checkHorizon) { model.setCheckHorizon(display.checkHorizon) }
         .onChange(of: weather.revision) { pushWeather() }
         .onChange(of: tiles.layers) { controller.setTileLayers(tiles.resolved()); sync() }
         .onChange(of: settings.theme) { sync(); ThemeVeil.shared.apply(mode: settings.theme, level: settings.dimLevel) }
@@ -67,7 +69,7 @@ struct ContentView: View {
         .sheet(isPresented: $showAbout) { AboutView(version: version) }
         .sheet(isPresented: $showCharts) { ChartsView(store: charts, controller: controller) }
         .sheet(isPresented: $showBerths) { BerthView(store: berths, controller: controller, startDraw: { berths.startDrawing() }) }
-        .sheet(isPresented: $showSettings) { SettingsView(settings: settings, alarm: alarm, model: model).presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $showSettings) { SettingsView(settings: settings, alarm: alarm, display: display, model: model).presentationDetents([.medium, .large]) }
     }
 
     /// 前后台（FMEA #7）：进入后台先用 beginBackgroundTask 保持连接一段宽限期；宽限到期才断线，回前台重连。.inactive 不处理。
@@ -130,10 +132,7 @@ struct ContentView: View {
                     Label("系统音量过低，告警声音可能听不到——以画面告警为准", systemImage: "speaker.slash.fill").font(.caption.weight(.semibold)).foregroundStyle(settings.theme == .day ? Color.white : Color.black)
                         .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.orange, in: RoundedRectangle(cornerRadius: 8))
                 }
-                if model.berthMode {
-                    Text(String(format: "矢量比例：1 船长 = %.1f m/s｜红 = 向左舷（短划线），绿 = 向右舷（点线）｜圆点 首大 中 尾小", (VectorScale(rawValue: vectorScaleRaw) ?? .standard).vRef))
-                        .font(.caption2).padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6)).frame(maxWidth: .infinity, alignment: .leading)
-                }
+                vectorBar
                 if model.berthMode { BerthGaugeView(model: model, store: berths, settings: settings, alarm: alarm).frame(maxWidth: .infinity, alignment: .leading) }
                 if let h = chartHint { Text(h).font(.caption).foregroundStyle(.orange).padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8)).frame(maxWidth: .infinity, alignment: .leading) }
                 if showAttribution, let a = attribution { HStack { Spacer(); Text(a).font(.caption2).padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6)) }.padding(.bottom, 2) }
@@ -166,6 +165,44 @@ struct ContentView: View {
         }
         let a = Array(Set(tiles.activeLayers.map(\.spec.attribution).filter { !$0.isEmpty } + [settings.styleSelection(rasterBase: tiles.baseLayer != nil).attribution].compactMap { $0 } + wx)).sorted()
         return a.isEmpty ? nil : a.joined(separator: "｜")
+    }
+
+    /// 矢量时间快调条 + 图例：线长 = 所选分钟数的航程；刻度、左右色与线型、ROT 过旧提示。
+    private var vectorBar: some View {
+        let berth = model.berthMode
+        let mins = Int(display.vectorMinutes)
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Button { display.stepMinutes(-1) } label: { Image(systemName: "minus").frame(width: 44, height: 36) }
+                    .disabled(display.vectorMinutes <= (OwnShipDisplayPrefs.minuteChoices.first ?? 1))
+                Text("矢量 \(mins) 分钟").font(.callout.weight(.semibold).monospacedDigit()).frame(minWidth: 96)
+                Button { display.stepMinutes(1) } label: { Image(systemName: "plus").frame(width: 44, height: 36) }
+                    .disabled(display.vectorMinutes >= (OwnShipDisplayPrefs.minuteChoices.last ?? 30))
+                Button { display.straightVector.toggle() } label: {
+                    Text(display.straightVector ? "直线 ✓" : "直线").font(.caption.weight(.semibold)).frame(minWidth: 44, minHeight: 36)
+                }
+                Spacer(minLength: 0)
+            }
+            .buttonStyle(.bordered).controlSize(.small)
+            Text(berth
+                 ? "线长 = \(mins) 分钟航程｜刻度每 30 秒｜红 = 向左舷（短划线），绿 = 向右舷（点线）｜圆点 首大 中 尾小｜橙色十字 = 支点"
+                 : "线长 = \(mins) 分钟航程｜刻度每 1 分钟（粗 = 6 分钟）｜红 = 向左（短划线），绿 = 向右（点线）")
+                .font(.caption2).foregroundStyle(.secondary)
+            if let n = vectorNotice { Text(n).font(.caption2.weight(.semibold)).foregroundStyle(.orange) }
+        }
+        .padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8)).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// 矢量降级提示：ROT 过旧 / 快速转向时改直线，助泊无旋转数据时不画首中尾弧线。
+    private var vectorNotice: String? {
+        guard let i = ownInfo else { return nil }
+        switch i.straightReason {
+        case .rotStale?: return "ROT 过旧（超过 15 秒）：矢量改直线"
+        case .fastTurn?: return "快速转向（ROT ±127）：无定量，矢量改直线"
+        default: break
+        }
+        if i.berth && !i.hasBodyVectors { return "无旋转趋势或 ROT 不可用：不画首 / 中 / 尾预测弧线" }
+        return nil
     }
 
     private var readout: some View {

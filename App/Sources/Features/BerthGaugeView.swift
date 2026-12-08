@@ -85,6 +85,8 @@ struct BerthGaugeView: View {
                     Text(String(format: "纵向 %+.0f cm/s", r.longitudinalSpeed * 100))
                     Text("不含流").foregroundStyle(.secondary)
                 }.font(.callout.monospacedDigit())
+                if let i = ev.input, let p = pivotLine(i) { Text(p).font(.caption.monospacedDigit()).foregroundStyle(Color(pal.caution)) }
+                Text(checkLine).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
             }
         }
         .padding(10)
@@ -109,6 +111,24 @@ struct BerthGaugeView: View {
                 if let s = k.approachSigma { Text(String(format: "±%.0f", s * 100)).font(.caption2).foregroundStyle(.secondary) }
             }.foregroundStyle(col)
         }
+    }
+
+    /// 支点（SPEC §4.2）：x = −v / r（相对天线），仅 |ROT| ≥ 2°/min 且 ROT 时龄 ≤ 15 s；远在船体之外（近乎平移）时只提示。
+    private func pivotLine(_ i: BerthInput) -> String? {
+        guard case .degPerMin(let d)? = i.rot, abs(d) >= TrendTracker.turnEnter, let h = i.headingDeg,
+              OwnShipGraphics.usableROT(d, ageSeconds: model.snapshot.rot?.ageSeconds) != nil else { return nil }
+        let k = ShipKinematics(sogKnots: i.sogKnots, cogDeg: i.cogDeg, headingDeg: h, rotDegPerMin: d)
+        guard let x = k.pivotX, abs(x) <= OwnShipGraphics.pivotRangeFactor * max(i.dims.length, 60) else { return "支点：远在船体之外（近乎平移）" }
+        let aft = i.dims.toBow - x
+        if aft < 0 { return String(format: "支点：船首之前 %.0f m（船外）", -aft) }
+        if aft > i.dims.length { return String(format: "支点：船尾之后 %.0f m（船外）", aft - i.dims.length) }
+        return String(format: "支点：距船首 %.0f m（%.0f%% 船长）", aft, aft / i.dims.length * 100)
+    }
+
+    /// 预测校核：N 秒前的预测与现在的实际比较（越小说明 ROT / 艏向 / 航速越可信）。
+    private var checkLine: String {
+        guard let s = model.predictionSummary else { return "预测校核：采集中（需在移动或转向，约需 3 次预测到期）" }
+        return String(format: "预测校核（%.0f 秒）：位置误差 %.1f m｜艏向误差 %.1f°（近 %d 次平均）", s.horizon, s.meanPositionError, s.meanHeadingError, s.count)
     }
 
     /// 本船尺寸来源角标；「默认」= 演示船值，橙色警示（关键点距离由尺寸推算）。

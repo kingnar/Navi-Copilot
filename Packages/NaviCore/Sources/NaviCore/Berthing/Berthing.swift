@@ -80,27 +80,24 @@ public enum Berthing {
         let frame = LocalFrame(lat0: inp.lat, lon0: inp.lon)
         let psi = hdg * .pi / 180, s = sin(psi), c = cos(psi)
 
-        // 天线速度（船体系）
-        let sog = inp.sogKnots * Units.mpsPerKnot, rel = (inp.cogDeg - hdg) * .pi / 180
-        let u = sog * cos(rel), v = sog * sin(rel)
-        var r = 0.0
+        // 运动学（唯一实现：ShipKinematics）；无 ROT / 快速转向时 r = 0 并标注降级
+        var rotDeg: Double?
         var degr: BerthDegradation?
         switch inp.rot {
-        case .degPerMin(let d)?: r = d * .pi / 10800
+        case .degPerMin(let d)?: rotDeg = d
         case .fastTurn?: degr = .fastTurn
         case nil: degr = .noROT
         }
+        let kin = ShipKinematics(sogKnots: inp.sogKnots, cogDeg: inp.cogDeg, headingDeg: hdg, rotDegPerMin: rotDeg)
         let sigmaR = inp.rotSigmaDegPerMin.map { $0 * .pi / 10800 }
 
         var out: [KeyPointResult] = []
         var dir = Vec2(0, 1), lineHitOK = false
         for (id, x, y) in bodyPoints(inp.dims) {
-            let pos = Vec2(x * s + y * c, x * c - y * s)
+            let pos = kin.offset(x: x, y: y)
             guard let sd = line.signedDistance(from: pos, in: frame) else { continue }
             lineHitOK = true
-            let (uP, vP) = ShipVectors.pointVelocity(u: u, v: v, r: r, x: x, y: y)
-            let ve = uP * s + vP * c, vn = uP * c - vP * s
-            out.append(KeyPointResult(id: id, distance: sd.d, approachSpeed: -(Vec2(ve, vn).dot(sd.normal)),
+            out.append(KeyPointResult(id: id, distance: sd.d, approachSpeed: -(kin.velocity(x: x, y: y).dot(sd.normal)),
                                       approachSigma: sigmaR.map { abs(x) * $0 }, position: pos))
             if id == .bow { dir = sd.dir }
         }
@@ -111,8 +108,7 @@ public enum Berthing {
         let cosA = min(1, abs(h.dot(dir)))
         let angle = acos(cosA) * 180 / .pi
         // 天线速度沿线段分量
-        let antE = u * s + v * c, antN = u * c - v * s
-        let lon = Vec2(antE, antN).dot(h.dot(dir) >= 0 ? dir : dir * -1)   // 与绘线方向无关：正 = 沿艏向一侧（审 P04）
+        let lon = kin.velocity(x: 0, y: 0).dot(h.dot(dir) >= 0 ? dir : dir * -1)   // 与绘线方向无关：正 = 沿艏向一侧（审 P04）
 
         // 告警：越线最严重；否则按速度限值比较
         var alert = BerthAlert.ok
@@ -148,19 +144,10 @@ public enum Berthing {
     /// 恒 (u, v, r) 船体系解析圆弧：返回 t 秒后船体四角（ENU，相对当前天线）。`.fastTurn` / 无 ROT 时 r = 0。
     public static func predictHull(_ inp: BerthInput, after t: Double) -> [Vec2] {
         guard let hdg = inp.headingDeg else { return [] }
-        let psi = hdg * .pi / 180
-        let sog = inp.sogKnots * Units.mpsPerKnot, rel = (inp.cogDeg - hdg) * .pi / 180
-        let u = sog * cos(rel), v = sog * sin(rel)
-        var r = 0.0
-        if case .degPerMin(let d)? = inp.rot { r = d * .pi / 10800 }
-        let e: Double, n: Double
-        if abs(r) < 1e-9 {
-            e = (u * sin(psi) + v * cos(psi)) * t; n = (u * cos(psi) - v * sin(psi)) * t
-        } else {
-            let p1 = psi + r * t
-            e = (u * (cos(psi) - cos(p1)) + v * (sin(p1) - sin(psi))) / r
-            n = (u * (sin(p1) - sin(psi)) - v * (cos(psi) - cos(p1))) / r
-        }
-        return ShipGeometry.hull(ref: Vec2(e, n), headingDeg: (psi + r * t) * 180 / .pi, dims: inp.dims)
+        var rotDeg: Double?
+        if case .degPerMin(let d)? = inp.rot { rotDeg = d }
+        let kin = ShipKinematics(sogKnots: inp.sogKnots, cogDeg: inp.cogDeg, headingDeg: hdg, rotDegPerMin: rotDeg)
+        let d = kin.displacement(after: t)
+        return ShipGeometry.hull(ref: d, headingDeg: kin.heading(after: t), dims: inp.dims)
     }
 }
