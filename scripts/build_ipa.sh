@@ -44,4 +44,4 @@ mkdir -p "$STAGE/Payload"
 ditto "$APP" "$STAGE/Payload/NaviCopilot.app"
 (cd "$STAGE" && zip -qry -X "../$(basename "$OUT")" Payload)
 [[ -d "$ARCHIVE/dSYMs" ]] && ditto "$ARCHIVE/dSYMs" "build/dSYMs-${VER}"
-echo "[build_ipa] 产出：$OUT（$(du -h "$OUT" | cut -f1)）"
+echo "[build_ipa] 产出：${OUT}（$(du -h "$OUT" | cut -f1)）"

@@ -5,8 +5,8 @@ public struct GeoPoint: Codable, Sendable, Equatable {
     public init(lat: Double, lon: Double) { self.lat = lat; self.lon = lon }
 }
 
-/// 泊位线类型：SIDE = 沿舷靠泊线；END = 艏前 / 艉后限制线。
-public enum BerthLineKind: String, Codable, Sendable { case side, end }
+/// 泊位线类型：SIDE = 沿舷靠泊线；END = 艏前 / 艉后限制线；CENTERLINE = 船闸 / 航道中心线。
+public enum BerthLineKind: String, Codable, Sendable { case side, end, centerline }
 
 /// 泊位线：折线 + 建线时固定的「水域侧」。
 /// `waterSide` 取 +1：水域在折线前进方向的左侧；−1：右侧。之后不随任何点位改变（SPEC §2），可手动翻转。
@@ -81,5 +81,44 @@ public struct BerthLine: Codable, Sendable, Equatable, Identifiable {
         }
         let sign = (p - h.q).dot(n) >= 0 ? 1.0 : -1.0
         return (sign * mag, h.dir, n, h.q)
+    }
+
+    // MARK: 导入与 STS 动态生成
+
+    /// 从 GPX 航迹/航线导出文件还原泊位线（兼容 `BerthStore.gpx()` 及标准 GPX `<trk>`/`<rte>`）。
+    public static func fromGPX(_ data: Data, waterPoint: GeoPoint? = nil) throws -> [BerthLine] {
+        let routes = try RouteImporter.parse(data, fileName: "berths")
+        return routes.compactMap { r -> BerthLine? in
+            let pts = r.points.map { GeoPoint(lat: $0.lat, lon: $0.lon) }
+            guard pts.count >= 2 else { return nil }
+            let kind: BerthLineKind = r.name.localizedCaseInsensitiveContains("end") ? .end : (r.name.localizedCaseInsensitiveContains("center") ? .centerline : .side)
+            if let wp = waterPoint {
+                return BerthLine.make(name: r.name, kind: kind, points: pts, waterPoint: wp)
+            }
+            return BerthLine(name: r.name, kind: kind, points: pts, waterSide: 1)
+        }
+    }
+
+    /// 根据选中 AIS 目标船生成 STS 动态并靠泊位线（沿着目标船邻接本船一侧从船尾延伸至船首，外延两端各 0.1 nm 方便对位）。
+    public static func fromSTS(target: AISTarget, ownLat: Double, ownLon: Double) -> BerthLine? {
+        guard let tLat = target.lat, let tLon = target.lon,
+              let hdg = target.headingDeg ?? target.cogDeg,
+              let dims = target.dims, dims.isValid else { return nil }
+        let f = LocalFrame(lat0: tLat, lon0: tLon)
+        let ownENU = f.toENU(lat: ownLat, lon: ownLon)
+        let psi = hdg * .pi / 180
+        let fwd = Vec2(sin(psi), cos(psi))
+        let stbd = Vec2(sin(psi + .pi / 2), cos(psi + .pi / 2))
+        // 判断本船在目标船右舷还是左舷
+        let isOwnOnStbd = ownENU.dot(stbd) >= 0
+        let sideOffset = isOwnOnStbd ? dims.toStarboard : -dims.toPort
+        let ext = 185.2 // 两端外延 0.1 nm
+        let pStern = fwd * (-(dims.toStern + ext)) + stbd * sideOffset
+        let pBow = fwd * (dims.toBow + ext) + stbd * sideOffset
+        let g1 = f.toLatLon(pStern), g2 = f.toLatLon(pBow)
+        let label = "STS·\(target.name ?? String(target.mmsi))"
+        return BerthLine.make(name: label, kind: .side,
+                              points: [GeoPoint(lat: g1.lat, lon: g1.lon), GeoPoint(lat: g2.lat, lon: g2.lon)],
+                              waterPoint: GeoPoint(lat: ownLat, lon: ownLon))
     }
 }

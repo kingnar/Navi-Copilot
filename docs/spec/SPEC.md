@@ -78,6 +78,13 @@
 - **AIS 目标矢量**：与本船统一使用全局矢量时间 T，覆盖 `.safe` 以上且 SOG ≥ 0.5 kn 的目标。
 - **支点与预测校核**：|ROT| ≥ 1°/min 且 |x| ≤ 2·max(船长, 60 m) 时画支点十字；每 5 s 校核 N 秒（15/30/60）后位置与艏向误差。
 
+## 4.3 竞品全量对标加固与扩展规格（v0.9.17，阈值待实录标定）
+- **磁航向彻底隔离与跨源参考点折算**：`HDM` 一律不进真艏向融合（仅监视页显示）；`HDG` 仅在本句自身具备有效磁差时换算；`ZDA` 与本机 UTC 偏差 > 10 s 时停用 VDO `stampAge` 扣减并告警。位置与速度分属不同天线时按刚体转动 $\vec{v}_P = \vec{v}_V + \vec{\omega}\times\Delta\vec{r}$ 折算。
+- **物理时钟倍速回放与日志轮转**：回放以 `RecordLine.monotonic` 驱动仿真时钟，非 1× 倍速静默 ROT 滴答声；录制支持 20 MB 分卷、30 天自动清理与导出前敏感位置/MMSI 提示。
+- **AIS 与 NMEA 扩展**：补齐 AIS Type 4（基站）、9（SAR 航空器整节速度）、14（安全广播）、21（实体/虚拟航标 AtoN 及 `offPosition` 标志）；NMEA 补齐 `ZDA`、`GST`、`VBW`，支持 BLE（`0xFFE1`/NUS）与第二路并发 `Extra` 源。
+- **操纵与靠泊增强**：扫海宽度 $W_{\text{eff}} = L|\sin\beta| + B|\cos\beta|$（上限 6 min）；试验 ROT（±30°/min，SOG ≥ 1 kn 时显示转弯半径 $R=V/|\omega|$）；停船估算（60 s 滑窗回归，减速度 ≤ -0.25 kn/min 时输出 TTS/DTS）；靠泊关键点支持 15% 肩点/四角切换、250 m / 30° 自动优选泊位线、Centerline（≤ 100 m）、STS 动态并靠、GPX 双向导入导出及 `cm/s | m/s | kn` 切换；航线支持 Wheel-Over Line（转向角 ≥ 15° 且来向航段 ≥ 4·LOA）；支持锚泊值班（船首外推抛锚点 + 摆动/警戒圈）。
+- **S-57 与潮汐安全门**：水深面同时着色 `DEPARE` 与 `DRGARE`（疏浚区），补全 `SLCONS`/`BERTHS`/`FAIRWY`/`BRIDGE`/`RESARE`/AtoN 渲染，支持点击查物标及 `SLCONS` 2.5 m 共线简化提泊位线；官方 485 站潮汐仅走自有新加坡中转 + 本地缓存（已停用客户端直连 NMDIS 网页抓取），`ukcDatumSignature` 切港/切源/切图幅自动复位且未更新 `.001+` 图幅禁算 UKC。
+
 ## 5. 待办（后续里程碑回填）
 NMEA/AIS 语句规格、滤波参数、CPA 规则、潮汐 / UKC 规则、S-57 解析细则见 `HANDOFF.md` 指向的方案；落地时逐节搬入本文件并配单测编号。
 

@@ -1,10 +1,26 @@
 import Foundation
 
+public struct TargetTrailPoint: Sendable, Equatable {
+    public var lat: Double
+    public var lon: Double
+    public var t: Double
+    public init(lat: Double, lon: Double, t: Double) { self.lat = lat; self.lon = lon; self.t = t }
+}
+
+public enum TargetCategory: String, Sendable, Equatable {
+    case vessel, baseStation, sarAircraft, aton
+}
+
 public struct AISTarget: Sendable, Equatable, Identifiable {
     public var id: Int { mmsi }
     public var mmsi: Int
+    public var category: TargetCategory = .vessel
     public var isClassB = false
     public var name: String?
+    public var callsign: String?
+    public var imo: Int?
+    public var draughtMetres: Double?
+    public var destination: String?
     public var shipType: Int?
     public var dims: ShipDimensions?
     public var lat: Double?
@@ -17,6 +33,14 @@ public struct AISTarget: Sendable, Equatable, Identifiable {
     public var lastSeen: Double
     /// 连续「低速」位置报告次数（SOG < 0.3 kn），用于系泊判定。
     public var slowCount = 0
+    /// AtoN 专用字段（Type 21）。
+    public var atonType: Int?
+    public var virtualAton = false
+    public var offPosition = false
+    /// SAR 航空器高度（m）。
+    public var altitudeMeters: Int?
+    /// 最近 30 点短期尾迹（移动 ≥ 40 m 或 ≥ 60 s 才追加）。
+    public var trail: [TargetTrailPoint] = []
 
     public var motion: MotionState? {
         guard let lat, let lon else { return nil }
@@ -57,6 +81,8 @@ public struct AISTargetStore: Sendable {
     public private(set) var ignoredOwnReports = 0
     /// 本船静态信息（收到本船类型 5 / 19 / 24 或 `$--SSD` / `$--VSD` 后即逐步充实）。
     public private(set) var ownStatic: OwnStatic?
+    /// 最近收到的 AIS Type 14 安全广播电文（最多保留 20 条）。
+    public private(set) var safetyMessages: [(mmsi: Int, text: String, at: Double)] = []
     private var pendingSSD: NMEAData.SSD?
     private var pendingVSD: NMEAData.VSD?
 
@@ -100,6 +126,7 @@ public struct AISTargetStore: Sendable {
         tg.lastSeen = t
         switch msg {
         case .position(let p):
+            tg.category = .vessel
             tg.isClassB = (p.type == 18)
             if let la = p.latitude, let lo = p.longitude {
                 tg.lat = la; tg.lon = lo; tg.lastPositionAt = t
@@ -107,19 +134,47 @@ public struct AISTargetStore: Sendable {
                 tg.headingDeg = p.heading.map(Double.init)
                 if let st = p.navStatus { tg.navStatus = st }
                 if let s = p.sogKnots, s < 0.3 { tg.slowCount += 1 } else { tg.slowCount = 0 }
+                Self.appendTrail(to: &tg, lat: la, lon: lo, at: t)
             }
+        case .baseStation(let b):
+            tg.category = .baseStation
+            if let la = b.latitude, let lo = b.longitude {
+                tg.lat = la; tg.lon = lo; tg.lastPositionAt = t
+            }
+            tg.name = tg.name ?? "基站 \(b.mmsi)"
+        case .sarAircraft(let s):
+            tg.category = .sarAircraft
+            tg.altitudeMeters = s.altitudeMeters
+            if let la = s.latitude, let lo = s.longitude {
+                tg.lat = la; tg.lon = lo; tg.lastPositionAt = t
+                tg.sogKnots = s.sogKnots.map(Double.init)
+                tg.cogDeg = s.cog
+                Self.appendTrail(to: &tg, lat: la, lon: lo, at: t)
+            }
+            tg.name = tg.name ?? "SAR \(s.mmsi)"
+        case .safetyBroadcast(let txt):
+            safetyMessages.append((mmsi: txt.mmsi, text: txt.text, at: t))
+            if safetyMessages.count > 20 { safetyMessages.removeFirst(safetyMessages.count - 20) }
+            return
         case .staticVoyage(let s):
+            tg.category = .vessel
             tg.name = s.shipName.nonEmpty ?? tg.name
+            tg.callsign = s.callsign.nonEmpty ?? tg.callsign
+            tg.imo = s.imo > 0 ? s.imo : tg.imo
+            tg.draughtMetres = s.draughtDecimetres > 0 ? Double(s.draughtDecimetres) / 10 : tg.draughtMetres
+            tg.destination = s.destination.nonEmpty ?? tg.destination
             tg.shipType = s.shipType
             if s.lengthMetres != nil { tg.dims = ShipDimensions(toBow: Double(s.toBow), toStern: Double(s.toStern),
                                                                 toPort: Double(s.toPort), toStarboard: Double(s.toStarboard)) }
         case .classBExtended(let e):
+            tg.category = .vessel
             tg.isClassB = true
             let p = e.position
             if let la = p.latitude, let lo = p.longitude {
                 tg.lat = la; tg.lon = lo; tg.lastPositionAt = t
                 tg.sogKnots = p.sogKnots; tg.cogDeg = p.cog
                 tg.headingDeg = p.heading.map(Double.init)
+                Self.appendTrail(to: &tg, lat: la, lon: lo, at: t)
             }
             tg.name = e.shipName.nonEmpty ?? tg.name
             tg.shipType = e.shipType
@@ -127,19 +182,44 @@ public struct AISTargetStore: Sendable {
                 tg.dims = ShipDimensions(toBow: Double(e.toBow), toStern: Double(e.toStern),
                                          toPort: Double(e.toPort), toStarboard: Double(e.toStarboard))
             }
+        case .aton(let a):
+            tg.category = .aton
+            tg.atonType = a.atonType
+            tg.virtualAton = a.virtualAton
+            tg.offPosition = a.offPosition
+            tg.name = a.name.nonEmpty ?? tg.name ?? "航标 \(a.mmsi)"
+            if let la = a.latitude, let lo = a.longitude {
+                tg.lat = la; tg.lon = lo; tg.lastPositionAt = t
+            }
+            if a.toBow + a.toStern > 0, a.toPort + a.toStarboard > 0 {
+                tg.dims = ShipDimensions(toBow: Double(a.toBow), toStern: Double(a.toStern),
+                                         toPort: Double(a.toPort), toStarboard: Double(a.toStarboard))
+            }
         case .classBStatic(let b):
+            tg.category = .vessel
             tg.isClassB = true
             if let n = b.shipName?.nonEmpty { tg.name = n }
+            if let c = b.callsign?.nonEmpty { tg.callsign = c }
             if let ty = b.shipType { tg.shipType = ty }
             if let bow = b.toBow, let st = b.toStern, let po = b.toPort, let sb = b.toStarboard, bow + st > 0 {
                 tg.dims = ShipDimensions(toBow: Double(bow), toStern: Double(st), toPort: Double(po), toStarboard: Double(sb))
             }
         case .longRange(let l):
+            tg.category = .vessel
             if tg.lastPositionAt == nil, let la = l.latitude, let lo = l.longitude {
                 tg.lat = la; tg.lon = lo; tg.lastPositionAt = t
             }
         }
         targets[msg.mmsi] = tg
+    }
+
+    private static func appendTrail(to tg: inout AISTarget, lat: Double, lon: Double, at t: Double) {
+        if let last = tg.trail.last {
+            let d = Geo.distanceMeters(last.lat, last.lon, lat, lon)
+            guard d >= 40 || (t - last.t) >= 60 else { return }
+        }
+        tg.trail.append(TargetTrailPoint(lat: lat, lon: lon, t: t))
+        if tg.trail.count > 30 { tg.trail.removeFirst(tg.trail.count - 30) }
     }
 
     private mutating func mergeOwnStatic(_ msg: AISMessage, at t: Double) {
@@ -245,7 +325,7 @@ public enum RiskAssessor {
                               berthDistance: (AISTarget) -> Double? = { _ in nil },
                               config: CPAConfig = .init()) -> [TargetAssessment] {
         targets.compactMap { t in
-            guard let m = t.motion else { return nil }
+            guard t.category == .vessel || t.category == .sarAircraft, let m = t.motion else { return nil }
             let r = CPA.compute(own: own, target: m, config: config)
             let raw = CPA.level(r, config: config)
             let moored = berthMode && isMoored(t, distanceToNearestBerthLine: berthDistance(t))

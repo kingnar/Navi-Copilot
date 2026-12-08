@@ -3,16 +3,24 @@ import Foundation
 /// 解码后的 AIS 报文。数值保持原始整数（与 ITU 定义的单位一致），换算与不可用值判断由计算属性提供。
 public enum AISMessage: Equatable, Sendable {
     case position(AISPosition)            // 1/2/3/18
+    case baseStation(AISBaseStation)      // 4
     case staticVoyage(AISStatic)          // 5
+    case sarAircraft(AISSARAircraft)      // 9
+    case safetyBroadcast(AISSafetyText)   // 14
     case classBExtended(AISClassBExtended) // 19
+    case aton(AISAtoN)                    // 21
     case classBStatic(AISClassBStatic)    // 24 A/B
     case longRange(AISLongRange)          // 27
 
     public var mmsi: Int {
         switch self {
         case .position(let m): m.mmsi
+        case .baseStation(let m): m.mmsi
         case .staticVoyage(let m): m.mmsi
+        case .sarAircraft(let m): m.mmsi
+        case .safetyBroadcast(let m): m.mmsi
         case .classBExtended(let m): m.position.mmsi
+        case .aton(let m): m.mmsi
         case .classBStatic(let m): m.mmsi
         case .longRange(let m): m.mmsi
         }
@@ -106,6 +114,58 @@ public struct AISLongRange: Equatable, Sendable {
     public var latitude: Double? { latRaw == 54_600 ? nil : Double(latRaw) / 600 }
 }
 
+/// AIS 类型 4：基站报告（岸台位置与 UTC 时间参考）。
+public struct AISBaseStation: Equatable, Sendable {
+    public var mmsi: Int
+    public var year: Int
+    public var month: Int
+    public var day: Int
+    public var hour: Int
+    public var minute: Int
+    public var second: Int
+    public var lonRaw: Int
+    public var latRaw: Int
+    public var longitude: Double? { lonRaw == 108_600_000 ? nil : Double(lonRaw) / 600_000 }
+    public var latitude: Double? { latRaw == 54_600_000 ? nil : Double(latRaw) / 600_000 }
+}
+
+/// AIS 类型 9：标准 SAR 搜救航空器位置报告（注意速度单位为整节 kn，非 0.1 kn）。
+public struct AISSARAircraft: Equatable, Sendable {
+    public var mmsi: Int
+    public var altitudeMeters: Int?   // 4095 = 不可用
+    public var sogKnots: Int?         // 1023 = 不可用
+    public var lonRaw: Int
+    public var latRaw: Int
+    public var cogRaw: Int            // 0.1°；3600 = 不可用
+    public var longitude: Double? { lonRaw == 108_600_000 ? nil : Double(lonRaw) / 600_000 }
+    public var latitude: Double? { latRaw == 54_600_000 ? nil : Double(latRaw) / 600_000 }
+    public var cog: Double? { cogRaw >= 3600 ? nil : Double(cogRaw) / 10 }
+}
+
+/// AIS 类型 14：安全相关广播电文。
+public struct AISSafetyText: Equatable, Sendable {
+    public var mmsi: Int
+    public var text: String
+}
+
+/// AIS 类型 21：助航设备（AtoN）报告（含实体航标与虚拟航标、偏位标志）。
+public struct AISAtoN: Equatable, Sendable {
+    public var mmsi: Int
+    public var atonType: Int          // 0..31
+    public var name: String
+    public var accuracy: Bool
+    public var lonRaw: Int
+    public var latRaw: Int
+    public var toBow: Int
+    public var toStern: Int
+    public var toPort: Int
+    public var toStarboard: Int
+    public var offPosition: Bool
+    public var virtualAton: Bool
+    public var longitude: Double? { lonRaw == 108_600_000 ? nil : Double(lonRaw) / 600_000 }
+    public var latitude: Double? { latRaw == 54_600_000 ? nil : Double(latRaw) / 600_000 }
+}
+
 public enum AISDecoder {
     /// 载荷长度不足、类型不支持时返回 nil（不抛错，未支持类型由上层计数）。
     public static func decode(_ bits: AISBits) -> AISMessage? {
@@ -120,6 +180,18 @@ public enum AISDecoder {
             return .position(.init(type: type, repeatIndicator: rep, mmsi: mmsi, navStatus: st, rotRaw: rot,
                                    sogRaw: sog, accuracy: acc, lonRaw: lon, latRaw: lat, cogRaw: cog,
                                    headingRaw: hdg, second: sec))
+        case 9:
+            guard bits.count >= 168,
+                  let alt = bits.uint(38, 12), let sog = bits.uint(50, 10),
+                  let lon = bits.int(61, 28), let lat = bits.int(89, 27), let cog = bits.uint(116, 12)
+            else { return nil }
+            return .sarAircraft(.init(mmsi: mmsi, altitudeMeters: alt == 4095 ? nil : alt,
+                                      sogKnots: sog == 1023 ? nil : sog, lonRaw: lon, latRaw: lat, cogRaw: cog))
+        case 14:
+            guard bits.count >= 46 else { return nil }
+            let chars = (bits.count - 40) / 6
+            let msgText = chars > 0 ? (bits.text(40, chars: chars) ?? "") : ""
+            return .safetyBroadcast(.init(mmsi: mmsi, text: msgText))
         case 18:
             guard bits.count >= 168,
                   let sog = bits.uint(46, 10), let acc = bits.flag(56), let lon = bits.int(57, 28),
@@ -129,6 +201,13 @@ public enum AISDecoder {
             return .position(.init(type: type, repeatIndicator: rep, mmsi: mmsi, navStatus: nil, rotRaw: nil,
                                    sogRaw: sog, accuracy: acc, lonRaw: lon, latRaw: lat, cogRaw: cog,
                                    headingRaw: hdg, second: sec))
+        case 4:
+            guard bits.count >= 168,
+                  let yr = bits.uint(38, 14), let mo = bits.uint(52, 4), let dy = bits.uint(56, 5),
+                  let hr = bits.uint(61, 5), let mn = bits.uint(66, 6), let sc = bits.uint(72, 6),
+                  let lon = bits.int(79, 28), let lat = bits.int(107, 27)
+            else { return nil }
+            return .baseStation(.init(mmsi: mmsi, year: yr, month: mo, day: dy, hour: hr, minute: mn, second: sc, lonRaw: lon, latRaw: lat))
         case 5:
             guard bits.count >= 422,
                   let imo = bits.uint(40, 30), let call = bits.text(70, chars: 7), let name = bits.text(112, chars: 20),
@@ -152,6 +231,24 @@ public enum AISDecoder {
                                   headingRaw: hdg, second: sec)
             return .classBExtended(.init(position: pos, shipName: name, shipType: stype,
                                          toBow: bow, toStern: stern, toPort: port, toStarboard: stbd))
+        case 21:
+            guard bits.count >= 272,
+                  let aidType = bits.uint(38, 5), let baseName = bits.text(43, chars: 20),
+                  let acc = bits.flag(163), let lon = bits.int(164, 28), let lat = bits.int(192, 27),
+                  let bow = bits.uint(219, 9), let stern = bits.uint(228, 9),
+                  let port = bits.uint(237, 6), let stbd = bits.uint(243, 6),
+                  let offPos = bits.flag(259), let virt = bits.flag(269)
+            else { return nil }
+            var fullName = baseName
+            if bits.count > 272 {
+                let extChars = min(14, (bits.count - 272) / 6)
+                if extChars > 0, let ext = bits.text(272, chars: extChars), !ext.isEmpty {
+                    fullName += ext
+                }
+            }
+            return .aton(.init(mmsi: mmsi, atonType: aidType, name: fullName, accuracy: acc, lonRaw: lon, latRaw: lat,
+                               toBow: bow, toStern: stern, toPort: port, toStarboard: stbd,
+                               offPosition: offPos, virtualAton: virt))
         case 24:
             guard let part = bits.uint(38, 2) else { return nil }
             if part == 0 {

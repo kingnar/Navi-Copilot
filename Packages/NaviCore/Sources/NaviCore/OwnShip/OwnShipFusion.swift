@@ -70,6 +70,11 @@ public struct OwnShipSnapshot: Sendable, Equatable {
     /// 最新新鲜 GNSS 与 AIS VDO 位置（供双天线体轴偏移实时估计）。
     public var latestGNSSPosition: Position?
     public var latestAISPosition: Position?
+    /// 最新未进融合的磁航向参考（HDM，供监视页展示）。
+    public var latestMagneticHeading: Double?
+    /// 本机 UTC 墙钟与 ZDA UTC 偏差（秒）；超过 10 s 时自动停用 VDO 秒戳扣减并提示。
+    public var clockSkewSeconds: Double?
+    public var clockSkewWarning: Bool { (clockSkewSeconds ?? 0) > 10.0 }
     public init() {}
 }
 
@@ -98,8 +103,9 @@ public struct OwnShipFusion: Sendable {
     private var kalmanSource = ""
     private var velocityFilters: [Origin: VelocityFilter] = [:]
     private var posOLS = PositionVelocityOLS()
-    private var lastMagVariation: Double?
+    private var lastMagHeading: Double?
     private var lastGNSSQuality: String?
+    private var lastClockSkewSeconds: Double?
     public private(set) var rejectedInvalid = 0
 
     public init(config: FusionConfig = .init()) {
@@ -109,7 +115,7 @@ public struct OwnShipFusion: Sendable {
 
     // MARK: 输入
 
-    public mutating func ingest(_ d: NMEAData, source: String, at arrival: Double) {
+    public mutating func ingest(_ d: NMEAData, source: String, at arrival: Double, utcNow: Double? = nil) {
         let t = arrival - max(0, config.sourceDelay[source] ?? 0)
         switch d {
         case .gga(let g):
@@ -128,7 +134,6 @@ public struct OwnShipFusion: Sendable {
             posOLS.add(lat: la, lon: lo, at: t)
         case .rmc(let r):
             guard r.valid, let la = r.latitude, let lo = r.longitude else { rejectedInvalid += 1; return }
-            if let mv = r.magneticVariation { lastMagVariation = mv }
             put(&positions, .gnss, Position(latitude: la, longitude: lo), t, source)
             posOLS.add(lat: la, lon: lo, at: t)
             putFilteredVelocity(origin: .gnss, sogKnots: r.sogKnots, cogTrue: r.cogTrue, t: t, source: source)
@@ -142,13 +147,18 @@ public struct OwnShipFusion: Sendable {
             guard h.valid, let hd = h.headingTrue else { rejectedInvalid += 1; return }
             ingestHeading(hd, .nmeaHeading, source, t)
         case .hdg(let h):
-            if let mv = h.variation { lastMagVariation = mv }
-            guard let hd = h.headingTrue(fallbackVariation: lastMagVariation) else { rejectedInvalid += 1; return }
+            // 仅当本句自带有效磁差时才换算真艏向；无磁差按磁航向隔离（FMEA #5）
+            if let mh = h.magneticHeading { lastMagHeading = mh }
+            guard let hd = h.strictHeadingTrue else { rejectedInvalid += 1; return }
             ingestHeading(hd, .nmeaHeading, source, t)
         case .hdm(let h):
-            guard let hd = h.headingTrue(variation: lastMagVariation) else { rejectedInvalid += 1; return }
-            ingestHeading(hd, .nmeaHeading, source, t)
-        case .vhw, .gst, .ssd, .vsd, .dpt, .dbt, .mwv, .rsa:
+            // HDM 一律不入真艏向融合（FMEA #5），仅记录磁航向供监视页显示
+            if let mh = h.magneticHeading { lastMagHeading = mh }
+        case .zda(let z):
+            if let uNow = utcNow, let zUnix = z.unixSeconds {
+                lastClockSkewSeconds = abs(uNow - zUnix)
+            }
+        case .vhw, .gst, .ssd, .vsd, .dpt, .dbt, .mwv, .rsa, .vbw:
             break    // 静态 / 精度 / 船桥辅助传感器由上层单独分流
         case .rot(let r):
             guard r.valid, let v = r.degPerMin else { rejectedInvalid += 1; return }
@@ -163,7 +173,9 @@ public struct OwnShipFusion: Sendable {
     /// `utcNow`：到达时的 UTC 墙钟（自 1970 起的秒）。给出时用报文的 UTC 秒戳估计报告已「老」了多久并从观测时刻里扣掉；
     /// 回放等没有可信墙钟的场合传 nil。
     public mutating func ingest(ownAIS p: AISPosition, source: String, at arrival: Double, utcNow: Double? = nil) {
-        let t = arrival - max(0, config.sourceDelay[source] ?? 0) - Self.stampAge(second: p.second, utcNow: utcNow, limit: config.maxStampAge)
+        let allowStampAge = (lastClockSkewSeconds ?? 0) <= 10.0
+        let ageCorrection = allowStampAge ? Self.stampAge(second: p.second, utcNow: utcNow, limit: config.maxStampAge) : 0
+        let t = arrival - max(0, config.sourceDelay[source] ?? 0) - ageCorrection
         if let la = p.latitude, let lo = p.longitude {
             put(&positions, .ownAIS, Position(latitude: la, longitude: lo), t, source)
         } else { rejectedInvalid += 1 }
@@ -190,6 +202,8 @@ public struct OwnShipFusion: Sendable {
     public func snapshot(at now: Double) -> OwnShipSnapshot {
         var s = OwnShipSnapshot()
         s.position = pick(positions, .position, now)
+        s.latestMagneticHeading = lastMagHeading
+        s.clockSkewSeconds = lastClockSkewSeconds
         if s.position?.origin == .gnss { s.gnssQuality = lastGNSSQuality }
         if let gp = positions[.gnss], now - gp.t <= Freshness.threshold(isVDO: false, medianInterval: gp.median) {
             s.latestGNSSPosition = gp.value

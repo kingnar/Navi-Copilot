@@ -87,4 +87,29 @@ public struct ShipKinematics: Sendable, Equatable {
         return Vec2((u * (cos(psi) - cos(p1)) + v * (sin(p1) - sin(psi))) / r,
                     (u * (sin(p1) - sin(psi)) - v * (cos(psi) - cos(p1))) / r)
     }
+
+    /// 跨源位置与速度天线刚体运动学折算（F-03）：
+    /// 当位置源天线 `posDims` 与速度源天线 `velDims` 不在同一点（船长/船宽一致但天线距船首/左舷不同）时，
+    /// 将速度源测得的 `(sogKnots, cogDeg)` 按刚体转动 `v_P = v_V + ω × Δr` 折算到位置参考天线。
+    public static func translateVelocity(
+        sogKnots: Double,
+        cogDeg: Double,
+        headingDeg: Double?,
+        rotDegPerMin: Double?,
+        fromVelDims: ShipDimensions,
+        toPosDims: ShipDimensions
+    ) -> (sogKnots: Double, cogDeg: Double, translated: Bool) {
+        // 两套天线在船体中的相对位置差：Δx = pos.toStern - vel.toStern（向前为正），Δy = pos.toPort - vel.toPort（向右舷为正）
+        let dx = toPosDims.toStern - fromVelDims.toStern
+        let dy = toPosDims.toPort - fromVelDims.toPort
+        guard abs(dx) > 0.5 || abs(dy) > 0.5 else { return (sogKnots, cogDeg, false) }
+        guard let hdg = headingDeg, let rot = rotDegPerMin else { return (sogKnots, cogDeg, false) }
+        let kin = ShipKinematics(sogKnots: sogKnots, cogDeg: cogDeg, headingDeg: hdg, rotDegPerMin: rot)
+        let pv = kin.bodyVelocity(x: dx, y: dy)
+        let enuV = Self.enu(u: pv.u, v: pv.v, psi: kin.psi)
+        let spd = enuV.length / Units.mpsPerKnot
+        var cog = atan2(enuV.e, enuV.n) * 180 / .pi
+        if cog < 0 { cog += 360 }
+        return (spd, spd < 0.01 ? cogDeg : cog, true)
+    }
 }

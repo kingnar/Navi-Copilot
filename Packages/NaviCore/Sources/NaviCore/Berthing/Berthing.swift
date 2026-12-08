@@ -67,16 +67,22 @@ public struct BerthAlertConfig: Sendable, Equatable {
     public func limit(at d: Double) -> Double { max(baseLimit, min(cap, baseLimit + slope * max(0, d))) }
 }
 
+public enum KeyPointMode: String, Codable, Sendable, CaseIterable {
+    case shoulder15
+    case corners
+}
+
 public enum Berthing {
-    /// 六个关键点在船体系（x 向前、y 向右舷）相对天线的位置：船首、船尾及距首尾 15% 的四个肩点。
-    public static func bodyPoints(_ d: ShipDimensions) -> [(KeyPointID, Double, Double)] {
-        let xb = d.toBow - 0.15 * d.length, xs = -d.toStern + 0.15 * d.length
+    /// 六个关键点在船体系（x 向前、y 向右舷）相对天线的位置：船首、船尾及 4 个肩点（15% 内缩或矩形四角）。
+    public static func bodyPoints(_ d: ShipDimensions, mode: KeyPointMode = .shoulder15) -> [(KeyPointID, Double, Double)] {
+        let inset = mode == .shoulder15 ? 0.15 * d.length : 0.0
+        let xb = d.toBow - inset, xs = -d.toStern + inset
         return [(.bow, d.toBow, 0), (.stern, -d.toStern, 0),
                 (.bowPort, xb, -d.toPort), (.bowStarboard, xb, d.toStarboard),
                 (.sternPort, xs, -d.toPort), (.sternStarboard, xs, d.toStarboard)]
     }
 
-    public static func evaluate(_ inp: BerthInput, line: BerthLine, config: BerthAlertConfig = BerthAlertConfig()) -> BerthResult? {
+    public static func evaluate(_ inp: BerthInput, line: BerthLine, config: BerthAlertConfig = BerthAlertConfig(), keyPointMode: KeyPointMode = .shoulder15) -> BerthResult? {
         guard let hdg = inp.headingDeg else { return nil }
         let frame = LocalFrame(lat0: inp.lat, lon0: inp.lon)
         let psi = hdg * .pi / 180, s = sin(psi), c = cos(psi)
@@ -94,7 +100,7 @@ public enum Berthing {
 
         var out: [KeyPointResult] = []
         var dir = Vec2(0, 1), lineHitOK = false
-        for (id, x, y) in bodyPoints(inp.dims) {
+        for (id, x, y) in bodyPoints(inp.dims, mode: keyPointMode) {
             let pos = kin.offset(x: x, y: y)
             guard let sd = line.signedDistance(from: pos, in: frame) else { continue }
             lineHitOK = true
@@ -138,6 +144,21 @@ public enum Berthing {
         return lines.min { a, b in
             abs(a.signedDistance(from: Vec2(0, 0), in: f)?.d ?? .infinity) < abs(b.signedDistance(from: Vec2(0, 0), in: f)?.d ?? .infinity)
         }
+    }
+
+    /// 码头自动优选（对标 SEAiq DockHelp）：优先选距离 < 250 m 且与本船艏向夹角 ≤ 30° 的最近线，否则回退欧氏最近线。
+    public static func preferredLine(_ lines: [BerthLine], lat: Double, lon: Double, headingDeg: Double?) -> BerthLine? {
+        guard let hdg = headingDeg else { return nearestLine(lines, lat: lat, lon: lon) }
+        let f = LocalFrame(lat0: lat, lon0: lon)
+        let psi = hdg * .pi / 180
+        let hVec = Vec2(sin(psi), cos(psi))
+        let aligned = lines.filter { ln in
+            guard let sd = ln.signedDistance(from: Vec2(0, 0), in: f) else { return false }
+            let ang = acos(min(1, abs(hVec.dot(sd.dir)))) * 180 / .pi
+            return abs(sd.d) < 250 && ang <= 30
+        }
+        if let best = nearestLine(aligned, lat: lat, lon: lon) { return best }
+        return nearestLine(lines, lat: lat, lon: lon)
     }
 
     // MARK: 轮廓预测

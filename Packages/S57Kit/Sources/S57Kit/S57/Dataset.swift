@@ -5,7 +5,11 @@ public enum S57Error: Error, Equatable {
     case unsupportedDatum(String), unsupportedTopology(Int), tooManyRecords
 }
 
-public struct Coord: Sendable, Equatable { public var lon: Double; public var lat: Double }
+public struct Coord: Sendable, Equatable {
+    public var lon: Double
+    public var lat: Double
+    public init(lon: Double, lat: Double) { self.lon = lon; self.lat = lat }
+}
 
 public enum S57Geometry: Sendable, Equatable {
     case point(Coord)

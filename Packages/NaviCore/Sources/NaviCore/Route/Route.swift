@@ -4,7 +4,11 @@ public struct Waypoint: Sendable, Equatable, Codable {
     public var name: String
     public var lat: Double
     public var lon: Double
-    public init(name: String = "", lat: Double, lon: Double) { self.name = name; self.lat = lat; self.lon = lon }
+    /// 可选计划转弯半径（海里 nm，来自 RTZ `<waypoint radius="...">` 或用户设定）。
+    public var turnRadiusNm: Double?
+    public init(name: String = "", lat: Double, lon: Double, turnRadiusNm: Double? = nil) {
+        self.name = name; self.lat = lat; self.lon = lon; self.turnRadiusNm = turnRadiusNm
+    }
 }
 
 public struct Route: Sendable, Equatable, Codable, Identifiable {
@@ -80,6 +84,7 @@ public enum RouteImporter {
         private var inPoint = false
         private var pointName = ""
         private var pointLat: Double?, pointLon: Double?
+        private var pointRadiusNm: Double?
         private var text = ""
         private var total = 0
         private var inRouteInfo = false
@@ -98,6 +103,7 @@ public enum RouteImporter {
             case "rtept", "trkpt", "waypoint":
                 guard inRoute else { return }
                 inPoint = true; pointName = a["name"] ?? ""; pointLat = a["lat"].flatMap(Double.init); pointLon = a["lon"].flatMap(Double.init)
+                pointRadiusNm = a["radius"].flatMap(Double.init)
             case "position":
                 if inPoint, let la = a["lat"].flatMap(Double.init), let lo = a["lon"].flatMap(Double.init) { pointLat = la; pointLon = lo }
             default: break
@@ -120,7 +126,8 @@ public enum RouteImporter {
                 }
                 total += 1
                 if total > RouteImporter.maxPoints { failure = .tooManyWaypoints; parser.abortParsing(); return }
-                current.append(Waypoint(name: pointName, lat: la, lon: lo))
+                current.append(Waypoint(name: pointName, lat: la, lon: lo, turnRadiusNm: pointRadiusNm))
+                pointRadiusNm = nil
             case "rte", "trkseg", "route":
                 if inRoute, current.count >= 2 {
                     routes.append(Route(name: routeName.isEmpty ? (fallbackName.isEmpty ? "航线 \(routes.count + 1)" : fallbackName) : routeName, points: current))

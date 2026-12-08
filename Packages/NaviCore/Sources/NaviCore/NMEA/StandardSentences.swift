@@ -20,6 +20,28 @@ public enum NMEAData: Equatable, Sendable {
     case dbt(DBT)
     case mwv(MWV)
     case rsa(RSA)
+    case zda(ZDA)
+    case vbw(VBW)
+
+    /// UTC 日期时间（IEC 61162-1 `$--ZDA`）：用于检测设备本机墙钟与 UTC 偏差。
+    public struct ZDA: Equatable, Sendable {
+        public var utc: String?
+        public var day: Int?
+        public var month: Int?
+        public var year: Int?
+        /// 对应 UTC 1970 秒戳（若年月日与 hhmmss 均有效）。
+        public var unixSeconds: Double?
+    }
+
+    /// 双轴对水/对地纵横向速度（IEC 61162-1 `$--VBW`）：正 = 向前 / 向右舷，单位节（kn）。
+    public struct VBW: Equatable, Sendable {
+        public var waterLongKnots: Double?
+        public var waterTransKnots: Double?
+        public var waterValid: Bool
+        public var groundLongKnots: Double?
+        public var groundTransKnots: Double?
+        public var groundValid: Bool
+    }
 
     /// 船舶静态数据（IEC 61162-1 `$--SSD`）：AIS 对 `$ECAIQ,SSD` 的即时响应。
     public struct SSD: Equatable, Sendable {
@@ -127,6 +149,11 @@ public enum NMEAData: Equatable, Sendable {
             var t = (mh + (deviation ?? 0) + v).truncatingRemainder(dividingBy: 360)
             if t < 0 { t += 360 }
             return t
+        }
+
+        /// 严格换算：仅当本句自带有效磁差（Variation）时才换算真艏向，绝不复用过期历史磁差（FMEA #5）。
+        public var strictHeadingTrue: Double? {
+            headingTrue(fallbackVariation: nil)
         }
     }
 
@@ -314,6 +341,24 @@ public enum NMEAStandardDecoder {
             let port = (f.count >= 4 && f[3] == "A") ? Double(f[2]) : nil
             guard stbd != nil || port != nil else { return nil }
             return .rsa(.init(starboardOrSingleDeg: stbd, portDeg: port))
+        case "ZDA":
+            guard f.count >= 4 else { return nil }
+            let utcStr = f[0].nonEmpty
+            let dd = Int(f[1]), mm = Int(f[2]), yy = Int(f[3])
+            let unix = parseZDAUnix(utc: utcStr, day: dd, month: mm, year: yy)
+            return .zda(.init(utc: utcStr, day: dd, month: mm, year: yy, unixSeconds: unix))
+        case "VBW":
+            guard f.count >= 6 else { return nil }
+            let wValid = f[2] == "A"
+            let gValid = f[5] == "A"
+            return .vbw(.init(
+                waterLongKnots: wValid ? Double(f[0]) : nil,
+                waterTransKnots: wValid ? Double(f[1]) : nil,
+                waterValid: wValid,
+                groundLongKnots: gValid ? Double(f[3]) : nil,
+                groundTransKnots: gValid ? Double(f[4]) : nil,
+                groundValid: gValid
+            ))
         default:
             return nil
         }
@@ -322,6 +367,20 @@ public enum NMEAStandardDecoder {
     private static func cleanAISText(_ raw: String) -> String? {
         let trimmed = raw.replacingOccurrences(of: "@", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private static func parseZDAUnix(utc: String?, day: Int?, month: Int?, year: Int?) -> Double? {
+        guard let u = utc, u.count >= 6, let d = day, let m = month, let y = year,
+              (1970...2100).contains(y), (1...12).contains(m), (1...31).contains(d),
+              let hh = Int(u.prefix(2)), let mm = Int(u.dropFirst(2).prefix(2)),
+              let ss = Double(u.dropFirst(4)), (0...23).contains(hh), (0...59).contains(mm), (0..<61).contains(ss) else { return nil }
+        var comps = DateComponents()
+        comps.calendar = Calendar(identifier: .gregorian)
+        comps.timeZone = TimeZone(secondsFromGMT: 0)
+        comps.year = y; comps.month = m; comps.day = d
+        comps.hour = hh; comps.minute = mm; comps.second = Int(ss)
+        comps.nanosecond = Int(((ss - floor(ss)) * 1_000_000_000).rounded())
+        return comps.date?.timeIntervalSince1970
     }
 
     /// ddmm.mmmm / dddmm.mmmm → 十进制度；缺字段或半球非法返回 nil。

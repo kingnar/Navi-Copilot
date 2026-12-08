@@ -28,6 +28,15 @@ public struct OwnShipDisplayPrefs: Sendable, Equatable {
     public var predHorizonSeconds: Double = 120
     /// 仅海图层的帧间有界平滑外推（≤ 2.5 s）。
     public var smoothExtrapolate = true
+    /// 扫海宽度（Swept Path 包络线与漂角）。
+    public var showSweptPath = false
+    /// 试验 ROT（°/min）；nil = 关闭；SOG ≥ 1 kn 时叠加橙色试验转向弧。
+    public var trialRotDegPerMin: Double? = nil
+    /// 本船等距圈间距（m，≤ 0 关闭）与圈数。
+    public var rangeRingStepMeters: Double = 0
+    public var rangeRingCount: Int = 3
+    /// 靠泊关键点模式（15% 肩点 vs 矩形四角）。
+    public var keyPointMode: KeyPointMode = .shoulder15
     public init() {}
     public static let minuteChoices: [Double] = [1, 3, 6, 12, 30]
 }
@@ -38,6 +47,7 @@ public struct OwnShipItem: Sendable, Equatable {
         case cog, trend, tick, tickMajor            // 航迹矢量：实线 / 趋势淡点 / 刻度 / 粗刻度
         case vec, vecLon, vtick, vdot, arrow        // 首中尾：横向矢量 / 纵向进退矢量 / 刻度 / 起点 / 实心三角箭头
         case pivot, pivotCross
+        case sweptPort, sweptStbd, trialRot, rangeRing
     }
     public var kind: Kind
     /// ENU 米，相对天线；hull / arrow 为多边形环（不重复首点），hullLine / predHull 为闭合折线，pivot / vdot 为单点。
@@ -122,6 +132,10 @@ public struct OwnShipGraphics: Sendable {
     public var hasBodyVectors = false
     /// 观测时龄 > 6 s 时为 true，海图船体灰显提示。
     public var staleVisual = false
+    /// 扫海宽度结果（开启且满足速度时填充）。
+    public var sweptPath: SweptPathResult?
+    /// 试验 ROT 结果（开启且 SOG ≥ 1 kn 时填充）。
+    public var trialROT: TrialROTResult?
 
     // MARK: 常量
 
@@ -256,6 +270,24 @@ public struct OwnShipGraphics: Sendable {
            inp.sogKnots >= 0.05 || abs(rotOK ?? 0) >= 1.5 {
             appendPredictedOutlines(&g, sogKnots: inp.sogKnots, cogDeg: inp.cogDeg, headingDeg: h, rotDegPerMin: rotOK,
                                     dims: d, horizon: inp.prefs.predHorizonSeconds)
+        }
+
+        // 5. 扫海宽度（Swept Path）、试验 ROT（Trial ROT）与等距圈（Range Rings）
+        if inp.prefs.showSweptPath, let d = dims, let h = hdg,
+           let sp = ManoeuvringAids.sweptPath(sogKnots: inp.sogKnots, cogDeg: inp.cogDeg, headingDeg: h, rotDegPerMin: rotOK, dims: d, horizonSeconds: min(360, T)) {
+            g.sweptPath = sp
+            g.items.append(OwnShipItem(kind: .sweptPort, points: sp.portBoundary, side: .port, strong: false, tag: "swept"))
+            g.items.append(OwnShipItem(kind: .sweptStbd, points: sp.starboardBoundary, side: .starboard, strong: false, tag: "swept"))
+        }
+        if let tr = inp.prefs.trialRotDegPerMin, let h = hdg,
+           let trial = ManoeuvringAids.trialROT(sogKnots: inp.sogKnots, cogDeg: inp.cogDeg, headingDeg: h, trialRotDegPerMin: tr, dims: dims, horizonSeconds: max(60, T)) {
+            g.trialROT = trial
+            g.items.append(OwnShipItem(kind: .trialRot, points: trial.path, side: .steady, strong: true, tag: "trial"))
+        }
+        if inp.prefs.rangeRingStepMeters > 0, inp.prefs.rangeRingCount > 0 {
+            for ring in ManoeuvringAids.rangeRings(center: g.conning, stepMeters: inp.prefs.rangeRingStepMeters, count: inp.prefs.rangeRingCount) {
+                g.items.append(OwnShipItem(kind: .rangeRing, points: ring.points, side: .steady, strong: false, tag: ring.label))
+            }
         }
         return g
     }

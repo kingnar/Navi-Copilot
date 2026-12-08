@@ -23,6 +23,15 @@ public enum S57GeoJSON {
             for (k, v) in f.attrs {
                 switch v { case .int(let i): props[k] = i; case .double(let d): props[k] = d; case .string(let s): props[k] = s; case .list(let l): props[k] = l }
             }
+            if f.acronym == "LIGHTS", let lbl = S57Portrayal.lightLabel(attrs: f.attrs) {
+                props["lightLabel"] = lbl
+            }
+            if (f.acronym == "BRIDGE" || f.acronym == "CBLOHD"), case .double(let vc)? = f.attrs["VERCLR"] {
+                props["clrLabel"] = String(format: "净空 %.1fm", vc)
+            }
+            if f.acronym == "BERTHS", case .string(let bn)? = f.attrs["OBJNAM"], !bn.isEmpty {
+                props["berthLabel"] = bn
+            }
             let geom: [String: Any]
             switch g {
             case .point(let c): geom = ["type": "Point", "coordinates": pos(c)]

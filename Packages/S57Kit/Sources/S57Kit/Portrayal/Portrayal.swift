@@ -1,0 +1,155 @@
+import Foundation
+
+/// S-57 净室物标语义映射、SLCONS 泊位线提取（共线抽稀 ≤ 2.5 m）与前向安全水域预扫描。
+/// 严格纯逻辑，不依赖 UIKit。
+public enum S57Portrayal {
+    /// 常见 S-57 物标英文缩写到中文引航名称的映射。
+    public static func chineseName(for acronym: String) -> String {
+        switch acronym {
+        case "DEPARE": "水深区 (DEPARE)"
+        case "DRGARE": "疏浚区 / 航道港池 (DRGARE)"
+        case "DEPCNT": "等深线 (DEPCNT)"
+        case "SOUNDG": "水深点 (SOUNDG)"
+        case "LNDARE": "陆地区 (LNDARE)"
+        case "COALNE": "海岸线 (COALNE)"
+        case "SLCONS": "岸线建筑 / 码头 (SLCONS)"
+        case "BERTHS": "泊位 (BERTHS)"
+        case "PONTON": "浮码头 (PONTON)"
+        case "MORFAC": "系泊设施 / 系船柱 (MORFAC)"
+        case "FAIRWY": "航道 (FAIRWY)"
+        case "NAVLNE": "导标线 (NAVLNE)"
+        case "RECTRC": "推荐航线 (RECTRC)"
+        case "TSSLPT": "分道通航带 (TSSLPT)"
+        case "TSSBND": "分道边界 (TSSBND)"
+        case "BRIDGE": "桥梁 (BRIDGE)"
+        case "CBLOHD": "架空电缆 (CBLOHD)"
+        case "ACHARE": "锚地 (ACHARE)"
+        case "RESARE": "限制区 / 禁航区 (RESARE)"
+        case "CTNARE": "警戒区 (CTNARE)"
+        case "LIGHTS": "灯标 / 灯质 (LIGHTS)"
+        case "BOYLAT": "侧面浮标 (BOYLAT)"
+        case "BOYCAR": "方位浮标 (BOYCAR)"
+        case "BOYISD": "孤立危险浮标 (BOYISD)"
+        case "BOYSAW": "安全水域浮标 (BOYSAW)"
+        case "BOYSPP": "专用浮标 (BOYSPP)"
+        case "BCNLAT": "侧面立标 (BCNLAT)"
+        case "BCNCAR": "方位立标 (BCNCAR)"
+        case "BCNISD": "孤立危险立标 (BCNISD)"
+        case "BCNSAW": "安全水域立标 (BCNSAW)"
+        case "BCNSPP": "专用立标 (BCNSPP)"
+        case "WRECKS": "沉船 (WRECKS)"
+        case "UWTROC": "暗礁 / 水下礁石 (UWTROC)"
+        case "OBSTRN": "水下障碍物 (OBSTRN)"
+        default: acronym
+        }
+    }
+
+    /// 格式化灯质短标签（如 `Fl(2) 5s`）。
+    public static func lightLabel(attrs: [String: S57Attr]) -> String? {
+        var parts: [String] = []
+        if case .int(let lc)? = attrs["LITCHR"] {
+            let txt: String = switch lc {
+            case 1: "F"
+            case 2: "Fl"
+            case 3: "LFl"
+            case 4: "Q"
+            case 5: "VQ"
+            case 7: "Iso"
+            case 8: "Oc"
+            default: "Lt"
+            }
+            parts.append(txt)
+        }
+        if case .string(let grp)? = attrs["SIGGRP"], !grp.isEmpty, grp != "1" {
+            parts.append("(\(grp))")
+        }
+        if case .double(let per)? = attrs["SIGPER"], per > 0 {
+            parts.append(String(format: "%.0fs", per))
+        } else if case .int(let per)? = attrs["SIGPER"], per > 0 {
+            parts.append("\(per)s")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+}
+
+/// 从 S-57 `SLCONS` / `BERTHS` 要素提取泊位折线（共线误差 ≤ 2.5 m 自动简化，对标 SEAiq `DockHelp`）。
+public enum S57BerthExtractor {
+    public static func simplifyCollinear(_ coords: [Coord], toleranceMeters: Double = 2.5) -> [Coord] {
+        guard coords.count > 2 else { return coords }
+        let lat0 = coords[0].lat, lon0 = coords[0].lon
+        let r = 6_371_000.0, rad = Double.pi / 180, cosLat = cos(lat0 * rad)
+        func toXY(_ c: Coord) -> (x: Double, y: Double) {
+            ((c.lon - lon0) * rad * r * cosLat, (c.lat - lat0) * rad * r)
+        }
+        var kept: [Coord] = [coords[0]]
+        for i in 1..<(coords.count - 1) {
+            let a = toXY(kept.last!), b = toXY(coords[i + 1]), p = toXY(coords[i])
+            let dx = b.x - a.x, dy = b.y - a.y
+            let len = (dx * dx + dy * dy).squareRoot()
+            let dist: Double
+            if len < 1e-6 {
+                dist = ((p.x - a.x) * (p.x - a.x) + (p.y - a.y) * (p.y - a.y)).squareRoot()
+            } else {
+                dist = abs(dx * (a.y - p.y) - (a.x - p.x) * dy) / len
+            }
+            if dist > toleranceMeters {
+                kept.append(coords[i])
+            }
+        }
+        kept.append(coords.last!)
+        return kept
+    }
+}
+
+/// 前向扫海安全水域预扫描结果。
+public struct S57ShallowHit: Sendable, Equatable {
+    public var acronym: String
+    public var minDepthMeters: Double?
+    public var lat: Double
+    public var lon: Double
+}
+
+public enum S57SafetyScanner {
+    /// 检测给定经纬度包围盒 `(minLon, minLat, maxLon, maxLat)` 内是否存在浅于 `safetyDepth` 的 `DEPARE`/`DRGARE` 或水下危险物。
+    public static func scan(features: [S57Feature], bbox: (w: Double, s: Double, e: Double, n: Double), safetyDepth: Double) -> [S57ShallowHit] {
+        var hits: [S57ShallowHit] = []
+        for f in features {
+            let isDepthArea = (f.acronym == "DEPARE" || f.acronym == "DRGARE")
+            let isHazard = (f.acronym == "WRECKS" || f.acronym == "UWTROC" || f.acronym == "OBSTRN")
+            guard isDepthArea || isHazard else { continue }
+            if isDepthArea {
+                let d1: Double? = {
+                    if case .double(let v)? = f.attrs["DRVAL1"] { return v }
+                    if case .int(let v)? = f.attrs["DRVAL1"] { return Double(v) }
+                    return nil
+                }()
+                guard (d1 ?? -99) < safetyDepth else { continue }
+                if let c = firstCoordInside(f.geometry, bbox: bbox) {
+                    hits.append(S57ShallowHit(acronym: f.acronym, minDepthMeters: d1, lat: c.lat, lon: c.lon))
+                }
+            } else if isHazard {
+                let valsou: Double? = {
+                    if case .double(let v)? = f.attrs["VALSOU"] { return v }
+                    if case .int(let v)? = f.attrs["VALSOU"] { return Double(v) }
+                    return nil
+                }()
+                if let v = valsou, v > safetyDepth { continue }
+                if let c = firstCoordInside(f.geometry, bbox: bbox) {
+                    hits.append(S57ShallowHit(acronym: f.acronym, minDepthMeters: valsou, lat: c.lat, lon: c.lon))
+                }
+            }
+            if hits.count >= 20 { break }
+        }
+        return hits
+    }
+
+    private static func firstCoordInside(_ g: S57Geometry?, bbox: (w: Double, s: Double, e: Double, n: Double)) -> Coord? {
+        func inside(_ c: Coord) -> Bool { c.lon >= bbox.w && c.lon <= bbox.e && c.lat >= bbox.s && c.lat <= bbox.n }
+        switch g {
+        case .point(let c)?: return inside(c) ? c : nil
+        case .lines(let ls)?: return ls.flatMap { $0 }.first(where: inside)
+        case .polygon(let rs)?: return rs.first?.first(where: inside)
+        default: return nil
+        }
+    }
+}
