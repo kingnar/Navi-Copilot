@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+### Added
+- 对标 SEAiq Pilot 5.8.2、CaptMate 2.3.104 与 CMNS COPILOT 4.0.8 全量加固与双端重构（0.9.17）：
+  - **数据链路与传感器**：新增 BLE 蓝牙串口源（`0xFFE1` / Nordic UART）、第二路并发辅助源（Extra）、NMEA `ZDA`/`VBW`、PPU 专有状态插件、AIS Type 4/9/14/21（实体/虚拟航标 AtoN）及目标 30 点尾迹、列表距离/搜索过滤与详情操作（定位/设为 STS）。
+  - **操纵与靠泊**：新增扫海宽度（Swept Path + 漂角）、试验 ROT（±30°/min + 转弯半径）、停船时间/距离估算（60 s 滑窗）、本船等距圈、EBL/VRM 测距线、机动/过境一键预设；新增航线 Wheel-Over Line（WOL）与锚泊值班（Anchor Watch）；靠泊支持 15% 肩点/四角切换、250 m/30° 优选、Centerline 对中（≤100 m）、STS 并靠他船、GPX 导入与 `cm/s | m/s | kn` 单位切换。
+  - **S-57 与双端界面**：补齐 `DRGARE` 疏浚区着色、`SLCONS`/`BERTHS`/`FAIRWY`/`BRIDGE`/`RESARE`/AtoN 全要素图层、海图点击拾取物标属性卡及 `SLCONS` 2.5 m 共线简化一键提泊位线；拆分 `AppCoordinator` 与 `S57MapLayer`/`AISMapLayer`/`NavToolsLayer`，支持高温自动降帧、iPad 横屏分屏与 iPhone 3 档可折叠靠泊抽屉。
+
+### Fixed
+- 修复 `HDM` 磁航向混入真艏向融合（FMEA #5）及 `HDG` 复用陈旧磁差，新增 `ZDA` 墙钟偏差 > 10 s 时停用 VDO 秒戳扣减。
+- 修复跨源位置/速度天线刚体转动速度未折算问题（`ShipKinematics.translateVelocity`）。
+- 拆分 `LogRecorder`（20 MB 分卷、30 天自动清理、导出前敏感信息确认）与 `ReplayEngine`（严格使用日志物理时钟保证 `1×/2×/4×/10×` 倍速物理保真与暂停/Seek），消除主线程 100 Hz `@Observable` 刷新抖动。
+- 官方 485 站潮汐移除客户端直连 NMDIS 网页抓取（仅走自有中转 + 本地缓存 + 37 港调和回退），`ukcDatumSignature` 切港/切源/切图幅自动复位且未更新图幅禁算 UKC。
+
 ### Changed
 - 主屏底部的署名条与免责声明条：打开软件时显示 3 秒后自动收起（0.9.14 起；初为 8 秒，0.9.15 改 3 秒；署名内容变化——开关天气 / 换底图——时署名条再显示 3 秒）；完整署名随时可在「关于」页与地图左下角 ⓘ 查看
 

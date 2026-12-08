@@ -12,7 +12,15 @@ enum LinkState: Equatable {
     case idle, connecting, connected, silent(Int), disconnected(String), localNetworkDenied
 }
 
-/// 数据源连接与监视的 UI 模型。数据全部在主线程上整理，对界面只暴露 2 Hz 节流后的快照。
+enum TransportKindSelection: String, CaseIterable, Identifiable {
+    case tcp, udp, ble
+    var id: String { rawValue }
+    var title: String {
+        switch self { case .tcp: "TCP"; case .udp: "UDP 单播"; case .ble: "BLE 蓝牙" }
+    }
+}
+
+/// 数据源连接与监视的 UI 模型。实时高速流在内部环形缓冲消化，对界面只暴露 2 Hz 节流后的快照。
 @MainActor
 @Observable
 final class ConnectionModel {
@@ -27,24 +35,56 @@ final class ConnectionModel {
     var recordingPath: String?
     var demoRunning = false
     var useUDP = false
+    var transportKind: TransportKindSelection = .tcp {
+        didSet { useUDP = (transportKind == .udp) }
+    }
     var replayFiles: [URL] = []
     var replaying = false
+    var replayPaused = false
+    var replaySpeed: Double = 1.0
+    var replayProgressFraction: Double = 0
     var replayProgress = ""
     /// 2 Hz 节流后的目标评估（列表用）；地图用 `mapFrame()` 自取最新值。
     var rows: [TargetRow] = []
+    var atonTargets: [AISTarget] = []
+    var safetyBroadcasts: [(mmsi: Int, text: String, at: Double)] = []
     var berthMode = false
     /// 泊位线来源（由界面注入）：用于系泊抑制中「距任一泊位线 < 50 m」的判据（审 P10）
     var berthLines: () -> [BerthLine] = { [] }
-    /// 对水航速（VHW，10 s 内有效），nil = 无。
+    /// 对水航速（VHW / VBW，10 s 内有效），nil = 无。
     var stwKnots: Double?
     @ObservationIgnored private var stwLast: (v: Double, t: Double)?
-    /// 船桥辅助传感器（DPT/DBT 水深、MWV 风速风向、RSA 舵角，10 s 内有效）。
+    /// 船桥辅助传感器（DPT/DBT 水深、MWV 风速风向、RSA 舵角、GST 定位精度、VBW 双轴速度，10 s 内有效）。
     var bridgeDepthMeters: Double?
     var bridgeWind: (angleDeg: Double, speedKnots: Double, isTrue: Bool)?
     var bridgeRudderDeg: Double?
+    var gnssSigmaMeters: Double?
     @ObservationIgnored private var depthLast: (v: Double, t: Double)?
     @ObservationIgnored private var windLast: (v: (Double, Double, Bool), t: Double)?
     @ObservationIgnored private var rudderLast: (v: Double, t: Double)?
+    @ObservationIgnored private var gstLast: (v: Double, t: Double)?
+
+    // 停船估算 & 锚泊值班 & EBL/VRM 标点
+    var stoppingEstimate: StoppingEstimate?
+    @ObservationIgnored private var stoppingEstimator = StoppingEstimator(windowSeconds: 60)
+    var anchorWatch = AnchorWatchConfig()
+    var anchorStatus: AnchorWatchStatus?
+    var eblTarget: (lat: Double, lon: Double)?
+
+    // BLE 蓝牙插头与第二路（Extra）并发数据源
+    var bleScanning = false
+    var blePlugs: [DiscoveredBLEPlug] = []
+    var bleMessage: String?
+    var selectedBLEID: UUID?
+    @ObservationIgnored private let bleSource = BLEPilotSource()
+
+    var extraEnabled = false
+    var extraHost = "192.168.2.1"
+    var extraPort = "8888"
+    var extraUseUDP = false
+    var extraLink: LinkState = .idle
+    @ObservationIgnored private var extraTask: Task<Void, Never>?
+    @ObservationIgnored private var extraFramer = LineFramer()
 
     // 插头自动扫描 & 登轮提示 & 双天线实测偏移
     var scanning = false
@@ -83,9 +123,16 @@ final class ConnectionModel {
     @ObservationIgnored var onTick: ((OwnShipSnapshot) -> Void)?
     private var health = SourceHealth()
     private var rotCheck = RotBiasCheck()
-    private var replayTask: Task<Void, Never>?
+    @ObservationIgnored private let recorder = LogRecorder()
+    @ObservationIgnored private let replayEngine = ReplayEngine()
+    @ObservationIgnored private var cachedFusionConfig = SensorPrefs.buildFusionConfig()
+    @ObservationIgnored private var configObserver: NSObjectProtocol?
 
     private let maxRaw = 300
+    @ObservationIgnored private var rawRing: [RawLine] = []
+    @ObservationIgnored private var liveOKCount = 0
+    @ObservationIgnored private var liveBadCount = 0
+    @ObservationIgnored private var rawDirty = false
     private var nextID = 0
     private var framer = LineFramer()
     private var assembler = AISAssembler()
@@ -94,22 +141,55 @@ final class ConnectionModel {
     private var streamTask: Task<Void, Never>?
     private var uiTask: Task<Void, Never>?
     private var demoServer: EmitterServer?
-    private var recordHandle: FileHandle?
     private let clockStart = ContinuousClock.now
     private var sourceName = "plug"
 
-    private var now: Double { clockStart.duration(to: .now).inSeconds }
+    /// 全系统统一单调时间（回放时返回日志内物理时钟，确保倍速物理保真）。
+    var now: Double {
+        replayEngine.isPlaying ? replayEngine.simulatedTime : clockStart.duration(to: .now).inSeconds
+    }
+
+    init() {
+        cachedFusionConfig = SensorPrefs.buildFusionConfig()
+        configObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.cachedFusionConfig = SensorPrefs.buildFusionConfig() }
+        }
+        bleSource.onScanUpdate = { [weak self] list in self?.blePlugs = list }
+        bleSource.onStateMessage = { [weak self] msg in self?.bleMessage = msg; self?.bleScanning = (msg.contains("正在扫描")) }
+        replayEngine.onLine = { [weak self] rec in
+            guard let self else { return }
+            self.sourceName = rec.source
+            self.ingest(rec.raw, at: rec.monotonic)
+        }
+        replayEngine.onProgress = { [weak self] idx, total, frac in
+            guard let self else { return }
+            self.replayProgressFraction = frac
+            self.replayProgress = "\(idx)/\(total)"
+        }
+        replayEngine.onFinished = { [weak self] in
+            guard let self else { return }
+            self.replaying = false
+            self.replayPaused = false
+            self.link = .idle
+        }
+    }
 
     func applyPreset(_ p: DevicePreset) {
         host = p.host ?? host
         port = String(p.port)
         sourceName = p.name
-        useUDP = (p.transport == .udp)
+        transportKind = (p.transport == .udp) ? .udp : .tcp
     }
 
     func connect() {
+        if transportKind == .ble {
+            guard let id = selectedBLEID else { link = .disconnected("请先扫描并选择一个 BLE 插头"); return }
+            sourceName = blePlugs.first(where: { $0.id == id })?.name ?? "BLE"
+            start(bleSource.connect(id: id))
+            return
+        }
         guard let p = UInt16(port), !host.isEmpty else { link = .disconnected("地址或端口无效"); return }
-        if useUDP {
+        if transportKind == .udp {
             sourceName = "UDP \(p)"
             start(UDPSource.events(.init(port: p)))
         } else {
@@ -126,6 +206,50 @@ final class ConnectionModel {
                 scheduleStaticRetry(canQuery: canQuery || DevicePresets.isLoopback(host))
             }
         }
+    }
+
+    func startBLEScan() {
+        bleScanning = true
+        bleSource.startScan()
+    }
+
+    func connectBLE(_ plug: DiscoveredBLEPlug) {
+        selectedBLEID = plug.id
+        transportKind = .ble
+        sourceName = plug.name
+        start(bleSource.connect(id: plug.id))
+    }
+
+    func connectExtra() {
+        guard let p = UInt16(extraPort), !extraHost.isEmpty else { extraLink = .disconnected("辅助源地址或端口无效"); return }
+        extraTask?.cancel()
+        extraFramer = LineFramer()
+        let events: AsyncStream<TransportEvent> = extraUseUDP
+            ? UDPSource.events(.init(port: p))
+            : TCPSource.events(TCPSourceConfig(host: extraHost, port: p))
+        extraTask = Task { [weak self] in
+            for await ev in events {
+                guard let self, !Task.isCancelled else { return }
+                switch ev {
+                case .connecting: self.extraLink = .connecting
+                case .connected: self.extraLink = .connected
+                case .silent(let s): self.extraLink = .silent(Int(s))
+                case .disconnected(let r): self.extraLink = .disconnected(r)
+                case .localNetworkDenied: self.extraLink = .localNetworkDenied
+                case .data(let bytes):
+                    if case .silent = self.extraLink { self.extraLink = .connected }
+                    let ts = self.now
+                    for line in self.extraFramer.feed(bytes) {
+                        self.ingest(line, at: ts, sourceOverride: "extra")
+                    }
+                }
+            }
+        }
+    }
+
+    func disconnectExtra() {
+        extraTask?.cancel(); extraTask = nil
+        extraLink = .idle
     }
 
     private func scheduleStaticRetry(canQuery: Bool) {
@@ -246,58 +370,75 @@ final class ConnectionModel {
         staticRetryTask?.cancel(); staticRetryTask = nil
         activeOutbound?.finish(); activeOutbound = nil
         streamTask?.cancel(); streamTask = nil
+        extraTask?.cancel(); extraTask = nil; extraLink = .idle
+        bleSource.disconnect()
         // uiTask 保持运行：断开后读数的时龄继续增长并标「过期」，不能冻结成看似新鲜的数字。
-        replayTask?.cancel(); replayTask = nil; replaying = false; replayProgress = ""
+        replayEngine.stop(); replaying = false; replayPaused = false; replayProgress = ""; replayProgressFraction = 0
         demoServer?.stop(); demoServer = nil; demoRunning = false
         stopRecording()
         link = .idle
     }
 
-    func clear() { rawLines.removeAll(); okCount = 0; badCount = 0 }
+    func clear() { rawRing.removeAll(); rawLines.removeAll(); liveOKCount = 0; liveBadCount = 0; okCount = 0; badCount = 0 }
 
     // MARK: 记录
 
     func startRecording() {
-        let dir = URL.applicationSupportDirectory.appending(path: "NaviCopilot/recordings", directoryHint: .isDirectory)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let stamp = ISO8601DateFormatter().string(from: .now).replacingOccurrences(of: ":", with: "")
-        let url = dir.appending(path: "\(stamp).nmealog")
-        FileManager.default.createFile(atPath: url.path, contents: Data("# NaviCopilot 记录：单调秒\\tUTC\\t来源\\t原始语句\n".utf8))
-        recordHandle = try? FileHandle(forWritingTo: url)
-        _ = try? recordHandle?.seekToEnd()
-        recording = recordHandle != nil
-        recordingPath = recording ? url.lastPathComponent : nil
+        recorder.start()
+        recording = recorder.recording
+        recordingPath = recorder.currentFileName
     }
 
     func stopRecording() {
-        try? recordHandle?.close(); recordHandle = nil; recording = false
+        recorder.stop()
+        recording = false
     }
 
     // MARK: 内部
 
     private func resetPipeline() {
         framer = LineFramer(); assembler = AISAssembler()
-        fusion = OwnShipFusion(config: SensorPrefs.buildFusionConfig())
-        store = AISTargetStore(); rows = []
+        cachedFusionConfig = SensorPrefs.buildFusionConfig()
+        fusion = OwnShipFusion(config: cachedFusionConfig)
+        store = AISTargetStore(); rows = []; atonTargets = []; safetyBroadcasts = []
         health = SourceHealth(); rotCheck = RotBiasCheck(); predCheck = PredictionCheck(horizon: predCheck.horizon)
         predictionSummary = nil; ownCandidate = nil; ownMMSINote = nil; ownStaticInfo = nil
         dualEstimator.reset(); dualAntennaEstimate = nil; lastObservedMMSI = nil
+        stoppingEstimator.reset(); stoppingEstimate = nil; anchorStatus = nil
         rememberedSavedForLink = false
-        stwLast = nil; depthLast = nil; windLast = nil; rudderLast = nil
-        stwKnots = nil; bridgeDepthMeters = nil; bridgeWind = nil; bridgeRudderDeg = nil
+        stwLast = nil; depthLast = nil; windLast = nil; rudderLast = nil; gstLast = nil
+        stwKnots = nil; bridgeDepthMeters = nil; bridgeWind = nil; bridgeRudderDeg = nil; gnssSigmaMeters = nil
         uiTask?.cancel()
         uiTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(500))
                 guard let self else { return }
-                self.fusion.config = SensorPrefs.buildFusionConfig()
-                self.snapshot = self.fusion.snapshot(at: self.now)
                 let curNow = self.now
+                self.fusion.config = self.cachedFusionConfig
+                self.snapshot = self.fusion.snapshot(at: curNow)
                 self.stwKnots = self.stwLast.flatMap { curNow - $0.t < 10 ? $0.v : nil }
                 self.bridgeDepthMeters = self.depthLast.flatMap { curNow - $0.t < 10 ? $0.v : nil }
                 self.bridgeWind = self.windLast.flatMap { curNow - $0.t < 10 ? $0.v : nil }
                 self.bridgeRudderDeg = self.rudderLast.flatMap { curNow - $0.t < 10 ? $0.v : nil }
-                self.rows = self.mapFrame().rows
+                self.gnssSigmaMeters = self.gstLast.flatMap { curNow - $0.t < 10 ? $0.v : nil }
+                if let v = self.snapshot.velocity, v.fresh, let sog = v.value.sogKnots {
+                    self.stoppingEstimate = self.stoppingEstimator.update(sogKnots: sog, at: curNow)
+                }
+                if self.anchorWatch.active, let p = self.snapshot.position, p.fresh {
+                    self.anchorStatus = AnchorWatch.evaluate(config: self.anchorWatch, lat: p.value.latitude, lon: p.value.longitude)
+                } else {
+                    self.anchorStatus = nil
+                }
+                if self.rawDirty {
+                    self.rawLines = self.rawRing
+                    self.okCount = self.liveOKCount
+                    self.badCount = self.liveBadCount
+                    self.rawDirty = false
+                }
+                let mf = self.mapFrame(includeTargets: true)
+                self.rows = mf.rows
+                self.atonTargets = self.store.targets.values.filter { $0.category == .aton || $0.category == .baseStation }
+                self.safetyBroadcasts = self.store.safetyMessages
                 self.updatePredictionCheck()
                 self.refreshTerminal()
                 self.onTick?(self.snapshot)
@@ -308,37 +449,39 @@ final class ConnectionModel {
     // MARK: 回放
 
     func refreshReplayFiles() {
-        let dir = URL.applicationSupportDirectory.appending(path: "NaviCopilot/recordings", directoryHint: .isDirectory)
-        let urls = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-        replayFiles = urls.filter { $0.pathExtension == "nmealog" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+        replayFiles = recorder.listFiles()
     }
 
     func startReplay(_ url: URL, speed: Double) {
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { link = .disconnected("读不到记录文件"); return }
-        let parsed = Recording.parse(text)
-        guard !parsed.lines.isEmpty else { link = .disconnected("记录文件为空或格式不对（跳过 \(parsed.skipped) 行）"); return }
-        streamTask?.cancel(); replayTask?.cancel()
+        streamTask?.cancel(); replayEngine.stop()
         resetPipeline(); clear()
-        link = .connected; replaying = true
-        let schedule = ReplaySchedule(lines: parsed.lines, speed: speed)
-        let total = schedule.items.count
-        replayTask = Task { [weak self] in
-            var last = 0.0
-            for (i, item) in schedule.items.enumerated() {
-                try? await Task.sleep(for: .seconds(max(0, item.at - last)))
-                last = item.at
-                guard let self, !Task.isCancelled else { return }
-                self.sourceName = item.line.source
-                self.handle(.data(Array((item.line.raw + "\r\n").utf8)))
-                self.replayProgress = "\(i + 1)/\(total)"
-            }
-            self?.replaying = false
-            self?.link = .idle
+        do {
+            try replayEngine.start(url: url, speed: speed)
+            replaySpeed = speed
+            replaying = true
+            replayPaused = false
+            link = .connected
+        } catch {
+            link = .disconnected(error.localizedDescription)
         }
     }
 
+    func setReplaySpeed(_ speed: Double) {
+        replaySpeed = speed
+        replayEngine.setSpeed(speed)
+    }
+
+    func toggleReplayPause() {
+        replayEngine.togglePause()
+        replayPaused = replayEngine.isPaused
+    }
+
+    func seekReplay(fraction: Double) {
+        replayEngine.seek(fraction: fraction)
+    }
+
     private func start(_ events: AsyncStream<TransportEvent>) {
-        streamTask?.cancel(); replayTask?.cancel(); replaying = false
+        streamTask?.cancel(); replayEngine.stop(); replaying = false; replayPaused = false
         resetPipeline()
         streamTask = Task { [weak self] in
             for await ev in events {
@@ -357,22 +500,27 @@ final class ConnectionModel {
         case .localNetworkDenied: link = .localNetworkDenied
         case .data(let bytes):
             if case .silent = link { link = .connected }
-            for line in framer.feed(bytes) { ingest(line) }
+            let ts = now
+            for line in framer.feed(bytes) { ingest(line, at: ts) }
         }
     }
 
-    private func ingest(_ line: String) {
-        let t = now
+    private func ingest(_ line: String, at timestamp: Double, sourceOverride: String? = nil) {
+        let t = timestamp
+        let src = sourceOverride ?? sourceName
         var valid = false
-        fusion.config = SensorPrefs.buildFusionConfig()
+        fusion.config = cachedFusionConfig
+        let wallUTC = replaying ? nil : Date().timeIntervalSince1970
         switch NMEA.parse(line) {
         case .success(let s):
             valid = true
-            health.record(s, source: sourceName, at: t)
+            health.record(s, source: src, at: t)
             if let d = NMEAStandardDecoder.decode(s) {
-                fusion.ingest(d, source: sourceName, at: t)
+                fusion.ingest(d, source: src, at: t, utcNow: wallUTC)
                 switch d {
                 case .vhw(let v): if let k = v.stwKnots { stwLast = (k, t) }
+                case .vbw(let v): if v.waterValid, let wl = v.waterLongKnots { stwLast = (wl, t) }
+                case .gst(let g): if let r = g.rmsMeters ?? g.latSigma { gstLast = (r, t) }
                 case .rot(let r): if r.valid, let v = r.degPerMin { rotCheck.addROT(v, at: t) }
                 case .ssd(let ssd): store.ingest(ssd: ssd, at: t)
                 case .vsd(let vsd): store.ingest(vsd: vsd, at: t)
@@ -389,6 +537,10 @@ final class ConnectionModel {
                     if let deg = rsa.starboardOrSingleDeg ?? rsa.portDeg { rudderLast = (deg, t) }
                 default: break
                 }
+            } else if s.isProprietary, let ps = ProprietaryDecoder.decode(s) {
+                if let note = ps.note {
+                    ownMMSINote = "\(ps.vendor)：\(note)"
+                }
             }
             else if let pkt = assembler.accept(s),
                     let bits = AISBits(payload: pkt.payload, fillBits: pkt.fillBits),
@@ -400,7 +552,7 @@ final class ConnectionModel {
                     default: nil
                     }
                     if let p = pos {
-                        fusion.ingest(ownAIS: p, source: "VDO", at: t, utcNow: replaying ? nil : Date().timeIntervalSince1970)
+                        fusion.ingest(ownAIS: p, source: "VDO", at: t, utcNow: wallUTC)
                         if let h = p.heading { rotCheck.addHeading(Double(h), at: t) }
                     }
                 }
@@ -409,20 +561,18 @@ final class ConnectionModel {
         case .failure: health.recordBad(at: t)
         }
         if valid {
-            okCount += 1
+            liveOKCount += 1
             noteDataArrived()
-            if !rememberedSavedForLink, okCount >= 2, !demoRunning, !replaying, let p = UInt16(port) {
+            if !rememberedSavedForLink, liveOKCount >= 2, !demoRunning, !replaying, transportKind != .ble, let p = UInt16(port) {
                 rememberedSavedForLink = true
                 let ip = DevicePresets.localWiFiIPv4()
                 RememberedPlug.save(RememberedPlug(transport: useUDP ? .udp : .tcp, host: useUDP ? nil : host, port: p, name: sourceName), forLocalIPv4: ip)
             }
-        } else { badCount += 1 }
-        rawLines.append(RawLine(id: nextID, text: line, valid: valid)); nextID += 1
-        if rawLines.count > maxRaw { rawLines.removeFirst(rawLines.count - maxRaw) }
-        if let h = recordHandle {
-            let rec = RecordLine(monotonic: t, utc: ISO8601DateFormatter().string(from: .now), source: sourceName, raw: line)
-            try? h.write(contentsOf: Data((rec.encoded() + "\n").utf8))
-        }
+        } else { liveBadCount += 1 }
+        rawRing.append(RawLine(id: nextID, text: line, valid: valid)); nextID += 1
+        if rawRing.count > maxRaw { rawRing.removeFirst(rawRing.count - maxRaw) }
+        rawDirty = true
+        recorder.write(monotonic: t, source: src, raw: line)
     }
 
     // MARK: 地图帧
@@ -484,9 +634,18 @@ final class ConnectionModel {
         let s = fusion.snapshot(at: now)
         guard let dims = ownDims else { return (nil, "未设置本船尺寸") }
         guard let p = s.position, p.fresh else { return (nil, "位置过期") }
-        guard let v = s.velocity, v.fresh, let sog = v.value.sogKnots, let cog = v.value.cogTrue else { return (nil, "航速 / 航向过期") }
+        guard let v = s.velocity, v.fresh, var sog = v.value.sogKnots, var cog = v.value.cogTrue else { return (nil, "航速 / 航向过期") }
         guard let h = s.heading, h.fresh else { return (nil, "艏向过期") }
         let rot = (s.rot?.fresh == true) ? s.rot?.value : nil
+        // F-03：跨源位置与速度天线刚体运动学折算
+        if p.origin != v.origin, let aisD = ownStaticInfo?.dims, let rotDeg: Double = {
+            if case .degPerMin(let d)? = rot { return d }; return nil
+        }() {
+            let velDims = v.origin == .ownAIS ? aisD : dims
+            let posDims = p.origin == .ownAIS ? aisD : dims
+            let tr = ShipKinematics.translateVelocity(sogKnots: sog, cogDeg: cog, headingDeg: h.value, rotDegPerMin: rotDeg, fromVelDims: velDims, toPosDims: posDims)
+            sog = tr.sogKnots; cog = tr.cogDeg
+        }
         let rotOrigin = (s.rot?.fresh == true ? s.rot?.origin : nil) ?? .ownAIS
         var grade: BerthPrecision = (h.origin == .ownAIS && rotOrigin == .ownAIS) ? .aisLevel : .uncalibrated
         // 终端级：终端 ROT 在线，且零偏校核已收敛并在容差内（SPEC 审 P08）
@@ -625,6 +784,10 @@ final class ConnectionModel {
     /// 实船有效尺寸：未收到 AIS/档案且未手填时在实船模式下返回 `nil`（防止拿 190m 演示值假算靠泊）。
     var ownDims: ShipDimensions? { profile.effectiveDims }
     var currentOwnMMSI: Int? { (ownStaticInfo?.mmsi.nilIfZero) ?? store.ownMMSI }
+    /// 查找指定 MMSI 的 AIS 目标（供 STS 并靠生成虚拟泊位线）。
+    func target(mmsi: Int) -> AISTarget? { store.targets[mmsi] }
+    /// 从 AIS 缓存获取（含未进目标列表的辅助查询）。
+    var isNonRealTimeReplay: Bool { replaying && abs(replaySpeed - 1.0) > 0.05 }
 }
 
 private extension Int {

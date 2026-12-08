@@ -5,6 +5,8 @@ struct SourcesView: View {
     @Bindable var model: ConnectionModel
     @AppStorage("allowActiveAISQuery") private var allowQuery = true
     @State private var showQuickSheet = false
+    @State private var shareLogURL: URL?
+    @State private var pendingExportURL: URL?
 
     var body: some View {
         NavigationStack {
@@ -41,13 +43,36 @@ struct SourcesView: View {
                             Button("\(p.name)（\(p.transport.rawValue.uppercased())）") { model.applyPreset(p) }
                         }
                     }
-                    Picker("协议", selection: $model.useUDP) {
-                        Text("TCP").tag(false)
-                        Text("UDP 单播").tag(true)
+                    Picker("协议", selection: $model.transportKind) {
+                        ForEach(TransportKindSelection.allCases) { Text($0.title).tag($0) }
                     }.pickerStyle(.segmented)
-                    HStack {
-                        TextField("地址", text: $model.host).disabled(model.useUDP).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        TextField("端口", text: $model.port).keyboardType(.numberPad).frame(width: 80)
+                    if model.transportKind == .ble {
+                        Button {
+                            model.startBLEScan()
+                        } label: {
+                            HStack {
+                                Label(model.bleScanning ? "正在扫描 BLE 蓝牙插头…" : "扫描低功耗蓝牙引航插头 (0xFFE1/NUS)", systemImage: "wave.3.right")
+                                Spacer()
+                                if model.bleScanning { ProgressView() }
+                            }
+                        }
+                        if let msg = model.bleMessage { Text(msg).font(.caption).foregroundStyle(.secondary) }
+                        ForEach(model.blePlugs) { bp in
+                            Button {
+                                model.connectBLE(bp)
+                            } label: {
+                                HStack {
+                                    Text(bp.name)
+                                    Spacer()
+                                    Text("\(bp.rssi) dBm").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    } else {
+                        HStack {
+                            TextField("地址", text: $model.host).disabled(model.useUDP).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            TextField("端口", text: $model.port).keyboardType(.numberPad).frame(width: 80)
+                        }
                     }
                     HStack {
                         Button("连接") { model.connect() }.buttonStyle(.bordered)
@@ -64,6 +89,25 @@ struct SourcesView: View {
                     Text("连接引航插头的 WiFi 期间，WiFi 版 iPad 没有互联网，在线底图不可用。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+                Section("辅助第二路数据源（Extra，PPU/GNSS 分离接入）") {
+                    Toggle("启用辅助数据源", isOn: $model.extraEnabled)
+                    if model.extraEnabled {
+                        Picker("辅助协议", selection: $model.extraUseUDP) {
+                            Text("TCP").tag(false); Text("UDP").tag(true)
+                        }.pickerStyle(.segmented)
+                        HStack {
+                            TextField("辅助地址", text: $model.extraHost).disabled(model.extraUseUDP).textInputAutocapitalization(.never).autocorrectionDisabled()
+                            TextField("端口", text: $model.extraPort).keyboardType(.numberPad).frame(width: 80)
+                        }
+                        HStack {
+                            Button("连接辅助源") { model.connectExtra() }.buttonStyle(.bordered)
+                            Button("断开辅助源") { model.disconnectExtra() }.buttonStyle(.bordered)
+                            Spacer()
+                            Text(model.extraLink == .connected ? "已连接" : (model.extraLink == .connecting ? "连接中" : "未连接"))
+                                .font(.caption).foregroundStyle(model.extraLink == .connected ? .green : .secondary)
+                        }
+                    }
+                }
                 Section("回放") {
                     if model.replayFiles.isEmpty { Text("暂无记录文件").foregroundStyle(.secondary) }
                     ForEach(model.replayFiles, id: \.self) { url in
@@ -72,9 +116,23 @@ struct SourcesView: View {
                             Spacer()
                             Button("1×") { model.startReplay(url, speed: 1) }.buttonStyle(.bordered)
                             Button("4×") { model.startReplay(url, speed: 4) }.buttonStyle(.bordered)
+                            Button("导出") { pendingExportURL = url }.buttonStyle(.bordered)
                         }
                     }
-                    if model.replaying { Text("回放中 \(model.replayProgress)").font(.footnote) }
+                    if model.replaying {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("回放中 \(model.replayProgress)（\(Int(model.replaySpeed))×）").font(.footnote.monospacedDigit())
+                                Spacer()
+                                Button(model.replayPaused ? "继续" : "暂停") { model.toggleReplayPause() }.buttonStyle(.bordered).controlSize(.mini)
+                                ForEach([1.0, 2.0, 4.0, 10.0], id: \.self) { spd in
+                                    Button("\(Int(spd))×") { model.setReplaySpeed(spd) }
+                                        .buttonStyle(.bordered).controlSize(.mini)
+                                }
+                            }
+                            Slider(value: Binding(get: { model.replayProgressFraction }, set: { model.seekReplay(fraction: $0) }), in: 0...1)
+                        }
+                    }
                     Button("刷新记录列表") { model.refreshReplayFiles() }
                 }
                 Section("本船（融合）") { ReadoutView(snap: model.snapshot) }
@@ -95,6 +153,15 @@ struct SourcesView: View {
             }
             .navigationTitle("数据源")
             .sheet(isPresented: $showQuickSheet) { OwnShipQuickSheet(model: model) }
+            .sheet(item: Binding(get: { shareLogURL.map { ShareableURL(url: $0) } }, set: { if $0 == nil { shareLogURL = nil } })) { s in
+                ShareLink("导出记录文件", item: s.url).padding()
+            }
+            .alert("记录文件含敏感船舶位置与 MMSI", isPresented: Binding(get: { pendingExportURL != nil }, set: { if !$0 { pendingExportURL = nil } })) {
+                Button("确认导出") { shareLogURL = pendingExportURL; pendingExportURL = nil }
+                Button("取消", role: .cancel) { pendingExportURL = nil }
+            } message: {
+                Text("NMEA 原始记录包含本船及周边船舶 MMSI、经纬度轨迹。请确认仅用于合法复盘或脱敏分析。")
+            }
         }
     }
 
@@ -119,6 +186,12 @@ private struct ReadoutView: View {
             "\($0.value.sogKnots.map { String(format: "%.2f kn", $0) } ?? "—") / \($0.value.cogTrue.map { String(format: "%.1f°", $0) } ?? "—")"
         }, snap.velocity)
         row("艏向", snap.heading.map { String(format: "%.1f°", $0.value) }, snap.heading)
+        if let mhdg = snap.latestMagneticHeading {
+            LabeledContent("磁航向参考（HDM，不入融合）") { Text(String(format: "%.1f°M", mhdg)).monospacedDigit().foregroundStyle(.secondary) }
+        }
+        if snap.clockSkewWarning, let skew = snap.clockSkewSeconds {
+            Text(String(format: "⚠︎ 设备时钟与 UTC 偏差 %.0f s，已停用 VDO 秒戳扣减", skew)).font(.caption).foregroundStyle(.orange)
+        }
         row("ROT", snap.rot.map { r in
             switch r.value {
             case .degPerMin(let v): String(format: "%+.1f °/min", v) + (snap.rotSigmaDegPerMin.map { String(format: "（±%.1f）", $0) } ?? "")
@@ -142,6 +215,11 @@ private struct ReadoutView: View {
     private func originName(_ o: Origin) -> String {
         switch o { case .gnss: "GNSS"; case .ownAIS: "VDO"; case .nmeaHeading: "HDT"; case .terminalROT: "终端 ROT" }
     }
+}
+
+private struct ShareableURL: Identifiable {
+    let id = UUID()
+    let url: URL
 }
 
 /// 引航终端：健康面板、源间校验、ROT 零偏校核、本船识别。

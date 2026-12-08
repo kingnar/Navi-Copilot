@@ -4,34 +4,34 @@ import NaviCore
 import S57Kit
 
 struct ContentView: View {
-    @State private var model = ConnectionModel()
-    @State private var settings = AppSettings()
-    @State private var tiles = TileLayerStore()
+    @State private var coordinator = AppCoordinator()
     @State private var showLayers = false
-    @State private var controller = MapController()
-    @State private var fps = 0.0
     @State private var showDisclaimer = true
-    /// 署名条：启动时显示几秒后自动收起；署名内容变化（开关天气 / 换底图）时再显示几秒。完整署名随时可在「关于」页与地图左下角 ⓘ 查看。
     @State private var showAttribution = true
     private let autoHideSeconds: UInt64 = 3
     @State private var showSettings = false
-    @State private var berths = BerthStore()
     @State private var showBerths = false
-    @State private var alarm = BerthAlarm()
-    @State private var routes = RouteStore()
-    @State private var weather = WeatherModel()
-    @State private var track = TrackLog()
     @State private var showWeather = false
-    @State private var charts = ChartStore()
     @State private var showCharts = false
     @State private var showAbout = false
+    @State private var showQuickOwn = false
+    @State private var showTrialROT = false
+    @State private var eblPicking = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var systemScheme
-    @State private var bgTask = UIBackgroundTaskIdentifier.invalid
-    @State private var chartHint: String?
-    @State private var display = DisplayPrefs()
-    @State private var ownInfo: OwnShipDisplayInfo?
-    @State private var showQuickOwn = false
+    @Environment(\.horizontalSizeClass) private var hSizeClass
+
+    private var model: ConnectionModel { coordinator.model }
+    private var settings: AppSettings { coordinator.settings }
+    private var tiles: TileLayerStore { coordinator.tiles }
+    private var controller: MapController { coordinator.controller }
+    private var berths: BerthStore { coordinator.berths }
+    private var alarm: BerthAlarm { coordinator.alarm }
+    private var routes: RouteStore { coordinator.routes }
+    private var weather: WeatherModel { coordinator.weather }
+    private var track: TrackLog { coordinator.track }
+    private var charts: ChartStore { coordinator.charts }
+    private var display: DisplayPrefs { coordinator.display }
 
     private var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
@@ -43,28 +43,31 @@ struct ContentView: View {
         let pal = Palette.of(settings.theme)
         TabView {
             mapTab.tabItem { Label("海图", systemImage: "map") }
-            TargetListView(model: model, settings: settings).tabItem { Label("目标", systemImage: "triangle") }
-            RoutesTabView(routes: routes, model: model, settings: settings, track: track).tabItem { Label("航线", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
+            TargetListView(model: model, settings: settings, berthStore: berths) { lat, lon in
+                controller.focus(lat: lat, lon: lon, zoom: 15)
+            }.tabItem { Label("目标", systemImage: "triangle") }
+            RoutesTabView(routes: routes, model: model, settings: settings, track: track, activeChartDatumNote: controller.activeChartDatumNote)
+                .tabItem { Label("航线", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
             SourcesView(model: model).tabItem { Label("数据源", systemImage: "antenna.radiowaves.left.and.right") }
         }
         .tint(pal.accent(settings.theme))
         .preferredColorScheme(settings.themeChoice == .auto ? nil : (settings.theme == .day ? .light : .dark))
         .onChange(of: systemScheme) { settings.systemDark = systemScheme == .dark }
-        .onAppear { ThemeVeil.shared.apply(mode: settings.theme, level: settings.dimLevel); pushWeather(); settings.systemDark = systemScheme == .dark; MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; controller.display = display; model.setCheckHorizon(display.checkHorizon); controller.onOwnInfo = { ownInfo = $0 }; model.berthLines = { [berths] in berths.lines }; controller.berthStore = berths; controller.routeStore = routes; controller.chartHint = { chartHint = $0 }; controller.chartStore = charts; model.onTick = { [routes, alarm, track, model] snap in if routes.tick(snap, at: ProcessInfo.processInfo.systemUptime) { alarm.beepOnce() }; track.tick(snap, mmsi: model.currentOwnMMSI); alarm.rotUpdate(snap) }; controller.trackLog = track; controller.onRegionChange = { [weather] b in weather.viewChanged(south: b.sw.latitude, west: b.sw.longitude, north: b.ne.latitude, east: b.ne.longitude) }; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()); model.autoConnectRememberedIfIdle() }
-        .onChange(of: scenePhase) { handlePhase(scenePhase) }
+        .onAppear { coordinator.wireIfNeeded(systemDark: systemScheme == .dark) }
+        .onChange(of: scenePhase) { coordinator.handleScenePhase(scenePhase) }
         .onChange(of: model.link) { UIApplication.shared.isIdleTimerDisabled = model.isLive }
         .onChange(of: charts.revision) { controller.applyCharts() }
         .onChange(of: display.checkHorizon) { model.setCheckHorizon(display.checkHorizon) }
-        .onChange(of: weather.revision) { pushWeather() }
-        .onChange(of: tiles.layers) { controller.setTileLayers(tiles.resolved()); sync() }
-        .onChange(of: settings.theme) { sync(); ThemeVeil.shared.apply(mode: settings.theme, level: settings.dimLevel) }
+        .onChange(of: weather.revision) { coordinator.pushWeather() }
+        .onChange(of: tiles.layers) { controller.setTileLayers(tiles.resolved()); coordinator.syncMapSettings() }
+        .onChange(of: settings.theme) { coordinator.syncMapSettings(); ThemeVeil.shared.apply(mode: settings.theme, level: settings.dimLevel) }
         .onChange(of: settings.dimLevel) { ThemeVeil.shared.apply(mode: settings.theme, level: settings.dimLevel) }
-        .onChange(of: settings.orientation) { sync() }
-        .onChange(of: settings.follow) { sync() }
-        .onChange(of: settings.baseStyle) { sync() }
-        .onChange(of: settings.owSeamap) { sync() }
-        .onChange(of: settings.owSeascape) { sync() }
-        .onChange(of: settings.mtRevision) { sync() }
+        .onChange(of: settings.orientation) { coordinator.syncMapSettings() }
+        .onChange(of: settings.follow) { coordinator.syncMapSettings() }
+        .onChange(of: settings.baseStyle) { coordinator.syncMapSettings() }
+        .onChange(of: settings.owSeamap) { coordinator.syncMapSettings() }
+        .onChange(of: settings.owSeascape) { coordinator.syncMapSettings() }
+        .onChange(of: settings.mtRevision) { coordinator.syncMapSettings() }
         .sheet(isPresented: $showLayers) { LayersView(store: tiles, controller: controller, userAgent: NaviUserAgent.value, settings: settings) }
         .sheet(isPresented: $showWeather) { WeatherView(weather: weather, routes: routes, model: model) }
         .sheet(isPresented: $showAbout) { AboutView(version: version) }
@@ -72,49 +75,47 @@ struct ContentView: View {
         .sheet(isPresented: $showBerths) { BerthView(store: berths, controller: controller, startDraw: { berths.startDrawing() }) }
         .sheet(isPresented: $showSettings) { SettingsView(settings: settings, alarm: alarm, display: display, model: model).presentationDetents([.medium, .large]) }
         .sheet(isPresented: $showQuickOwn) { OwnShipQuickSheet(model: model) }
-    }
-
-    /// 前后台（FMEA #7）：进入后台先用 beginBackgroundTask 保持连接一段宽限期；宽限到期才断线，回前台重连。.inactive 不处理。
-    private func handlePhase(_ p: ScenePhase) {
-        switch p {
-        case .background:
-            guard model.isLive, bgTask == .invalid else { return }
-            bgTask = UIApplication.shared.beginBackgroundTask(withName: "navi-link") { [model] in
-                Task { @MainActor in model.suspendForBackground(); endBG() }   // 回调不保证在主线程（审 P08）
-            }
-        case .active:
-            endBG()
-            model.resumeFromBackground()
-        default: break
+        .sheet(isPresented: Binding(get: { !coordinator.pickedS57Features.isEmpty }, set: { if !$0 { coordinator.pickedS57Features = [] } })) {
+            S57PickSheet(features: coordinator.pickedS57Features, berthStore: berths, ownPosition: controller.ownPosition)
         }
-    }
-
-    private func endBG() {
-        if bgTask != .invalid { UIApplication.shared.endBackgroundTask(bgTask); bgTask = .invalid }
-    }
-
-    private func pushWeather() {
-        controller.setWeather(points: weather.points, kinds: (weather.wind, weather.pressure, weather.waves, weather.currents), show: weather.show)
-    }
-
-    private func sync() {
-        controller.theme = settings.theme
-        controller.orientation = settings.orientation
-        controller.follow = settings.follow
-        controller.styleFailed = { [settings] msg in
-            // 错误信息里可能带请求地址（含密钥），一律抹掉
-            var m = msg
-            if let k = MapTilerKey.saved { m = m.replacingOccurrences(of: k, with: "***") }
-            settings.styleNote = m; settings.baseStyle = .offline
-        }
-        controller.selection = settings.styleSelection(rasterBase: tiles.baseLayer != nil)
-        controller.frameLog = { fps = $0 }
     }
 
     private var mapTab: some View {
+        GeometryReader { geo in
+            let isLandscape = geo.size.width > geo.size.height
+            let useSideSplit = (hSizeClass == .regular && isLandscape) || (isLandscape && geo.size.width >= 760)
+            let isCompact = (hSizeClass == .compact)
+
+            if useSideSplit {
+                // iPad 横屏左右分屏：左侧海图 + 右侧独立靠泊/航线仪表栏
+                HStack(spacing: 0) {
+                    mapCanvas(isCompact: false, showEmbeddedBerth: false)
+                    if model.berthMode || routes.active != nil {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 10) {
+                                RoutePanelView(store: routes, settings: settings)
+                                if model.berthMode {
+                                    BerthGaugeView(model: model, store: berths, settings: settings, alarm: alarm, display: display, isCompactDevice: false, onOpenOwnShip: { showQuickOwn = true })
+                                }
+                                if showTrialROT { trialROTPanel }
+                            }
+                            .padding(10)
+                        }
+                        .frame(width: min(410, geo.size.width * 0.36))
+                        .background(.ultraThinMaterial)
+                    }
+                }
+            } else {
+                // iPhone 竖屏 / iPad 竖屏：海图为主 + 底部紧凑抽屉
+                mapCanvas(isCompact: isCompact, showEmbeddedBerth: true)
+            }
+        }
+    }
+
+    private func mapCanvas(isCompact: Bool, showEmbeddedBerth: Bool) -> some View {
         ZStack {
             NaviMapView(controller: controller).ignoresSafeArea()
-            VStack {
+            VStack(spacing: 6) {
                 HStack(alignment: .top) {
                     readout
                     Spacer()
@@ -128,8 +129,7 @@ struct ContentView: View {
                         Button("核对") { showQuickOwn = true }.buttonStyle(.bordered).controlSize(.mini)
                         Button { model.dismissBoardingBanner() } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
                     }
-                    .padding(8)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                    .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                 }
                 if let c = model.ownCandidate {
                     HStack {
@@ -139,11 +139,28 @@ struct ContentView: View {
                         Button("确认本船") { model.adoptOwnCandidate() }.buttonStyle(.borderedProminent).controlSize(.mini)
                         Button("忽略") { model.dismissOwnCandidate() }.buttonStyle(.bordered).controlSize(.mini)
                     }
-                    .padding(8)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                    .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                }
+                if let aw = model.anchorStatus, aw.dragging {
+                    Label(String(format: "走锚警告！距锚位 %.0f m（BRG %.0f°）", aw.distanceMeters, aw.bearingToAnchorDeg), systemImage: "exclamationmark.octagon.fill")
+                        .font(.caption.bold()).foregroundStyle(settings.theme == .day ? Color.white : Color.black)
+                        .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.red, in: RoundedRectangle(cornerRadius: 8))
+                }
+                if display.aisRelativeVectors {
+                    Text("⚠︎ 相对本船运动矢量（Relative Courses）").font(.caption2.bold())
+                        .padding(.horizontal, 8).padding(.vertical, 3).background(Color.orange.opacity(0.85), in: Capsule())
+                        .foregroundStyle(settings.theme == .day ? Color.white : Color.black)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Spacer()
                 if berths.drawing { drawBar }
+                if eblPicking {
+                    HStack {
+                        Text("请在海图上点击 EBL/VRM 目标位置").font(.caption.bold())
+                        Spacer()
+                        Button("取消") { eblPicking = false; controller.eblPickMode = false }.buttonStyle(.bordered).controlSize(.mini)
+                    }.padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                }
                 if let g = model.backgroundGap {
                     Label(g == .reconnecting ? "后台期间已断线，正在重连——读数为空或过期，勿使用" : "已重连：刚才有一段数据空档，读数已恢复",
                           systemImage: g == .reconnecting ? "wifi.exclamationmark" : "checkmark.circle.fill")
@@ -151,26 +168,30 @@ struct ContentView: View {
                         .padding(8).frame(maxWidth: .infinity, alignment: .leading)
                         .background(g == .reconnecting ? Color.red : Color.green.opacity(0.8), in: RoundedRectangle(cornerRadius: 8))
                 }
-                RoutePanelView(store: routes, settings: settings).frame(maxWidth: .infinity, alignment: .leading)
+                if showEmbeddedBerth {
+                    RoutePanelView(store: routes, settings: settings).frame(maxWidth: .infinity, alignment: .leading)
+                    if showTrialROT { trialROTPanel }
+                }
                 if model.berthMode && alarm.enabled && alarm.lowVolume {
                     Label("系统音量过低，告警声音可能听不到——以画面告警为准", systemImage: "speaker.slash.fill").font(.caption.weight(.semibold)).foregroundStyle(settings.theme == .day ? Color.white : Color.black)
                         .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.orange, in: RoundedRectangle(cornerRadius: 8))
                 }
                 vectorBar
-                if model.berthMode { BerthGaugeView(model: model, store: berths, settings: settings, alarm: alarm, onOpenOwnShip: { showQuickOwn = true }).frame(maxWidth: .infinity, alignment: .leading) }
-                if let h = chartHint { Text(h).font(.caption).foregroundStyle(.orange).padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8)).frame(maxWidth: .infinity, alignment: .leading) }
+                if showEmbeddedBerth && model.berthMode {
+                    BerthGaugeView(model: model, store: berths, settings: settings, alarm: alarm, display: display, isCompactDevice: isCompact, onOpenOwnShip: { showQuickOwn = true })
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let h = coordinator.chartHint { Text(h).font(.caption).foregroundStyle(.orange).padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8)).frame(maxWidth: .infinity, alignment: .leading) }
                 if showAttribution, let a = attribution { HStack { Spacer(); Text(a).font(.caption2).padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6)) }.padding(.bottom, 2) }
-                if showDisclaimer && !model.berthMode { disclaimer }   // 靠泊页面板很高，免责声明暂收起（「关于」页仍可查看），避免顶出屏幕
+                if showDisclaimer && !model.berthMode { disclaimer }
             }
             .padding(10)
             .animation(.easeInOut(duration: 0.3), value: showAttribution)
             .animation(.easeInOut(duration: 0.3), value: showDisclaimer)
-            // 免责声明：打开软件时固定显示几秒后自动收起（也可点 ✕ 提前关）
             .task {
                 try? await Task.sleep(nanoseconds: autoHideSeconds * 1_000_000_000)
                 showDisclaimer = false
             }
-            // 署名条：启动时及署名内容变化时显示几秒后自动收起；完整署名在「关于」页与地图左下角 ⓘ
             .task(id: attribution) {
                 showAttribution = true
                 try? await Task.sleep(nanoseconds: autoHideSeconds * 1_000_000_000)
@@ -179,9 +200,27 @@ struct ContentView: View {
         }
     }
 
-    /// 许可要求的署名：启动与变化时显示数秒（见上），之后收起。
+    private var trialROTPanel: some View {
+        let val = display.trialRotDegPerMin ?? 0
+        let sog = model.snapshot.velocity?.fresh == true ? (model.snapshot.velocity?.value.sogKnots ?? 0) : 0
+        let radiusStr: String = {
+            guard sog >= 1.0, abs(val) >= 0.5 else { return "需 SOG ≥ 1 kn" }
+            let rMeters = (sog * Units.mpsPerKnot) / (abs(val) * .pi / 10800)
+            return String(format: "R ≈ %.0f m (%.2f nm)", rMeters, rMeters / Units.metresPerNauticalMile)
+        }()
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(String(format: "试验 ROT：%+.0f °/min", val)).font(.caption.bold().monospacedDigit())
+                Spacer()
+                Text(radiusStr).font(.caption2.monospacedDigit()).foregroundStyle(.orange)
+                Button("归零") { display.trialRotDegPerMin = nil; showTrialROT = false }.buttonStyle(.bordered).controlSize(.mini)
+            }
+            Slider(value: Binding(get: { display.trialRotDegPerMin ?? 0 }, set: { display.trialRotDegPerMin = abs($0) < 0.5 ? 0 : $0 }), in: -30...30, step: 1)
+        }
+        .padding(8).frame(maxWidth: 430).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+    }
+
     private var attribution: String? {
-        // 天气图层开启时常显数据署名（Open-Meteo CC BY 4.0；Copernicus Marine 浪 / 海流）（审 P16）
         var wx: [String] = []
         if weather.show {
             if weather.needsForecast { wx.append("Weather data by Open-Meteo.com (CC BY 4.0)") }
@@ -191,7 +230,6 @@ struct ContentView: View {
         return a.isEmpty ? nil : a.joined(separator: "｜")
     }
 
-    /// 矢量时间快调条 + 图例：线长 = 所选分钟数的航程；刻度、左右色与线型、ROT 过旧提示。
     private var vectorBar: some View {
         let berth = model.berthMode
         let mins = Int(display.vectorMinutes)
@@ -205,21 +243,23 @@ struct ContentView: View {
                 Button { display.straightVector.toggle() } label: {
                     Text(display.straightVector ? "直线 ✓" : "直线").font(.caption.weight(.semibold)).frame(minWidth: 44, minHeight: 36)
                 }
+                Button { showTrialROT.toggle(); if !showTrialROT { display.trialRotDegPerMin = nil } } label: {
+                    Text(showTrialROT ? "试转 ✓" : "试转").font(.caption.weight(.semibold)).frame(minWidth: 44, minHeight: 36)
+                }
                 Spacer(minLength: 0)
             }
             .buttonStyle(.bordered).controlSize(.small)
             Text(berth
-                 ? "线长 = \(mins) 分钟航程｜刻度每 30 秒｜红 = 向左舷（短划线），绿 = 向右舷（点线）｜圆点 首大 中 尾小｜橙色十字 = 支点"
-                 : "线长 = \(mins) 分钟航程｜刻度每 1 分钟（粗 = 6 分钟）｜红 = 向左（短划线），绿 = 向右（点线）")
+                 ? "线长 = \(mins) 分钟航程｜刻度每 30 秒｜红 = 向左舷，绿 = 向右舷｜支点 = 橙色十字"
+                 : "线长 = \(mins) 分钟航程｜刻度每 1 分钟（粗 = 6 分钟）｜红 = 向左，绿 = 向右")
                 .font(.caption2).foregroundStyle(.secondary)
             if let n = vectorNotice { Text(n).font(.caption2.weight(.semibold)).foregroundStyle(.orange) }
         }
         .padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8)).frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// 矢量降级提示：ROT 过旧 / 快速转向时改直线，助泊无旋转数据时不画首中尾弧线。
     private var vectorNotice: String? {
-        guard let i = ownInfo else { return nil }
+        guard let i = coordinator.ownInfo else { return nil }
         switch i.straightReason {
         case .rotStale?: return "ROT 过旧（超过 15 秒）：矢量改直线"
         case .fastTurn?: return "快速转向（ROT ±127）：无定量，矢量改直线"
@@ -232,18 +272,20 @@ struct ContentView: View {
     private var readout: some View {
         let s = model.snapshot
         return VStack(alignment: .leading, spacing: 3) {
-            Button { showQuickOwn = true } label: {
-                ownCapsule
-            }.buttonStyle(.plain)
-            // 过期读数不显示数值（FMEA #1：不得用旧值冒充当前）
+            Button { showQuickOwn = true } label: { ownCapsule }.buttonStyle(.plain)
             line("HDG", s.heading.flatMap { $0.fresh ? String(format: "%.0f°", $0.value) : nil }, stale: s.heading.map { !$0.fresh } ?? false)
             line("COG", s.velocity.flatMap { $0.fresh ? $0.value.cogTrue.map { String(format: "%.0f°", $0) } : nil }, stale: s.velocity.map { !$0.fresh } ?? false)
             line("SOG", s.velocity.flatMap { $0.fresh ? $0.value.sogKnots.map { Fmt.speed($0, settings.speed) } : nil }, stale: s.velocity.map { !$0.fresh } ?? false)
             if let w = model.stwKnots { line("STW", Fmt.speed(w, settings.speed)) }
             if let dep = model.bridgeDepthMeters { line("DEP", String(format: "%.1f m", dep)) }
-            if let wnd = model.bridgeWind { line("WND", String(format: "%.0f° %.1f kn", wnd.angleDeg, wnd.speedKnots)) }
+            if let sig = model.gnssSigmaMeters { line("σ", String(format: "%.1f m", sig)) }
+            if let c = coordinator.cursorCoord, let pos = s.position?.value {
+                let res = ManoeuvringAids.eblVrm(fromLat: pos.latitude, fromLon: pos.longitude, toLat: c.lat, toLon: c.lon)
+                Text(String(format: "点 %03.0f° / %.2f nm", res.bearingDeg, res.distanceMeters / Units.metresPerNauticalMile))
+                    .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            }
             #if DEBUG
-            Text(String(format: "%.0f fps", fps)).font(.caption2).foregroundStyle(.secondary)
+            Text(String(format: "%.0f fps", coordinator.fps)).font(.caption2).foregroundStyle(.secondary)
             #endif
         }
         .font(.callout.monospacedDigit())
@@ -261,8 +303,7 @@ struct ContentView: View {
                 .fill(p.effectiveDims != nil ? (p.dimsSource == .ais ? Color.green : Color.orange) : Color.secondary)
                 .frame(width: 6, height: 6)
             Text([name, sizeText, draftText].compactMap { $0 }.joined(separator: " · "))
-                .font(.caption2.weight(.semibold))
-                .lineLimit(1)
+                .font(.caption2.weight(.semibold)).lineLimit(1)
             if let q = model.snapshot.gnssQuality {
                 Text(q).font(.caption2).padding(.horizontal, 4).padding(.vertical, 1)
                     .background(Color.green.opacity(0.18), in: Capsule())
@@ -282,6 +323,19 @@ struct ContentView: View {
             }
             ctl(settings.follow ? "scope" : "location.slash") { settings.follow.toggle() }
             modeButton
+            ctl(model.eblTarget != nil || eblPicking ? "scope" : "lines.measurement.horizontal") {
+                if model.eblTarget != nil { model.eblTarget = nil; eblPicking = false; controller.eblPickMode = false }
+                else { eblPicking = true; controller.eblPickMode = true }
+            }
+            ctl(model.anchorWatch.active ? "pin.circle.fill" : "pin.circle") {
+                if model.anchorWatch.active {
+                    model.anchorWatch.active = false
+                } else if let p = model.snapshot.position?.value {
+                    let h = model.snapshot.heading?.value
+                    let dp = AnchorWatch.dropPoint(lat: p.latitude, lon: p.longitude, headingDeg: h, toBow: model.ownDims?.toBow ?? 100)
+                    model.anchorWatch = AnchorWatchConfig(active: true, anchorLat: dp.lat, anchorLon: dp.lon, scopeMeters: 80, alarmRadiusMeters: (model.ownDims?.length ?? 150) + 80)
+                }
+            }
             ctl(weather.show ? "cloud.sun.fill" : "cloud.sun") { showWeather = true }
             ctl("ruler") { showBerths = true }
             ctl("map.fill") { showCharts = true }
@@ -291,7 +345,6 @@ struct ContentView: View {
         }
     }
 
-    /// 航行 / 靠泊模式：图标 + 文字，靠泊时整块橙底，一眼区分。
     private var modeButton: some View {
         let berth = model.berthMode
         return Button { model.berthMode.toggle() } label: {
@@ -335,9 +388,6 @@ struct ContentView: View {
             Spacer()
             Button { showDisclaimer = false } label: { Image(systemName: "xmark.circle.fill") }.foregroundStyle(.secondary)
         }
-        .padding(10)
-        .frame(maxWidth: 560)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-        .padding(.bottom, 44) // 避开 MapLibre 的 logo 与归属按钮（许可要求保持可见）
+        .padding(10).frame(maxWidth: 560).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10)).padding(.bottom, 44)
     }
 }

@@ -1,13 +1,32 @@
 import SwiftUI
 import NaviCore
 
+/// 靠泊仪表显示档位：紧凑（2 行首尾核心）、半屏（完整 6 点表）、全屏大字。
+enum BerthDrawerDetent: Int, CaseIterable {
+    case compact = 0, standard = 1, expanded = 2
+    var next: BerthDrawerDetent {
+        BerthDrawerDetent(rawValue: (rawValue + 1) % 3) ?? .compact
+    }
+    var icon: String {
+        switch self {
+        case .compact: "chevron.up"
+        case .standard: "rectangle.expand.vertical"
+        case .expanded: "chevron.down"
+        }
+    }
+}
+
 /// 靠泊仪表。10 Hz 用 `TimelineView` 自取最新帧，不经 `@Observable` 观察（SPEC：10 Hz 不经 SwiftUI 观察）。
 struct BerthGaugeView: View {
     let model: ConnectionModel
     let store: BerthStore
     let settings: AppSettings
     let alarm: BerthAlarm
+    var display: DisplayPrefs? = nil
+    var isCompactDevice: Bool = false
     var onOpenOwnShip: (() -> Void)? = nil
+
+    @State private var detent: BerthDrawerDetent = .standard
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.1)) { _ in
@@ -26,34 +45,65 @@ struct BerthGaugeView: View {
         var input: BerthInput?, reason: String?
         var line: BerthLine?, result: BerthResult?
         var endLine: BerthLine?, endResult: BerthResult?
+        var centerLine: BerthLine?, centerResult: BerthResult?
         var worst: BerthAlert
     }
 
     private func evaluate() -> Eval {
         let (input, reason) = model.berthInput()
-        let line = input.flatMap { store.active(near: $0.lat, lon: $0.lon) } ?? store.active(near: nil, lon: nil)
-        let result = (input != nil && line != nil) ? Berthing.evaluate(input!, line: line!) : nil
+        let kpMode = display?.keyPointMode ?? .shoulder15
+        let line: BerthLine? = {
+            if let inp = input, let mmsi = store.stsTargetMMSI, let tg = model.target(mmsi: mmsi),
+               let sts = BerthLine.fromSTS(target: tg, ownLat: inp.lat, ownLon: inp.lon) {
+                return sts
+            }
+            return input.flatMap { store.active(near: $0.lat, lon: $0.lon, headingDeg: $0.headingDeg) }
+                ?? store.active(near: nil, lon: nil)
+        }()
+        let result = (input != nil && line != nil) ? Berthing.evaluate(input!, line: line!, keyPointMode: kpMode) : nil
         let endLine = input.flatMap { store.endLine(near: $0.lat, lon: $0.lon) }
-        let endResult = (input != nil && endLine != nil) ? Berthing.evaluate(input!, line: endLine!) : nil
+        let endResult = (input != nil && endLine != nil) ? Berthing.evaluate(input!, line: endLine!, keyPointMode: kpMode) : nil
+        let centerLine = input.flatMap { store.centerline(near: $0.lat, lon: $0.lon) }
+        let centerResult = (input != nil && centerLine != nil) ? Berthing.evaluate(input!, line: centerLine!, keyPointMode: kpMode) : nil
         let worst = ((result?.points ?? []) + (endResult?.points ?? [])).map { Berthing.pointAlert($0) }.max() ?? .ok
-        return Eval(input: input, reason: reason, line: line, result: result, endLine: endLine, endResult: endResult, worst: worst)
+        return Eval(input: input, reason: reason, line: line, result: result, endLine: endLine, endResult: endResult, centerLine: centerLine, centerResult: centerResult, worst: worst)
     }
 
     private static let names: [KeyPointID: String] = [
         .bow: "船首", .stern: "船尾", .bowPort: "首左肩", .bowStarboard: "首右肩", .sternPort: "尾左肩", .sternStarboard: "尾右肩"]
     private static let order: [KeyPointID] = [.bow, .bowPort, .bowStarboard, .stern, .sternPort, .sternStarboard]
 
+    private var speedUnit: BerthSpeedUnit { display?.berthSpeedUnit ?? .cmps }
+
     @ViewBuilder private var content: some View {
         let pal = Palette.of(settings.theme)
         let ev = evaluate()
         let (reason, line, result, endLine, endResult, worst) = (ev.reason, ev.line, ev.result, ev.endLine, ev.endResult, ev.worst)
+        let effectiveDetent: BerthDrawerDetent = isCompactDevice ? detent : .standard
+
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(line?.name ?? "未选泊位线").font(.headline)
+            HStack(spacing: 6) {
+                Text(line?.name ?? "未选泊位线").font(.headline).lineLimit(1)
                 Spacer()
+                if let d = display {
+                    Button {
+                        let all = BerthSpeedUnit.allCases
+                        let idx = all.firstIndex(of: d.berthSpeedUnit) ?? 0
+                        d.berthSpeedUnit = all[(idx + 1) % all.count]
+                    } label: {
+                        Text(speedUnit.title).font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 3)
+                            .background(.thinMaterial, in: Capsule())
+                    }.buttonStyle(.plain)
+                }
                 if let r = result { precisionChip(r.precision) }
                 dimsChip
+                if isCompactDevice {
+                    Button { withAnimation(.easeInOut(duration: 0.2)) { detent = detent.next } } label: {
+                        Image(systemName: detent.icon).frame(width: 32, height: 28)
+                    }.buttonStyle(.bordered).controlSize(.mini)
+                }
             }
+
             if let reason {
                 HStack(spacing: 8) {
                     banner("数据不可用：\(reason)（不使用旧值）", .orange)
@@ -62,67 +112,84 @@ struct BerthGaugeView: View {
                             .buttonStyle(.bordered).controlSize(.mini)
                     }
                 }
+            } else if line == nil {
+                banner("请先在「泊位线」里新建或选择泊位线", .orange)
             }
-            else if line == nil { banner("请先在「泊位线」里新建或选择泊位线", .orange) }
+
             if endResult?.crossed == true { banner("越过端线！关键点已越过端线", .red) }
             if worst == .danger {
                 Button { alarm.acknowledge() } label: {
                     Label(alarm.acknowledged ? "已确认（降级后复位）" : "危险！点此确认静音", systemImage: alarm.acknowledged ? "speaker.slash" : "speaker.wave.3.fill")
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .frame(maxWidth: .infinity, minHeight: 60)
                 }.buttonStyle(.borderedProminent).tint(Color(pal.danger)).foregroundStyle(settings.theme == .day ? Color.white : Color.black).disabled(alarm.acknowledged)
             }
+
             if let r = result {
                 if r.degradation == .noROT { banner("无有效 ROT：各点速度相同，仅为天线处横移速度", .orange) }
                 if r.degradation == .fastTurn { banner("快速转向（ROT ±127）：无定量，已停用预测与首尾速度差", .red) }
                 if r.crossed { banner("越线！关键点已越过泊位线", .red) }
+
+                let visibleOrder: [KeyPointID] = effectiveDetent == .compact ? [.bow, .stern] : Self.order
                 Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 4) {
                     GridRow {
                         Text("").gridColumnAlignment(.leading); Text("距离"); Text("速度")
                     }.font(.caption).foregroundStyle(.secondary)
-                    ForEach(Self.order, id: \.self) { id in
-                        if let k = r.points.first(where: { $0.id == id }) { row(k, pal) }
+                    ForEach(visibleOrder, id: \.self) { id in
+                        if let k = r.points.first(where: { $0.id == id }) { row(k, pal, big: effectiveDetent == .expanded) }
                     }
                 }
-                if let e = endResult, let el = endLine, let k = e.points.min(by: { $0.distance < $1.distance }) {
-                    Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 4) {
-                        GridRow { Text("端线 \(el.name)").frame(maxWidth: .infinity, alignment: .leading).font(.caption).foregroundStyle(.secondary); Text(""); Text("") }
-                        row(k, pal, name: (Self.names[k.id] ?? "") + "→端线")
+
+                if effectiveDetent != .compact {
+                    if let e = endResult, let el = endLine, let k = e.points.min(by: { $0.distance < $1.distance }) {
+                        Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 4) {
+                            GridRow { Text("端线 \(el.name)").frame(maxWidth: .infinity, alignment: .leading).font(.caption).foregroundStyle(.secondary); Text(""); Text("") }
+                            row(k, pal, name: (Self.names[k.id] ?? "") + "→端线", big: false)
+                        }
                     }
+                    if let cr = ev.centerResult, let cl = ev.centerLine,
+                       let bow = cr.points.first(where: { $0.id == .bow }),
+                       let stern = cr.points.first(where: { $0.id == .stern }) {
+                        Text(String(format: "中线 %@：首 %+.1f m｜尾 %+.1f m", cl.name, bow.distance, stern.distance))
+                            .font(.caption.monospacedDigit()).foregroundStyle(Color(pal.caution))
+                    }
+                    HStack(spacing: 16) {
+                        Text(String(format: "夹角 %.0f°", r.angleDeg))
+                        Text(String(format: "纵向 %@%@", r.longitudinalSpeed >= 0 ? "+" : "-", speedUnit.format(r.longitudinalSpeed)))
+                        Text("不含流").foregroundStyle(.secondary)
+                    }.font(.callout.monospacedDigit())
+                    if let st = model.stoppingEstimate, let tts = st.timeToStopSeconds, let dts = st.distanceToStopMeters {
+                        Text(String(format: "停船估算（恒减速度）：%.0f s｜%.0f m（%.2f kn/min）", tts, dts, st.accelKnotsPerMin))
+                            .font(.caption.monospacedDigit()).foregroundStyle(Color(pal.caution))
+                    }
+                    if let i = ev.input, let p = pivotLine(i) { Text(p).font(.caption.monospacedDigit()).foregroundStyle(Color(pal.caution)) }
+                    Text(checkLine).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                 }
-                HStack(spacing: 16) {
-                    Text(String(format: "夹角 %.0f°", r.angleDeg))
-                    Text(String(format: "纵向 %+.0f cm/s", r.longitudinalSpeed * 100))
-                    Text("不含流").foregroundStyle(.secondary)
-                }.font(.callout.monospacedDigit())
-                if let i = ev.input, let p = pivotLine(i) { Text(p).font(.caption.monospacedDigit()).foregroundStyle(Color(pal.caution)) }
-                Text(checkLine).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
             }
         }
         .padding(10)
-        .frame(maxWidth: 430, alignment: .leading)
+        .frame(maxWidth: effectiveDetent == .expanded ? .infinity : 430, alignment: .leading)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         .opacity(reason == nil ? 1 : 0.6)
     }
 
-    private func row(_ k: KeyPointResult, _ pal: Palette, name: String? = nil) -> some View {
+    private func row(_ k: KeyPointResult, _ pal: Palette, name: String? = nil, big: Bool = false) -> some View {
         let a = Berthing.pointAlert(k)
         let col = Color(a == .danger ? pal.danger : (a == .caution ? pal.caution : pal.safe))
-        let cm = k.approachSpeed * 100
+        let speed = k.approachSpeed
         return GridRow {
             Text(name ?? Self.names[k.id] ?? "").frame(maxWidth: .infinity, alignment: .leading)
-            Text(String(format: "%.1f m", k.distance)).font(.title3.bold().monospacedDigit())
+            Text(String(format: "%.1f m", k.distance)).font(big ? .title2.bold().monospacedDigit() : .title3.bold().monospacedDigit())
                 .foregroundStyle(k.distance < 0 ? Color(pal.danger) : .primary)
             HStack(spacing: 3) {
                 if a != .ok { Label(a == .danger ? "危险" : "注意", systemImage: a == .danger ? "exclamationmark.triangle.fill" : "exclamationmark.triangle").font(.caption.weight(.bold)).labelStyle(.titleAndIcon) }
-                Image(systemName: cm >= 0 ? "arrow.down.to.line" : "arrow.up.to.line")
-                Text(String(format: "%.0f cm/s", abs(cm))).font(.title3.bold().monospacedDigit()).lineLimit(1).fixedSize()
-                Text(abs(cm) < 0.5 ? "—" : (cm > 0 ? "靠拢" : "离开")).font(.caption)
+                Image(systemName: speed >= 0 ? "arrow.down.to.line" : "arrow.up.to.line")
+                Text(speedUnit.format(speed)).font(big ? .title2.bold().monospacedDigit() : .title3.bold().monospacedDigit()).lineLimit(1).fixedSize()
+                Text(abs(speed) < 0.005 ? "—" : (speed > 0 ? "靠拢" : "离开")).font(.caption)
                 if let s = k.approachSigma { Text(String(format: "±%.0f", s * 100)).font(.caption2).foregroundStyle(.secondary) }
             }.foregroundStyle(col)
         }
     }
 
-    /// 支点（SPEC §4.2）：x = −v / r（相对天线），仅 |ROT| ≥ 2°/min 且 ROT 时龄 ≤ 15 s；远在船体之外（近乎平移）时只提示。
     private func pivotLine(_ i: BerthInput) -> String? {
         guard case .degPerMin(let d)? = i.rot, abs(d) >= TrendTracker.turnEnter, let h = i.headingDeg,
               OwnShipGraphics.usableROT(d, ageSeconds: model.snapshot.rot?.ageSeconds) != nil else { return nil }
@@ -134,13 +201,11 @@ struct BerthGaugeView: View {
         return String(format: "支点：距船首 %.0f m（%.0f%% 船长）", aft, aft / i.dims.length * 100)
     }
 
-    /// 预测校核：N 秒前的预测与现在的实际比较（越小说明 ROT / 艏向 / 航速越可信）。
     private var checkLine: String {
         guard let s = model.predictionSummary else { return "预测校核：采集中（需在移动或转向，约需 3 次预测到期）" }
         return String(format: "预测校核（%.0f 秒）：位置误差 %.1f m｜艏向误差 %.1f°（近 %d 次平均）", s.horizon, s.meanPositionError, s.meanHeadingError, s.count)
     }
 
-    /// 本船尺寸来源角标；「默认」= 演示船值，橙色警示（关键点距离由尺寸推算）。
     private var dimsChip: some View {
         let s = model.profile.dimsSource
         let t: String = switch s {

@@ -20,6 +20,9 @@ struct RoutePanelView: View {
                     let xte = p.xteMeters / 1852
                     Text(String(format: "XTE %.2f nm %@", abs(xte), xte >= 0 ? "右" : "左")).foregroundStyle(store.xteExceeded ? Color(pal.danger) : .primary)
                     Text(String(format: "DTG %.2f nm", p.distanceToNextMeters / 1852))
+                    if let wol = p.distanceToWOLMeters {
+                        Text(String(format: "WOL %.0f m", wol)).foregroundStyle(wol < 200 ? Color(pal.caution) : .secondary)
+                    }
                     Text(String(format: "余 %.1f nm", p.remainingMeters / 1852))
                     Text(String(format: "BRG %.0f°", p.legBearingDeg))
                 }.font(.callout.monospacedDigit())

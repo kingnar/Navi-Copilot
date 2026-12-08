@@ -9,13 +9,14 @@ struct RoutesTabView: View {
     let model: ConnectionModel
     let settings: AppSettings
     let track: TrackLog
+    var activeChartDatumNote: (id: String, sdat: Int, hasUnappliedUpdates: Bool)? = nil
     @State private var showImporter = false
 
     var body: some View {
         NavigationStack {
             List {
                 routeSection
-                TideSectionView(model: model)
+                TideSectionView(model: model, activeChartDatumNote: activeChartDatumNote)
             }
             .navigationTitle("航线与潮汐")
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.xml, .data]) { r in
@@ -47,7 +48,7 @@ struct RoutesTabView: View {
                 Text(String(format: "XTE 告警限 %.2f nm（≈ %.0f m）", routes.xteLimitNm, routes.xteLimitNm * 1852))
             }
             if let n = routes.note { Text(n).font(.caption).foregroundStyle(.secondary) }
-            Text("大圆航段；到点半径取下方「到达圈」或越过垂线即切到下一段。XTE 告警仅 SOG ≥ 1 kn 时判定，每 2 min 重复。Wheel-over 线未做。").font(.caption).foregroundStyle(.secondary)
+            Text("大圆航段；到点半径取下方「到达圈」或越过垂线即切到下一段。XTE 告警仅 SOG ≥ 1 kn 时判定，每 2 min 重复。已支持 Wheel-Over Line（转向角 ≥ 15°）。").font(.caption).foregroundStyle(.secondary)
         }
         if let r = routes.active {
             Section("当前航线：\(r.name)") {

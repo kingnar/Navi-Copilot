@@ -102,12 +102,12 @@ final class RouteStore {
     func remove(_ id: String) { guard !readOnly else { return }; if activeID == id { activeID = nil; progress = nil }; routes.removeAll { $0.id == id }; revision += 1; save() }
 
     /// 2 Hz 调用：前进航段、刷新导航量；返回 true 表示应响一次 XTE 告警。
-    func tick(_ snap: OwnShipSnapshot, at t: Double) -> Bool {
+    func tick(_ snap: OwnShipSnapshot, at t: Double, shipLengthMeters: Double = 150) -> Bool {
         guard let r = active, let p = snap.position, p.fresh else { progress = nil; xteExceeded = false; return false }
         let rad = arrivalNm * 1852
         leg = RouteNav.advancedLeg(r, leg: leg, lat: p.value.latitude, lon: p.value.longitude, arrival: rad)
         let sog = (snap.velocity?.fresh == true) ? snap.velocity?.value.sogKnots : nil
-        progress = RouteNav.evaluate(r, leg: leg, lat: p.value.latitude, lon: p.value.longitude, sogKnots: sog, arrival: rad)
+        progress = RouteNav.evaluate(r, leg: leg, lat: p.value.latitude, lon: p.value.longitude, sogKnots: sog, arrival: rad, shipLengthMeters: shipLengthMeters)
         guard let pr = progress else { return false }
         if pr.arrived { if !arrivalFired { arrivalFired = true; if arrivalAlarmOn { return true } } } else { arrivalFired = false }
         xteExceeded = abs(pr.xteMeters) > alarm.limitMeters

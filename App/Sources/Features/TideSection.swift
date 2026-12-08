@@ -21,9 +21,11 @@ struct TideSectionView: View {
     }
     private var effDraft: Double { aisDraught ?? draft }
     @AppStorage("ukcWave") private var wave = 0.0
-    @AppStorage("ukcDatumOK") private var datumOK = false
+    @AppStorage("ukcDatumSignature") private var confirmedSignature = ""
     @AppStorage("ukcConfined") private var confined = true
     @AppStorage("ukcMin") private var ukcMin = 0.5
+    /// 当前视野主 S-57 图幅摘要（由上层传入，用于基准面签名与未更新图幅保护）。
+    var activeChartDatumNote: (id: String, sdat: Int, hasUnappliedUpdates: Bool)? = nil
 
     @State private var stations: [TideStation] = []
     @State private var loadError: String?
@@ -114,9 +116,9 @@ struct TideSectionView: View {
             if officialStale { Text("联网失败，显示本地缓存（可能不是最新）。").font(.caption).foregroundStyle(.orange) }
             if !officialRoute.isEmpty && officialDay != nil { Text("数据线路：\(officialRoute)").font(.caption).foregroundStyle(.secondary) }
             DisclosureGroup("取数线路") {
-                TextField("中转服务地址（https，留空 = 只走官方直连）", text: $relayURL)
+                TextField("中转服务地址（https）", text: $relayURL)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                Text("官方站在国内网络下常空白或超时，所以先经你自己的新加坡中转（与气象导航 App 同一服务，只收到港口代码与日期），不通再官方直连，最后用本地缓存。")
+                Text("官方站仅经你自己的新加坡中转服务器（只收到港口代码与日期）拉取并本地缓存；中转不可达时自动使用本地缓存或回退「离线 37 港调和」同名站（已停用客户端直连网页抓取）。")
                     .font(.caption2).foregroundStyle(.secondary)
                 Button("恢复默认") { relayURL = OfficialTideService.defaultRelay }.font(.caption)
             }
@@ -203,6 +205,22 @@ struct TideSectionView: View {
     private var isToday: Bool { nowT >= day0 && nowT < day0 + 86400 }
     private var nowHour: Double? { isToday ? (nowT - day0) / 3600 : nil }
 
+    private var currentDatumSignature: String {
+        let station = mode == "harmonic" ? (harmonicStation?.portCode ?? "none") : (mode == "official" ? officialCode : manualName)
+        let chartKey = activeChartDatumNote.map { "\($0.id):\($0.sdat)" } ?? "nochart"
+        return "\(mode)|\(station)|\(chartKey)"
+    }
+    private var datumOK: Bool {
+        guard activeChartDatumNote?.hasUnappliedUpdates != true else { return false }
+        return confirmedSignature == currentDatumSignature && !confirmedSignature.isEmpty
+    }
+    private var datumOKBinding: Binding<Bool> {
+        Binding(
+            get: { datumOK },
+            set: { confirmedSignature = $0 ? currentDatumSignature : "" }
+        )
+    }
+
     private var squatNow: Double {
         let sog = model.snapshot.velocity?.fresh == true ? (model.snapshot.velocity?.value.sogKnots ?? 0) : 0
         return UKC.squatM(speedKnots: sog, confined: confined)
@@ -274,7 +292,12 @@ struct TideSectionView: View {
             }
             Stepper(value: $wave, in: 0...5, step: 0.1) { Text(String(format: "波浪等裕度 %.1f m（手动）", wave)) }
             Toggle("受限航道（下沉量分母 50）", isOn: $confined)
-            Toggle("已核对：海图水深基准 = 本站潮高基准面", isOn: $datumOK)
+            if let ch = activeChartDatumNote, ch.hasUnappliedUpdates {
+                Label("当前视野图幅 \(ch.id) 含未应用 .001+ 更新文件，禁止用该图水深算 UKC", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(.red)
+            } else {
+                Toggle("已核对：海图水深基准 = 本站潮高基准面", isOn: datumOKBinding)
+            }
             switch UKC.compute(input) {
             case .datumUnconfirmed:
                 Text("水深基准与潮高基准未核对：只显示潮高，不给 UKC。海图水深基准（S-57 的 SDAT）常与潮高基准不同，须确认后再勾选。").font(.caption).foregroundStyle(.orange)

@@ -78,6 +78,12 @@ final class OwnShipLayer {
         style.addLayer(line("own-vec-starboard", predicate: "kind == 'vec' AND side == 'starboard'", width: 2.6, dash: [1.5, 2], round: true))
         style.addLayer(line("own-vec-lon", predicate: "kind == 'vecLon'", width: 2.6, round: true))
 
+        // 7b. 扫海宽度（Swept Path）、试验 ROT（Trial ROT）与本船等距圈（Range Rings）
+        style.addLayer(line("own-swept-port", predicate: "kind == 'sweptPort'", width: 1.8, dash: [3, 2], round: true))
+        style.addLayer(line("own-swept-stbd", predicate: "kind == 'sweptStbd'", width: 1.8, dash: [3, 2], round: true))
+        style.addLayer(line("own-trial-rot", predicate: "kind == 'trialRot'", width: 2.6, dash: [5, 2], round: true))
+        style.addLayer(line("own-range-ring", predicate: "kind == 'rangeRing'", width: 1.1, dash: [4, 4]))
+
         // 8. 实心三角箭头（带底衬描边）
         style.addLayer(line("own-arrow-stroke", predicate: "kind == 'arrow'", width: 1.4, round: true))
         let arrowFill = MLNFillStyleLayer(identifier: "own-arrow-fill", source: own)
@@ -147,6 +153,10 @@ final class OwnShipLayer {
         L("own-vec-port")?.lineColor = NSExpression(forConstantValue: p.danger)
         L("own-vec-starboard")?.lineColor = NSExpression(forConstantValue: p.safe)
         L("own-vec-lon")?.lineColor = NSExpression(forConstantValue: lonColor)
+        L("own-swept-port")?.lineColor = NSExpression(forConstantValue: p.danger.withAlphaComponent(0.85))
+        L("own-swept-stbd")?.lineColor = NSExpression(forConstantValue: p.safe.withAlphaComponent(0.85))
+        L("own-trial-rot")?.lineColor = NSExpression(forConstantValue: p.caution)
+        L("own-range-ring")?.lineColor = NSExpression(forConstantValue: p.ownLine.withAlphaComponent(0.45))
 
         if let af = style.layer(withIdentifier: "own-arrow-fill") as? MLNFillStyleLayer {
             af.fillColor = NSExpression(format: "TERNARY(side == 'port', %@, TERNARY(side == 'starboard', %@, TERNARY(tag == 'midLon', %@, %@)))",
@@ -192,7 +202,7 @@ final class OwnShipLayer {
         if let r = f.snapshot.rot, r.fresh {
             switch r.value { case .degPerMin(let v): rotOK = v; rotAge = r.ageSeconds; case .fastTurn: rotFast = true }
         }
-        let nowSec = ProcessInfo.processInfo.systemUptime
+        let nowSec = model.now
         let rawUsableROT = OwnShipGraphics.usableROT(rotOK, ageSeconds: rotAge)
         let smoothedROT: Double? = rawUsableROT.map { rotSmoother.update(rawRotDegPerMin: $0, ageSeconds: rotAge, at: nowSec) }
         if rawUsableROT == nil { _ = rotSmoother.update(rawRotDegPerMin: nil, ageSeconds: nil, at: nowSec) }
@@ -263,19 +273,28 @@ final class OwnShipLayer {
         }
 
         // 靠泊：关键点 + 首/尾至激活泊位线垂足测距虚线（严格使用未外推的实测融合帧）
-        if berth, let bi = model.berthInput().input, let ln = berthStore?.active(near: bi.lat, lon: bi.lon), let res = Berthing.evaluate(bi, line: ln) {
-            let berthFrame = LocalFrame(lat0: bi.lat, lon0: bi.lon)
-            func bll(_ v: Vec2) -> CLLocationCoordinate2D { let p = berthFrame.toLatLon(v); return CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon) }
-            for k in res.points {
-                let kp = MLNPointFeature(); kp.coordinate = bll(k.position)
-                let a = Berthing.pointAlert(k)
-                kp.attributes = ["kind": "kp", "alert": a == .danger ? "danger" : (a == .caution ? "caution" : "ok")]
-                feats.append(kp)
-                if (k.id == .bow || k.id == .stern), let foot = k.footPoint {
-                    var seg = [bll(k.position), bll(foot)]
-                    let cl = MLNPolylineFeature(coordinates: &seg, count: 2)
-                    cl.attributes = ["kind": "berthCallout"]
-                    feats.append(cl)
+        if berth, let bi = model.berthInput().input {
+            let activeLine: BerthLine? = {
+                if let mmsi = berthStore?.stsTargetMMSI, let tg = model.target(mmsi: mmsi),
+                   let sts = BerthLine.fromSTS(target: tg, ownLat: bi.lat, ownLon: bi.lon) {
+                    return sts
+                }
+                return berthStore?.active(near: bi.lat, lon: bi.lon, headingDeg: bi.headingDeg)
+            }()
+            if let ln = activeLine, let res = Berthing.evaluate(bi, line: ln, keyPointMode: prefs.keyPointMode) {
+                let berthFrame = LocalFrame(lat0: bi.lat, lon0: bi.lon)
+                func bll(_ v: Vec2) -> CLLocationCoordinate2D { let p = berthFrame.toLatLon(v); return CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon) }
+                for k in res.points {
+                    let kp = MLNPointFeature(); kp.coordinate = bll(k.position)
+                    let a = Berthing.pointAlert(k)
+                    kp.attributes = ["kind": "kp", "alert": a == .danger ? "danger" : (a == .caution ? "caution" : "ok")]
+                    feats.append(kp)
+                    if (k.id == .bow || k.id == .stern), let foot = k.footPoint {
+                        var seg = [bll(k.position), bll(foot)]
+                        let cl = MLNPolylineFeature(coordinates: &seg, count: 2)
+                        cl.attributes = ["kind": "berthCallout"]
+                        feats.append(cl)
+                    }
                 }
             }
         }

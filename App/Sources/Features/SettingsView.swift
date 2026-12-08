@@ -96,6 +96,26 @@ struct SettingsView: View {
                 Picker("预测校核时长", selection: $display.checkHorizon) {
                     Text("15 秒").tag(15.0); Text("30 秒").tag(30.0); Text("60 秒").tag(60.0)
                 }
+                Toggle("扫海宽度（Swept Path 包络线）", isOn: $display.showSweptPath)
+                Toggle("AIS 目标使用相对本船矢量", isOn: $display.aisRelativeVectors)
+                Picker("靠泊关键点", selection: $display.keyPointMode) {
+                    Text("15% 船肩点（推荐）").tag(KeyPointMode.shoulder15)
+                    Text("矩形四角").tag(KeyPointMode.corners)
+                }
+                Picker("本船等距圈", selection: $display.rangeRingStepMeters) {
+                    Text("关").tag(0.0)
+                    Text("200 m").tag(200.0)
+                    Text("0.25 nm").tag(463.0)
+                    Text("0.5 nm").tag(926.0)
+                    Text("1.0 nm").tag(1852.0)
+                }
+                if display.rangeRingStepMeters > 0 {
+                    Stepper("等距圈数量：\(display.rangeRingCount) 圈", value: $display.rangeRingCount, in: 1...8)
+                }
+                HStack {
+                    Button("机动预设") { display.applyManeuverPreset() }.buttonStyle(.bordered)
+                    Button("过境预设") { display.applyTransitPreset() }.buttonStyle(.bordered)
+                }
                 Text("艏向线以恒定实线延伸至视口边缘；对地航迹矢量按 ROT（τ=3 s 平滑）弯曲并随矢量时间缩放。助泊模式默认显示船首/船中/船尾正交速度分量矢量（含平行横移与纵向前进/后退）。海图平滑外推不影响靠泊仪表数字与碰撞告警。").font(.caption).foregroundStyle(.secondary)
             }
             Section("靠泊告警") {

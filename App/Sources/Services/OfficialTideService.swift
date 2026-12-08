@@ -28,10 +28,9 @@ final class OfficialTideService: @unchecked Sendable {
     }
 
     // MARK: 取数路线
-    // 官方站在国内网络下常出现空白 / 超时 / 半截响应（weather-briefing 的 tide_service.py 实测记录），所以：
-    // ① 先走自家新加坡中转（带重试与完整性校验、24 h / 12 h 缓存，境内到它很快）；
-    // ② 中转不可达再官方直连（3 次重试 + 完整性校验）；③ 最后才用本地缓存。
-    // 中转地址可在「官方 485 站」的「取数线路」里改 / 关；这是用户自己的服务器，只收到港口代码与日期。
+    // 仅走自有新加坡中转（带重试与完整性校验、24 h / 12 h 缓存），已移除客户端直连 NMDIS 网页抓取；
+    // 中转不可达时自动回退本地缓存，并在界面提示可切换「离线 37 港调和」同名站。
+    // 中转地址可在「官方 485 站」的「取数线路」里配置；服务器只收到港口代码与日期。
 
     static let defaultRelay = "https://relay.example.com:8443"
     private var relayBase: URL? {
@@ -75,19 +74,9 @@ final class OfficialTideService: @unchecked Sendable {
                 }
                 save(parsed); return (parsed, false, "新加坡中转")
             } catch { failures.append("中转：\(error.localizedDescription)") }
+        } else {
+            failures.append("未配置 HTTPS 中转地址")
         }
-        do {
-            var r = URLRequest(url: URL(string: "\(base)/Tide/PortList?SiteGroup=3&TideType=0")!)
-            r.timeoutInterval = 20; r.cachePolicy = .reloadIgnoringLocalCacheData
-            r.setValue(NaviUserAgent.value, forHTTPHeaderField: "User-Agent")
-            var parsed: [OfficialPort] = []
-            _ = try await fetch(r, attempts: 3) { d, code in
-                guard (200..<300).contains(code), let html = String(data: d, encoding: .utf8) else { throw OfficialTideError.serverCode(code) }
-                guard html.range(of: "</html>", options: .caseInsensitive) != nil else { throw OfficialTideError.incompletePortList(0) }   // 半截响应
-                parsed = try OfficialTideParser.parsePorts(html: html)
-            }
-            save(parsed); return (parsed, false, "官方直连")
-        } catch { failures.append("官方直连：\(error.localizedDescription)") }
         if let d = try? Data(contentsOf: portsFile), let p = try? JSONDecoder().decode([OfficialPort].self, from: d), !p.isEmpty { return (p, true, "缓存") }
         throw RouteFailure(details: failures)
     }
@@ -125,28 +114,11 @@ final class OfficialTideService: @unchecked Sendable {
                 }
                 if let parsed { return (store(parsed), false, "新加坡中转") }
             } catch let e as OfficialTideError where e == .limited30Days || e == .relayUnavailableData {
-                throw e   // 中转已明确「官方没有这天」，再直连只会同样失败或拿到受限结果
+                throw e
             } catch { failures.append("中转：\(error.localizedDescription)") }
+        } else {
+            failures.append("未配置 HTTPS 中转地址")
         }
-        do {
-            var r = URLRequest(url: URL(string: "\(base)/Tide/GetTideData")!)
-            r.httpMethod = "POST"; r.timeoutInterval = 20; r.cachePolicy = .reloadIgnoringLocalCacheData
-            r.setValue(NaviUserAgent.value, forHTTPHeaderField: "User-Agent")
-            r.setValue("application/json, text/javascript, */*; q=0.01", forHTTPHeaderField: "Accept")
-            r.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
-            r.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
-            r.setValue("\(base)/Tide/TideData?PortCode=\(c)&TideType=0&SiteGroup=3&DataType=1", forHTTPHeaderField: "Referer")
-            r.setValue(base, forHTTPHeaderField: "Origin")
-            r.httpBody = try JSONSerialization.data(withJSONObject: ["PortCode": c, "TideType": "0", "Date": isoDate])
-            var parsed: OfficialDayData?
-            _ = try await fetch(r, attempts: 3) { d, code in
-                guard (200..<300).contains(code) else { throw OfficialTideError.serverCode(code) }
-                parsed = try OfficialTideParser.parseDay(d, portCode: c, isoDate: isoDate)   // 半截 / 空白响应会在这里解析失败 → 重试
-            }
-            if let parsed { return (store(parsed), false, "官方直连") }
-        } catch let e as OfficialTideError where e == .limited7Days || e == .limited30Days || e == .noData {
-            throw e
-        } catch { failures.append("官方直连：\(error.localizedDescription)") }
         if let old = cached(true) { return (old, true, "缓存") }
         throw RouteFailure(details: failures)
     }

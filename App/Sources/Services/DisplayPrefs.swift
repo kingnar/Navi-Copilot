@@ -9,6 +9,22 @@ enum TrackStyle: String, CaseIterable, Identifiable {
     var title: String { self == .solidFade ? "渐隐实线" : "6 分钟圆点" }
 }
 
+/// 靠泊接近速度单位。
+enum BerthSpeedUnit: String, CaseIterable, Identifiable {
+    case cmps, mps, knots
+    var id: String { rawValue }
+    var title: String {
+        switch self { case .cmps: "cm/s"; case .mps: "m/s"; case .knots: "kn" }
+    }
+    func format(_ mps: Double) -> String {
+        switch self {
+        case .cmps: return String(format: "%.0f cm/s", abs(mps) * 100)
+        case .mps: return String(format: "%.2f m/s", abs(mps))
+        case .knots: return String(format: "%.2f kn", abs(mps) / Units.mpsPerKnot)
+        }
+    }
+}
+
 /// 本船图形显示偏好（写 UserDefaults；纯显示偏好）。
 @MainActor
 @Observable
@@ -33,6 +49,19 @@ final class DisplayPrefs {
     var predHorizonSeconds: Double { didSet { UserDefaults.standard.set(predHorizonSeconds, forKey: "predHorizonSeconds") } }
     /// 仅海图层的帧间有界平滑外推（≤ 2.5 s）。
     var smoothExtrapolate: Bool { didSet { UserDefaults.standard.set(smoothExtrapolate, forKey: "smoothExtrapolate") } }
+    /// 扫海宽度（Swept Path 包络线）。
+    var showSweptPath: Bool { didSet { UserDefaults.standard.set(showSweptPath, forKey: "showSweptPath") } }
+    /// 试验 ROT（不持久化，每次启动默认关闭；nil = 关）。
+    var trialRotDegPerMin: Double? = nil
+    /// 本船等距圈间距（m，0 = 关；常用 926 = 0.5 nm, 1852 = 1 nm, 200 = 200 m）与圈数。
+    var rangeRingStepMeters: Double { didSet { UserDefaults.standard.set(rangeRingStepMeters, forKey: "rangeRingStepMeters") } }
+    var rangeRingCount: Int { didSet { UserDefaults.standard.set(rangeRingCount, forKey: "rangeRingCount") } }
+    /// 靠泊关键点模式（15% 肩点 vs 矩形四角）。
+    var keyPointMode: KeyPointMode { didSet { UserDefaults.standard.set(keyPointMode.rawValue, forKey: "keyPointMode") } }
+    /// AIS 相对本船运动矢量开关。
+    var aisRelativeVectors: Bool { didSet { UserDefaults.standard.set(aisRelativeVectors, forKey: "aisRelativeVectors") } }
+    /// 靠泊仪表速度单位（cm/s | m/s | kn）。
+    var berthSpeedUnit: BerthSpeedUnit { didSet { UserDefaults.standard.set(berthSpeedUnit.rawValue, forKey: "berthSpeedUnit") } }
 
     init() {
         let d = UserDefaults.standard
@@ -51,6 +80,13 @@ final class DisplayPrefs {
         let ph = d.object(forKey: "predHorizonSeconds") as? Double ?? 120
         predHorizonSeconds = [60.0, 120, 180, 360].contains(ph) ? ph : 120
         smoothExtrapolate = d.object(forKey: "smoothExtrapolate") as? Bool ?? true
+        showSweptPath = d.object(forKey: "showSweptPath") as? Bool ?? false
+        rangeRingStepMeters = d.object(forKey: "rangeRingStepMeters") as? Double ?? 0
+        let rc = d.integer(forKey: "rangeRingCount")
+        rangeRingCount = rc > 0 ? min(10, rc) : 3
+        keyPointMode = KeyPointMode(rawValue: d.string(forKey: "keyPointMode") ?? "") ?? .shoulder15
+        aisRelativeVectors = d.object(forKey: "aisRelativeVectors") as? Bool ?? false
+        berthSpeedUnit = BerthSpeedUnit(rawValue: d.string(forKey: "berthSpeedUnit") ?? "") ?? .cmps
     }
 
     /// NaviCore 图形生成器用的偏好值。
@@ -66,7 +102,28 @@ final class DisplayPrefs {
         p.showPredOutlines = showPredOutlines
         p.predHorizonSeconds = predHorizonSeconds
         p.smoothExtrapolate = smoothExtrapolate
+        p.showSweptPath = showSweptPath
+        p.trialRotDegPerMin = trialRotDegPerMin
+        p.rangeRingStepMeters = rangeRingStepMeters
+        p.rangeRingCount = rangeRingCount
+        p.keyPointMode = keyPointMode
         return p
+    }
+
+    /// 一键机动 / 狭水道预设（对标 SEAiq Maneuvering Mode）。
+    func applyManeuverPreset() {
+        sideHeadingDeg = 0
+        beamLineMode = "auto"
+        showSweptPath = true
+        showPredOutlines = true
+        bodyVectorStyle = .orthogonalComponents
+    }
+
+    /// 一键开阔过境巡航预设（对标 SEAiq Transit Mode）。
+    func applyTransitPreset() {
+        showSweptPath = false
+        showPredOutlines = false
+        trialRotDegPerMin = nil
     }
 
     /// 矢量时间在 1 / 3 / 6 / 12 / 30 档之间步进（±1 档）。

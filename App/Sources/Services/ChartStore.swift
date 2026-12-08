@@ -32,7 +32,7 @@ enum ChartImportError: Error { case noCells, badZip, parse(String) }
 @Observable
 final class ChartStore {
     static let schema = 1
-    static let cacheVersion = 3
+    static let cacheVersion = 4
     private struct FileModel: Codable { var schemaVersion: Int; var charts: [ChartInfo] }
 
     private(set) var charts: [ChartInfo] = []

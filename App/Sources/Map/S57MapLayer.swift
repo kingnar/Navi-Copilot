@@ -1,0 +1,244 @@
+import UIKit
+import NaviCore
+import S57Kit
+@preconcurrency import MapLibre
+
+/// 选中的 S-57 物标摘要（供点击弹窗展示与一键提取泊位线）。
+struct PickedS57Feature: Identifiable {
+    let id = UUID()
+    let acronym: String
+    let chineseTitle: String
+    let attributes: [(key: String, value: String)]
+    let coordinates: [GeoPoint]
+    var canExtractBerth: Bool {
+        (acronym == "SLCONS" || acronym == "BERTHS" || acronym == "PONTON") && coordinates.count >= 2
+    }
+}
+
+/// S-57 海图渲染层管理器：负责全要素（含 `DRGARE` 疏浚航道、`SLCONS` 码头、航道桥梁、AtoN 灯光与危险物）装载、主题配色、图幅比例尺/未更新提示与点击拾取。
+@MainActor
+final class S57MapLayer {
+    private var chartSig = ""
+    private var chartLayerIDs: [String] = []
+    private var chartSourceIDs: [String] = []
+
+    struct ChartColors {
+        let dry, shallow, deep, land, edge, contour, safeContour, coast, soundShallow, soundDeep, danger, slcons, fairway, restricted, bridge, aton: UIColor
+    }
+
+    private func colors(for theme: ThemeMode) -> ChartColors {
+        func c(_ h: UInt32) -> UIColor {
+            UIColor(red: CGFloat(h >> 16 & 255) / 255, green: CGFloat(h >> 8 & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: 1)
+        }
+        switch theme {
+        case .day:
+            return ChartColors(dry: c(0xD3E0A8), shallow: c(0x9EC5E6), deep: c(0xEAF2F8), land: c(0xE4D9B0), edge: c(0x8AA6BF),
+                               contour: c(0x6B8CAE), safeContour: c(0x12335C), coast: c(0x5A4A30), soundShallow: c(0x12335C),
+                               soundDeep: c(0x7C8A96), danger: c(0xB5179E), slcons: c(0x4A4A4A), fairway: c(0x3B7EA1),
+                               restricted: c(0xC0392B), bridge: c(0x7E5109), aton: c(0xD35400))
+        case .dusk:
+            return ChartColors(dry: c(0x4A5230), shallow: c(0x24425E), deep: c(0x1B2A38), land: c(0x3A362C), edge: c(0x3E5A74),
+                               contour: c(0x5A7A98), safeContour: c(0x9CC3FF), coast: c(0xA89878), soundShallow: c(0x9CC3FF),
+                               soundDeep: c(0x6B7580), danger: c(0xD060C0), slcons: c(0x9098A0), fairway: c(0x5DADE2),
+                               restricted: c(0xE74C3C), bridge: c(0xF5B041), aton: c(0xF39C12))
+        case .night:
+            return ChartColors(dry: c(0x2A1208), shallow: c(0x2A0808), deep: c(0x120000), land: c(0x3A0A0A), edge: c(0x501010),
+                               contour: c(0x7A1C1C), safeContour: c(0xFF5050), coast: c(0xA03030), soundShallow: c(0xFF5050),
+                               soundDeep: c(0x7A2020), danger: c(0xFF6A6A), slcons: c(0xB03A3A), fairway: c(0x8A2A2A),
+                               restricted: c(0xFF3030), bridge: c(0xD04040), aton: c(0xFF5555))
+        }
+    }
+
+    func resetSignature() {
+        chartSig = ""; chartLayerIDs = []; chartSourceIDs = []
+    }
+
+    func apply(in style: MLNStyle, store: ChartStore?, theme: ThemeMode, baseStyle: BaseStyle) {
+        guard let store else { return }
+        let on = store.charts.filter(\.enabled).sorted { ($0.intendedUsage, $0.id) < ($1.intendedUsage, $1.id) }
+        let sig = on.map { "\($0.id):\($0.cacheVersion)" }.joined(separator: ",")
+        if sig != chartSig {
+            chartSig = sig
+            for id in chartLayerIDs { if let l = style.layer(withIdentifier: id) { style.removeLayer(l) } }
+            for id in chartSourceIDs { if let x = style.source(withIdentifier: id) { style.removeSource(x) } }
+            chartLayerIDs = []; chartSourceIDs = []
+            guard let anchor = style.layer(withIdentifier: "s57-anchor") else { return }
+            for ch in on {
+                let sid = "s57-\(ch.id)"
+                let src = MLNShapeSource(identifier: sid, url: store.geojsonURL(ch.id), options: nil)
+                style.addSource(src); chartSourceIDs.append(sid)
+                func add(_ l: MLNStyleLayer) {
+                    l.minimumZoomLevel = max(l.minimumZoomLevel, 0)
+                    style.insertLayer(l, below: anchor)
+                    chartLayerIDs.append(l.identifier)
+                }
+                func fill(_ n: String) -> MLNFillStyleLayer { MLNFillStyleLayer(identifier: "\(sid)-\(n)", source: src) }
+                func line(_ n: String) -> MLNLineStyleLayer { MLNLineStyleLayer(identifier: "\(sid)-\(n)", source: src) }
+
+                // 1. 水深面（DEPARE + DRGARE）与陆地
+                add(fill("dry")); add(fill("shallow")); add(fill("deep")); add(fill("land"))
+                // 2. 航道/限制区/锚地与码头面
+                add(fill("slconsFill"))
+                add(line("edge")); add(line("contour")); add(line("safe")); add(line("coast"))
+                add(line("slcons")); add(line("fairway")); add(line("restricted")); add(line("bridge"))
+
+                // 3. 水深点（SCAMIN 分桶）
+                for b in [0, 10, 12, 14, 16, 18] {
+                    let sd = MLNSymbolStyleLayer(identifier: "\(sid)-sound-\(b)", source: src)
+                    sd.minimumZoomLevel = Float(b)
+                    sd.text = NSExpression(forKeyPath: "label")
+                    sd.textFontSize = NSExpression(forConstantValue: 11)
+                    sd.textAllowsOverlap = NSExpression(forConstantValue: false)
+                    sd.predicate = NSPredicate(format: "class == 'SOUNDG' AND zb == %d", b)
+                    add(sd)
+                }
+
+                // 4. 泊位号 / 净空 / 灯质标签
+                let txt = MLNSymbolStyleLayer(identifier: "\(sid)-labels", source: src)
+                txt.minimumZoomLevel = 11
+                txt.textFontSize = NSExpression(forConstantValue: 10.5)
+                txt.textAllowsOverlap = NSExpression(forConstantValue: false)
+                add(txt)
+
+                // 5. 航标（BOY* / BCN* / LIGHTS）与水下危险物（OBSTRN / WRECKS / UWTROC）
+                let aton = MLNCircleStyleLayer(identifier: "\(sid)-aton", source: src)
+                aton.minimumZoomLevel = 10
+                aton.circleRadius = NSExpression(forConstantValue: 4.5)
+                aton.circleStrokeWidth = NSExpression(forConstantValue: 1.5)
+                add(aton)
+
+                let dg = MLNCircleStyleLayer(identifier: "\(sid)-danger", source: src)
+                dg.minimumZoomLevel = 10
+                dg.circleRadius = NSExpression(forConstantValue: 4.5)
+                dg.circleStrokeWidth = NSExpression(forConstantValue: 1.8)
+                add(dg)
+            }
+        }
+
+        let c = colors(for: theme), sd = store.safetyDepth, sc = store.safetyContour
+        let fontName = baseStyle == .offline ? "NotoSans-Regular" : "Noto Sans Regular"
+        for ch in on {
+            let sid = "s57-\(ch.id)"
+            func f(_ n: String) -> MLNFillStyleLayer? { style.layer(withIdentifier: "\(sid)-\(n)") as? MLNFillStyleLayer }
+            func l(_ n: String) -> MLNLineStyleLayer? { style.layer(withIdentifier: "\(sid)-\(n)") as? MLNLineStyleLayer }
+
+            // 同时着色 DEPARE 与 DRGARE（疏浚航道/港池）
+            f("dry")?.predicate = NSPredicate(format: "class IN %@ AND DRVAL1 < 0", ["DEPARE", "DRGARE"])
+            f("dry")?.fillColor = NSExpression(forConstantValue: c.dry)
+            f("shallow")?.predicate = NSPredicate(format: "class IN %@ AND (DRVAL1 == nil OR (DRVAL1 >= 0 AND DRVAL1 < %f))", ["DEPARE", "DRGARE"], sd)
+            f("shallow")?.fillColor = NSExpression(forConstantValue: c.shallow)
+            f("deep")?.predicate = NSPredicate(format: "class IN %@ AND DRVAL1 >= %f", ["DEPARE", "DRGARE"], sd)
+            f("deep")?.fillColor = NSExpression(forConstantValue: c.deep)
+            f("land")?.predicate = NSPredicate(format: "class == 'LNDARE'")
+            f("land")?.fillColor = NSExpression(forConstantValue: c.land)
+            f("slconsFill")?.predicate = NSPredicate(format: "class IN %@", ["SLCONS", "PONTON"])
+            f("slconsFill")?.fillColor = NSExpression(forConstantValue: c.slcons.withAlphaComponent(0.22))
+
+            l("edge")?.predicate = NSPredicate(format: "_edge == 1 AND class IN %@", ["DEPARE", "DRGARE", "LNDARE"])
+            l("edge")?.lineColor = NSExpression(forConstantValue: c.edge); l("edge")?.lineWidth = NSExpression(forConstantValue: 0.6)
+
+            let safeV = sc ?? -9999.0
+            l("contour")?.predicate = NSPredicate(format: "class == 'DEPCNT' AND (VALDCO != %f)", safeV)
+            l("contour")?.lineColor = NSExpression(forConstantValue: c.contour); l("contour")?.lineWidth = NSExpression(forConstantValue: 0.8)
+            l("safe")?.predicate = NSPredicate(format: "class == 'DEPCNT' AND VALDCO == %f", safeV)
+            l("safe")?.lineColor = NSExpression(forConstantValue: c.safeContour); l("safe")?.lineWidth = NSExpression(forConstantValue: 2.2)
+            l("coast")?.predicate = NSPredicate(format: "class == 'COALNE'")
+            l("coast")?.lineColor = NSExpression(forConstantValue: c.coast); l("coast")?.lineWidth = NSExpression(forConstantValue: 1.2)
+
+            l("slcons")?.predicate = NSPredicate(format: "class IN %@", ["SLCONS", "BERTHS", "PONTON", "MORFAC"])
+            l("slcons")?.lineColor = NSExpression(forConstantValue: c.slcons); l("slcons")?.lineWidth = NSExpression(forConstantValue: 1.8)
+            l("fairway")?.predicate = NSPredicate(format: "class IN %@", ["FAIRWY", "NAVLNE", "RECTRC", "TSSLPT", "TSSBND", "ACHARE"])
+            l("fairway")?.lineColor = NSExpression(forConstantValue: c.fairway)
+            l("fairway")?.lineWidth = NSExpression(forConstantValue: 1.1)
+            l("fairway")?.lineDashPattern = NSExpression(forConstantValue: [4, 3])
+            l("restricted")?.predicate = NSPredicate(format: "class IN %@", ["RESARE", "CTNARE"])
+            l("restricted")?.lineColor = NSExpression(forConstantValue: c.restricted)
+            l("restricted")?.lineWidth = NSExpression(forConstantValue: 1.2)
+            l("restricted")?.lineDashPattern = NSExpression(forConstantValue: [2, 2])
+            l("bridge")?.predicate = NSPredicate(format: "class IN %@", ["BRIDGE", "CBLOHD"])
+            l("bridge")?.lineColor = NSExpression(forConstantValue: c.bridge); l("bridge")?.lineWidth = NSExpression(forConstantValue: 2.2)
+
+            for b in [0, 10, 12, 14, 16, 18] {
+                let s = style.layer(withIdentifier: "\(sid)-sound-\(b)") as? MLNSymbolStyleLayer
+                s?.textColor = NSExpression(format: "TERNARY(depth < %f, %@, %@)", sd, c.soundShallow, c.soundDeep)
+                s?.textFontNames = NSExpression(forConstantValue: [fontName])
+                s?.textHaloColor = NSExpression(forConstantValue: c.deep.withAlphaComponent(0.85)); s?.textHaloWidth = NSExpression(forConstantValue: 1.2)
+            }
+            if let lbl = style.layer(withIdentifier: "\(sid)-labels") as? MLNSymbolStyleLayer {
+                lbl.predicate = NSPredicate(format: "class IN %@", ["BERTHS", "BRIDGE", "CBLOHD", "LIGHTS"])
+                lbl.text = NSExpression(format: "TERNARY(berthLabel != nil, berthLabel, TERNARY(clrLabel != nil, clrLabel, lightLabel))")
+                lbl.textFontNames = NSExpression(forConstantValue: [fontName])
+                lbl.textColor = NSExpression(forConstantValue: c.safeContour)
+                lbl.textHaloColor = NSExpression(forConstantValue: c.deep.withAlphaComponent(0.9))
+                lbl.textHaloWidth = NSExpression(forConstantValue: 1.2)
+                lbl.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: -1.1)))
+            }
+            if let at = style.layer(withIdentifier: "\(sid)-aton") as? MLNCircleStyleLayer {
+                at.predicate = NSPredicate(format: "class IN %@", ["LIGHTS", "BOYLAT", "BOYCAR", "BOYISD", "BOYSAW", "BOYSPP", "BCNLAT", "BCNCAR", "BCNISD", "BCNSAW", "BCNSPP", "MORFAC"])
+                at.circleColor = NSExpression(forConstantValue: c.aton)
+                at.circleStrokeColor = NSExpression(forConstantValue: c.deep)
+            }
+            let dg = style.layer(withIdentifier: "\(sid)-danger") as? MLNCircleStyleLayer
+            dg?.predicate = NSPredicate(format: "class IN %@", ["OBSTRN", "WRECKS", "UWTROC"])
+            dg?.circleColor = NSExpression(forConstantValue: UIColor.clear)
+            dg?.circleStrokeColor = NSExpression(forConstantValue: c.danger)
+        }
+    }
+
+    func chartHint(for mapView: MLNMapView, store: ChartStore?) -> String? {
+        guard let store else { return nil }
+        let ctr = mapView.centerCoordinate
+        let here = store.charts.filter {
+            $0.enabled && $0.bbox.count == 4 &&
+            ctr.longitude >= $0.bbox[0] && ctr.longitude <= $0.bbox[2] &&
+            ctr.latitude >= $0.bbox[1] && ctr.latitude <= $0.bbox[3]
+        }
+        guard let top = here.max(by: { $0.intendedUsage < $1.intendedUsage }) else { return nil }
+        var parts: [String] = []
+        let den = ChartStore.displayScale(zoom: mapView.zoomLevel, lat: ctr.latitude)
+        if top.compilationScale > 0, den < Double(top.compilationScale) {
+            parts.append(String(format: "超比例尺（图 1:%d，当前约 1:%.0f）", top.compilationScale, den))
+        }
+        for c in here where c.hasUnappliedUpdates {
+            parts.append("\(c.id) 未更新（EDTN \(c.edition) UPDN \(c.update) ISDT \(c.issueDate)，含 \(c.updateFiles.count) 个未应用的更新文件）")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "；")
+    }
+
+    /// 命中当前点击屏幕坐标处的 S-57 物标（优先线/点助航设施，其次水深与面要素）。
+    func pickFeatures(at point: CGPoint, in mapView: MLNMapView) -> [PickedS57Feature] {
+        let ids = Set(chartLayerIDs)
+        guard !ids.isEmpty else { return [] }
+        let rect = CGRect(x: point.x - 16, y: point.y - 16, width: 32, height: 32)
+        let raw = mapView.visibleFeatures(in: rect, styleLayerIdentifiers: ids)
+        var out: [PickedS57Feature] = []
+        var seen: Set<String> = []
+        for f in raw {
+            let cls = (f.attributes["class"] as? String) ?? ""
+            if cls.isEmpty || cls == "SOUNDG" { continue }
+            let rcid = (f.attributes["rcid"] as? Int) ?? 0
+            let key = "\(cls)-\(rcid)"
+            if seen.contains(key) { continue }
+            seen.insert(key)
+
+            var attrs: [(String, String)] = []
+            for (k, v) in f.attributes.sorted(by: { $0.key < $1.key }) {
+                if k == "class" || k == "zb" || k == "_edge" || k == "rcid" || k == "objl" { continue }
+                attrs.append((k, "\(v)"))
+            }
+            var coords: [GeoPoint] = []
+            if let line = f as? MLNPolylineFeature {
+                let cnt = Int(line.pointCount)
+                if cnt >= 2 {
+                    let ptr = line.coordinates
+                    coords = (0..<cnt).map { GeoPoint(lat: ptr[$0].latitude, lon: ptr[$0].longitude) }
+                }
+            }
+            out.append(PickedS57Feature(acronym: cls, chineseTitle: S57Portrayal.chineseName(for: cls), attributes: attrs, coordinates: coords))
+            if out.count >= 8 { break }
+        }
+        return out.sorted { lhs, rhs in
+            (lhs.canExtractBerth ? 0 : 1) < (rhs.canExtractBerth ? 0 : 1)
+        }
+    }
+}
