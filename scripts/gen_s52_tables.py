@@ -23,7 +23,7 @@ REQUIRED = ["DEPIT", "DEPVS", "DEPMS", "DEPMD", "DEPDW", "DEPSC", "DEPCN", "SNDG
 PALETTES = ["DAY_BRIGHT", "DAY_BLACKBACK", "DAY_WHITEBACK", "DUSK", "NIGHT"]
 # App 主题 → 调色板；Swift 常量表只收这三套与下列色名（P2：水深面 / 等深线 / 水深点 / 陆地与海岸线）。
 SWIFT_THEMES = [("day", "DAY_BRIGHT"), ("dusk", "DUSK"), ("night", "NIGHT")]
-SWIFT_TOKENS = ["DEPIT", "DEPVS", "DEPMS", "DEPMD", "DEPDW", "DEPSC", "DEPCN", "SNDG1", "SNDG2", "LANDA", "LANDF", "CSTLN", "CHBRN", "CHGRD", "CHBLK", "NODTA"]
+SWIFT_TOKENS = ["DEPIT", "DEPVS", "DEPMS", "DEPMD", "DEPDW", "DEPSC", "DEPCN", "SNDG1", "SNDG2", "LANDA", "LANDF", "CSTLN", "CHBRN", "CHGRD", "CHBLK", "NODTA", "LITRD", "LITGN", "LITYW", "CHMGD", "OUTLW"]
 
 
 def write_swift(colors, path):

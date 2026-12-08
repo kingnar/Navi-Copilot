@@ -193,6 +193,13 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         for id in StyleSelection.seascapeLayerIDs { style.layer(withIdentifier: id)?.isVisible = !selection.hideSeascapeLayers }
     }
 
+    /// 扇形灯弧图按名字即时绘制并登记，主题切换时由 `S57MapLayer` 清掉重来。
+    func mapView(_ mapView: MLNMapView, didFailToLoadImage imageName: String) -> UIImage? {
+        guard S52Symbols.isSector(imageName) else { return nil }
+        s57Layer.noteSectorImage(imageName)
+        return S52Symbols.sectorImage(named: imageName, theme: theme)
+    }
+
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
         MapTilerVectorStyle.cleanup()
         if baseStyle == .openWaters {

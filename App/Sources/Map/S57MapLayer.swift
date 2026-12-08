@@ -22,6 +22,8 @@ final class S57MapLayer {
     private var chartLayerIDs: [String] = []
     private var chartSourceIDs: [String] = []
     private var symbolTheme: ThemeMode?
+    private var sectorImages: Set<String> = []
+    func noteSectorImage(_ n: String) { sectorImages.insert(n) }
 
     struct ChartColors {
         let dry, shallow, deep, land, edge, contour, safeContour, coast, soundShallow, soundDeep, danger, slcons, fairway, restricted, bridge, aton: UIColor
@@ -147,6 +149,8 @@ final class S57MapLayer {
         let fontName = baseStyle == .offline ? "NotoSans-Regular" : "Noto Sans Regular"
         if symbolTheme != theme {
             symbolTheme = theme
+            for n in sectorImages { style.removeImage(forName: n) }   // 颜色随主题变，旧弧图作废
+            sectorImages = []
             for (n, img) in S52Symbols.images(for: theme) { style.setImage(img, forName: n) }
         }
         for ch in on {

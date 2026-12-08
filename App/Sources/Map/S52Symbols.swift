@@ -58,6 +58,16 @@ enum S52Symbols {
     static func properties(for f: S57Feature, depthAreas: [S57Hazard.DepthArea]) -> [String: Any] {
         guard let lookup, let m = lookup.match(acronym: f.acronym, attrs: f.attrs) else { return [:] }
         var x: [String: Any] = [:]
+        if m.csp == "LIGHTS06" || m.csp == "LIGHTS05" {   // OpenCPN 的 LIGHTS05 直接转调 LIGHTS06
+            let r = S57Light.evaluate(attrs: f.attrs)
+            if let sec = r.sector {
+                x["sym"] = sectorName(sec); x["symRot"] = sec.startBearing
+            } else if let s = r.symbol, cells[s] != nil {
+                x["sym"] = s
+                if let d = r.rotation { x["symRot"] = d }
+            }
+            return x
+        }
         if let csp = m.csp, let r = S57Hazard.evaluate(acronym: f.acronym, csp: csp, attrs: f.attrs) {
             if let s = r.symbol, cells[s] != nil { x["sym"] = s }
             if let s = r.shallowSymbol, cells[s] != nil { x["symS"] = s }
@@ -74,5 +84,43 @@ enum S52Symbols {
             switch f.attrs[a] { case .double(let d)?: x["symRot"] = d; case .int(let i)?: x["symRot"] = Double(i); default: break }
         }
         return x
+    }
+
+    // MARK: 扇形灯弧（按名字即时绘制，MapLibre 找不到图时回调 `didFailToLoadImage`）
+
+    /// 图名形如 `SEC|LITRD|90|10|0`（颜色、张角、弧半径 mm、是否模糊）；弧从正北顺时针画起，图标旋转角 = 起点方位。
+    static func sectorName(_ s: S57Light.Sector) -> String {
+        "SEC|\(s.colour.rawValue)|\(Int(s.sweep.rounded()))|\(Int(s.arcRadiusMM))|\(s.faint ? 1 : 0)"
+    }
+    static func isSector(_ name: String) -> Bool { name.hasPrefix("SEC|") }
+
+    /// 图集按约 0.32 mm 像素制作，1 mm ≈ 3.1 个符号像素。
+    private static let pxPerMM = 3.125
+
+    static func sectorImage(named name: String, theme: ThemeMode) -> UIImage? {
+        let p = name.split(separator: "|").map(String.init)
+        guard p.count == 5, let sweep = Double(p[2]), let mm = Double(p[3]) else { return nil }
+        let faint = p[4] == "1"
+        let arcR = mm * pxPerMM, legR = 25 * pxPerMM
+        let half = legR + 4, k = imageScale
+        let fmt = UIGraphicsImageRendererFormat(); fmt.scale = k; fmt.opaque = false; fmt.preferredRange = .standard
+        let side = 2 * half / k
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: fmt).image { ctx in
+            let c = CGPoint(x: side / 2, y: side / 2)
+            let a0 = -CGFloat.pi / 2, a1 = a0 + CGFloat(sweep) * .pi / 180
+            func arc(_ color: UIColor, _ w: CGFloat) {
+                let path = UIBezierPath(arcCenter: c, radius: arcR / k, startAngle: a0, endAngle: a1, clockwise: true)
+                path.lineWidth = w / k; color.setStroke(); path.stroke()
+            }
+            func leg(_ a: CGFloat, _ color: UIColor) {
+                let path = UIBezierPath(); path.move(to: c)
+                path.addLine(to: CGPoint(x: c.x + cos(a) * legR / k, y: c.y + sin(a) * legR / k))
+                path.lineWidth = 1 / k; path.setLineDash([4 / k, 3 / k], count: 2, phase: 0); color.setStroke(); path.stroke()
+            }
+            let col = S52Palette.color(faint ? "CHBLK" : p[1], theme)
+            if faint { arc(S52Palette.color("CHBRN", theme), 1) }
+            else { arc(S52Palette.color("OUTLW", theme), 4); arc(col, 2) }
+            leg(a0, col); leg(a1, col)
+        }
     }
 }

@@ -24,6 +24,11 @@ enum S52Palette {
             "CHGRD": (125, 137, 140),
             "CHBLK": (7, 7, 7),
             "NODTA": (163, 180, 183),
+            "LITRD": (241, 84, 105),
+            "LITGN": (104, 228, 86),
+            "LITYW": (244, 218, 72),
+            "CHMGD": (197, 69, 195),
+            "OUTLW": (7, 7, 7),
         ]
         case .dusk: return [
             "DEPIT": (21, 37, 31),
@@ -42,6 +47,11 @@ enum S52Palette {
             "CHGRD": (54, 60, 61),
             "CHBLK": (54, 60, 61),
             "NODTA": (41, 46, 46),
+            "LITRD": (80, 28, 35),
+            "LITGN": (35, 76, 29),
+            "LITYW": (81, 73, 24),
+            "CHMGD": (74, 58, 81),
+            "OUTLW": (7, 7, 7),
         ]
         case .night: return [
             "DEPIT": (8, 11, 9),
@@ -60,6 +70,11 @@ enum S52Palette {
             "CHGRD": (31, 34, 35),
             "CHBLK": (31, 34, 35),
             "NODTA": (7, 7, 7),
+            "LITRD": (59, 17, 10),
+            "LITGN": (22, 34, 7),
+            "LITYW": (41, 33, 10),
+            "CHMGD": (52, 18, 52),
+            "OUTLW": (7, 7, 7),
         ]
         }
     }
