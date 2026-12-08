@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Added
+- `scripts/gen_s52_tables.py`：从 OpenCPN `chartsymbols.xml`（GPL，个人自用）生成 S-52 调色板与查找表 JSON（默认写 `build/s52/`，不入库；校验必需色名与 DEPARE 条目）。
+
 ### Docs
 - **S-52 演进 P0 取证**：新增 `docs/spec/S52_PORTRAYAL_SPEC.md`（IHO 原文取得情况与缺口、NOAA ENC Online 参数字典、基准截图四要素规程、OpenCPN 颜色表与 CSP 转述、IHO 官方 S-101 表达目录中 SEABED01/DEPCNT03/SNDFRM04/UDWHAZ05 等 CSP 转述、NOAA 并排核对兜底）；`docs/testdata/README.md` 增补旧金山湾跨使用带 + `.001+` 更新测试集及 SHA256；`THIRD_PARTY_NOTICES.md` 登记 NOAA 数据、IHO 文档、OpenCPN（GPL，用户决定先用，仅个人自用、分发前须替换）与 IHO S-101 目录（无 LICENSE，仅转述）。无业务代码改动。
 

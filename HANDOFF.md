@@ -19,7 +19,7 @@
 - 发现：旧样例 `US5CA13M` 已不在 NOAA 当日目录。基线 `scripts/check.sh` 全绿（NaviCore 263 / S57Kit 27）。
 
 ## 4. 下一步待办指令
-1. 写 `scripts/` 下颜色表 / 查找表生成脚本（输入 OpenCPN `chartsymbols.xml`，输出 Swift 或 JSON；脚本头标明来源与 GPL 后果，与业务代码隔离）。
+1. 已有 `scripts/gen_s52_tables.py`（OpenCPN XML → `build/s52/colors.json` + `lookups.json`，输出不入库）。下一步：P1a 之后在 S57Kit 里消费这两份 JSON（先决定装进 App 资源还是运行时生成）。
 2. 可并行开工 P1a：`S57Dataset` 拆成记录层 + 几何组装（黄金回归：重构前后现有样例输出逐项一致），再写 `S57Updater`（依据 S-57 Ed 3.1 §8 与 S-52 附录 1；RUIN + VRPC/SGCC/FFPC/FSPC + ATTF 0x7F；EDTN 变更作废旧更新、UPDN 跳号 Fail-Closed、重复导入同一 UPDN 拒绝）。
 3. P1b：按使用带合并 + M_COVR 遮罩 + `ChartStore` 保存 `.001+` + `activeChartDatumNote` 改按 M_COVR；低带要素防吞字须覆盖点、面标注、沿线文字。
 4. 待核实：MapLibre 环境缓存 `key=`、N-46、BLE #23、真机项。
