@@ -62,7 +62,7 @@ final class ChartStore {
     var deepContour: Double { didSet { UserDefaults.standard.set(deepContour, forKey: "deepContourM"); revision += 1 } }
     /// S-52 显示类别：0 = 仅基本（Displaybase），1 = 标准，2 = 全部（含 Other，默认：NOAA ENC Online 即全显示）。只改样式，不重建缓存。
     var displayCategory: Int { didSet { UserDefaults.standard.set(displayCategory, forKey: "s52DisplayCategory"); revision += 1 } }
-    /// 文字组：false 时只显示重要文字（文字组号 ≤ 20，其余视为其他文字）。只改样式，不重建缓存。
+    /// 文字组：false 时只显示重要文字（文字组号 < 20；OpenCPN `s52plib.cpp` 的 ImportantTextOnly 规则：组号 ≥ 20 即隐藏）。只改样式，不重建缓存。
     var showAllText: Bool { didSet { UserDefaults.standard.set(showAllText, forKey: "s52ShowAllText"); revision += 1 } }
     var fourShades: Bool { didSet { UserDefaults.standard.set(fourShades, forKey: "fourShades"); revision += 1 } }
 
@@ -78,7 +78,7 @@ final class ChartStore {
         shallowContour = sh > 0 ? sh : 2
         deepContour = dp > 0 ? dp : 30
         fourShades = UserDefaults.standard.bool(forKey: "fourShades")
-        showAllText = UserDefaults.standard.object(forKey: "s52ShowAllText") as? Bool ?? true
+        showAllText = UserDefaults.standard.object(forKey: "s52ShowAllText") == nil ? true : UserDefaults.standard.bool(forKey: "s52ShowAllText")
         displayCategory = UserDefaults.standard.object(forKey: "s52DisplayCategory") as? Int ?? 2
         if let data = try? Data(contentsOf: indexURL) {
             do {
