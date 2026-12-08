@@ -93,7 +93,7 @@ final class S57MapLayer {
                 add(fill("slconsFill"))
                 add(line("gSOLD")); add(line("gDASH")); add(line("gDOTT")); add(line("glc"))   // 通用线 / 面边界（查找表 LS）
                 add(line("edge")); add(line("drgEdge")); add(line("contour")); add(line("safe")); add(line("safeEdge")); add(line("coast"))
-                add(line("slcons")); add(line("fairway")); add(line("restricted")); add(line("bridge"))
+                add(line("slcons")); add(line("slconsDash")); add(line("fairway")); add(line("restricted")); add(line("bridge"))
 
                 // 3. 水深点（SCAMIN 分桶）
                 for b in [0, 10, 12, 14, 16, 18] {
@@ -226,7 +226,7 @@ final class S57MapLayer {
             }
             f("land")?.predicate = NSPredicate(format: "class == 'LNDARE'")
             f("land")?.fillColor = NSExpression(forConstantValue: pal("LANDA"))
-            f("slconsFill")?.predicate = NSPredicate(format: "class IN %@", ["SLCONS", "PONTON"])
+            f("slconsFill")?.predicate = NSPredicate(format: "class == '_none'")   // NOAA / S-52 的 SLCONS03 不填充，只画边线
             f("slconsFill")?.fillColor = NSExpression(forConstantValue: c.slcons.withAlphaComponent(0.22))
 
             l("edge")?.predicate = NSPredicate(format: "_edge == 1 AND class == 'LNDARE'")
@@ -247,8 +247,15 @@ final class S57MapLayer {
             l("coast")?.predicate = NSPredicate(format: "class == 'COALNE'")
             l("coast")?.lineColor = NSExpression(forConstantValue: pal("CSTLN")); l("coast")?.lineWidth = NSExpression(forConstantValue: 1.2)
 
-            l("slcons")?.predicate = NSPredicate(format: "class IN %@", ["SLCONS", "BERTHS", "PONTON", "MORFAC"])
+            // SLCONS03：建造中（CONDTN 1 / 2）或水位类别 3 / 4（半潮 / 常淹）画虚线，其余画实线
+            let slDash = "(class == 'SLCONS' AND (CONDTN IN {1, 2} OR WATLEV IN {3, 4}))"
+            l("slcons")?.predicate = NSPredicate(format: "class IN %@ AND NOT \(slDash)", ["SLCONS", "BERTHS", "PONTON", "MORFAC"])
             l("slcons")?.lineColor = NSExpression(forConstantValue: c.slcons); l("slcons")?.lineWidth = NSExpression(forConstantValue: 1.8)
+            if let d = l("slconsDash") {
+                d.predicate = NSPredicate(format: slDash)
+                d.lineColor = NSExpression(forConstantValue: c.slcons); d.lineWidth = NSExpression(forConstantValue: 1.4)
+                d.lineDashPattern = NSExpression(forConstantValue: [4, 3])
+            }
             l("fairway")?.predicate = NSPredicate(format: "class == '_none'")   // 已由通用线层（查找表 LS / LC）接管
             l("fairway")?.lineColor = NSExpression(forConstantValue: c.fairway)
             l("fairway")?.lineWidth = NSExpression(forConstantValue: 1.1)

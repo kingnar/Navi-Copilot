@@ -35,6 +35,9 @@
 - **低精度圈 QUAPNT01**：新增 `S57Quality`，QUAPOS 为 2…9 的水下危险物（OBSTRN / WRECKS / UWTROC 点）叠加 QUAPOS01（4，近似）/ QUAPOS02（5，不确定）/ QUAPOS03（7、8，报告）或低精度问号；OpenCPN 的 `LOWACC03` 图集里没有，改用同族 `LOWACC01`。模拟器里已看到 PA 标记。`cacheVersion` 11 → 12，S57Kit 测试 61 → 64。
 - 未做：QUALIN01（线要素边上的 QUAPOS 线型）、QUAPNT01 对灯 / 浮标等其他点要素的应用（OpenCPN 只在 OBSTRN04 / WRECKS02 里调用它）。
 
+### Changed（P4d SLCONS03 与 AP 对比）
+- **SLCONS 按 SLCONS03 画（P4d）**：海岸建筑面不再填充（此前的半透明灰蓝填充在陆地上叠出暗色块，与 NOAA 不符），边线按 `CONDTN` 1 / 2 或 `WATLEV` 3 / 4 画虚线、其余实线（新图层 `slconsDash`）。Quarry Point 视口（37.8624, -122.4189, z16）对 NOAA：MARSHES1 / RCKLDG01 面图案位置与形状、码头虚线轮廓、渡轮 / 电缆线型一致；灯符号为绿色方块 + 扇形，NOAA 为黑色灯柱 + 绿色扇形，未改。
+
 ### Fixed（P4c 复合线型对比 NOAA）
 - **复合线型过小 / 只剩细线（P4c）**：MapLibre 的 `line-pattern` 只显示线宽范围内的图案，原先线宽取默认 1，渡轮线（FERYRT01）与电缆区（CBLARE51）只露出中间一条细线。现按线型图高度写 `lcW` 作为线宽，`cacheVersion` 14 → 15。旧金山 Embarcadero 视口（37.804, -122.393, z16）与 NOAA ENC Online 对照：渡轮船形符号、电缆区符号序列的形状、朝向与间距一致，洋红斜线面图案也一致。
 
