@@ -82,6 +82,8 @@ final class ConnectionModel {
     @ObservationIgnored private var stoppingEstimator = StoppingEstimator(windowSeconds: 60)
     var anchorWatch = AnchorWatchConfig()
     var anchorStatus: AnchorWatchStatus?
+    /// 锚更不可用的原因（位置过期等），nil 表示正常或未开启。
+    var anchorNote: String?
     var eblTarget: (lat: Double, lon: Double)?
 
     // BLE 蓝牙插头与第二路（Extra）并发数据源
@@ -439,8 +441,11 @@ final class ConnectionModel {
                 self.recorder.refreshStats()
                 if self.anchorWatch.active, let p = self.snapshot.position, p.fresh {
                     self.anchorStatus = AnchorWatch.evaluate(config: self.anchorWatch, lat: p.value.latitude, lon: p.value.longitude)
+                    self.anchorNote = nil
                 } else {
                     self.anchorStatus = nil
+                    // 锚更开启但位置过期 / 缺失：必须明示，否则会误以为仍在值班
+                    self.anchorNote = self.anchorWatch.active ? "锚更失效：本船位置过期或缺失，走锚告警暂停" : nil
                 }
                 if self.rawDirty {
                     self.rawLines = self.rawRing

@@ -152,6 +152,11 @@ struct ContentView: View {
                     }
                     .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                 }
+                if let n = model.anchorNote {
+                    Label(n, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption.bold()).foregroundStyle(.black)
+                        .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.yellow, in: RoundedRectangle(cornerRadius: 8))
+                }
                 if let aw = model.anchorStatus, aw.dragging {
                     Label(String(format: "走锚警告！距锚位 %.0f m（BRG %.0f°）", aw.distanceMeters, aw.bearingToAnchorDeg), systemImage: "exclamationmark.octagon.fill")
                         .font(.caption.bold()).foregroundStyle(settings.theme == .day ? Color.white : Color.black)
@@ -342,8 +347,11 @@ struct ContentView: View {
                 if model.anchorWatch.active {
                     model.anchorWatch.active = false
                 } else if let p = model.snapshot.position?.value {
-                    let h = model.snapshot.heading?.value
-                    let dp = AnchorWatch.dropPoint(lat: p.latitude, lon: p.longitude, headingDeg: h, toBow: model.ownDims?.toBow ?? 100)
+                    let h = model.snapshot.heading.flatMap { $0.fresh ? $0.value : nil }
+                    guard let dp = AnchorWatch.dropPointIfHeadingKnown(lat: p.latitude, lon: p.longitude, headingDeg: h, toBow: model.ownDims?.toBow ?? 100) else {
+                        model.anchorNote = "无法开启锚更：缺少有效艏向，无法推算抛锚点"
+                        return
+                    }
                     model.anchorWatch = AnchorWatchConfig(active: true, anchorLat: dp.lat, anchorLon: dp.lon, scopeMeters: 80, alarmRadiusMeters: (model.ownDims?.length ?? 150) + 80)
                 }
             }

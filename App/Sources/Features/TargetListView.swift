@@ -41,6 +41,16 @@ struct TargetListView: View {
                         Text("48 nm").tag(48.0)
                     }
                 }
+                if !model.safetyBroadcasts.isEmpty {
+                    Section("安全广播（AIS Type 14）") {
+                        ForEach(Array(model.safetyBroadcasts.suffix(10).enumerated()), id: \.offset) { _, m in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(m.text).font(.callout)
+                                Text("MMSI \(m.mmsi)").font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
                 if !model.atonTargets.isEmpty {
                     Section("航标 / 基站（\(model.atonTargets.count)）") {
                         ForEach(model.atonTargets.prefix(12)) { a in

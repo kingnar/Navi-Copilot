@@ -25,6 +25,13 @@ final class BLEPilotSource: NSObject {
     private var txChar: CBCharacteristic?
     private var continuation: AsyncStream<TransportEvent>.Continuation?
     private var pendingConnectID: UUID?
+    private var scanStopTask: Task<Void, Never>?
+    private var reconnectTask: Task<Void, Never>?
+    private var reconnectAttempt = 0
+    /// 用户主动 disconnect 时置 true，避免触发自动重连
+    private var userInitiatedDisconnect = false
+    static let scanTimeoutSeconds: UInt64 = 30
+    static let maxReconnectAttempts = 20
 
     var onScanUpdate: (([DiscoveredBLEPlug]) -> Void)?
     var onStateMessage: ((String) -> Void)?
@@ -40,18 +47,33 @@ final class BLEPilotSource: NSObject {
         if c.state == .poweredOn {
             onStateMessage?("正在扫描 BLE 引航插头…")
             c.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
+            armScanTimeout()
         } else {
             onStateMessage?(stateDescription(c.state))
         }
     }
 
     func stopScan() {
+        scanStopTask?.cancel(); scanStopTask = nil
         central?.stopScan()
+    }
+
+    /// 扫描 30 s 后自动停止，避免持续耗电。
+    private func armScanTimeout() {
+        scanStopTask?.cancel()
+        scanStopTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.scanTimeoutSeconds * 1_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.central?.stopScan()
+            self.onStateMessage?("扫描已自动停止（\(Self.scanTimeoutSeconds) s），可再次点击扫描")
+        }
     }
 
     func connect(id: UUID) -> AsyncStream<TransportEvent> {
         stopScan()
         disconnect()
+        userInitiatedDisconnect = false
+        reconnectAttempt = 0
         let (stream, cont) = AsyncStream<TransportEvent>.makeStream()
         continuation = cont
         cont.yield(.connecting)
@@ -75,7 +97,10 @@ final class BLEPilotSource: NSObject {
     }
 
     func disconnect() {
+        userInitiatedDisconnect = true
+        reconnectTask?.cancel(); reconnectTask = nil
         if let p = activePeripheral {
+            p.delegate = nil
             central?.cancelPeripheralConnection(p)
         }
         activePeripheral = nil
@@ -106,7 +131,8 @@ extension BLEPilotSource: @preconcurrency CBCentralManagerDelegate {
                 p.delegate = self
                 central.connect(p, options: nil)
             } else {
-                central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
+                // 仅在用户正在扫描（尚无连接目标）时才恢复扫描
+                if activePeripheral == nil { central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]); armScanTimeout() }
             }
         } else if central.state == .unauthorized || central.state == .poweredOff {
             continuation?.yield(.disconnected(reason: stateDescription(central.state)))
@@ -128,16 +154,43 @@ extension BLEPilotSource: @preconcurrency CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        // 旧外设迟到的回调不得写入当前连接的数据流
+        guard peripheral.identifier == activePeripheral?.identifier else { central.cancelPeripheralConnection(peripheral); return }
+        reconnectAttempt = 0
         continuation?.yield(.connected)
         peripheral.discoverServices([Self.serviceFFE0, Self.serviceNUS])
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        guard peripheral.identifier == activePeripheral?.identifier else { return }
         continuation?.yield(.disconnected(reason: "BLE 连接失败：\(error?.localizedDescription ?? "未知原因")"))
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        continuation?.yield(.disconnected(reason: "BLE 已断开\(error.map { "：\($0.localizedDescription)" } ?? "")"))
+        // 只处理当前活动外设；旧外设迟到的断开事件直接忽略
+        guard peripheral.identifier == activePeripheral?.identifier, !userInitiatedDisconnect else { return }
+        txChar = nil
+        continuation?.yield(.disconnected(reason: "BLE 已断开\(error.map { "：\($0.localizedDescription)" } ?? "")，正在自动重连…"))
+        scheduleReconnect(peripheral)
+    }
+
+    /// 意外断线后指数退避重连（1/2/4/8/15 s 封顶，最多 20 次）。
+    private func scheduleReconnect(_ peripheral: CBPeripheral) {
+        guard reconnectAttempt < Self.maxReconnectAttempts else {
+            continuation?.yield(.disconnected(reason: "BLE 多次重连失败，请手动重新连接"))
+            return
+        }
+        reconnectAttempt += 1
+        let delay = min(15.0, pow(2.0, Double(min(reconnectAttempt - 1, 4))))
+        reconnectTask?.cancel()
+        reconnectTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled, let self, !self.userInitiatedDisconnect,
+                  self.activePeripheral?.identifier == peripheral.identifier,
+                  let c = self.central, c.state == .poweredOn else { return }
+            self.continuation?.yield(.connecting)
+            c.connect(peripheral, options: nil)   // CoreBluetooth 连接请求不超时，外设回来即连上
+        }
     }
 }
 

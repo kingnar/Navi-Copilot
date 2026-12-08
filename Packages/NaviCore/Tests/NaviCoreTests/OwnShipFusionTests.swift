@@ -203,3 +203,17 @@ private func rmc(_ lat: Double, _ lon: Double, valid: Bool = true) -> NMEAData {
         #expect(f.snapshot(at: 100.5).position?.fresh == true)
     }
 }
+
+@Suite("S2 回归：磁航向参考过期与锚位推算")
+struct MagneticAndAnchorGuardTests {
+    @Test func staleMagneticHeadingNotShown() {
+        var f = OwnShipFusion()
+        f.ingest(.hdm(.init(magneticHeading: 123.0)), source: "plug", at: 100)
+        #expect(f.snapshot(at: 105).latestMagneticHeading == 123.0)
+        #expect(f.snapshot(at: 100 + OwnShipFusion.magneticHeadingMaxAge + 1).latestMagneticHeading == nil)
+    }
+    @Test func dropPointNeedsHeading() {
+        #expect(AnchorWatch.dropPointIfHeadingKnown(lat: 31, lon: 121, headingDeg: nil, toBow: 100) == nil)
+        #expect(AnchorWatch.dropPointIfHeadingKnown(lat: 31, lon: 121, headingDeg: 0, toBow: 100) != nil)
+    }
+}

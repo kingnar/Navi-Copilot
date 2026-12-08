@@ -5,7 +5,6 @@ import NaviCore
 /// 请求带本 App 自己的 User-Agent；POST 头与该网页自己的前端请求一致（Referer / Origin / X-Requested-With）。
 final class OfficialTideService: @unchecked Sendable {
     static let shared = OfficialTideService()
-    private let base = OfficialTideParser.baseURL
     private let portsFresh: TimeInterval = 24 * 3600, dayFresh: TimeInterval = 12 * 3600, dayKeep: TimeInterval = 14 * 86400
 
     private var dir: URL {

@@ -237,8 +237,11 @@ public enum AISDecoder {
                   let acc = bits.flag(163), let lon = bits.int(164, 28), let lat = bits.int(192, 27),
                   let bow = bits.uint(219, 9), let stern = bits.uint(228, 9),
                   let port = bits.uint(237, 6), let stbd = bits.uint(243, 6),
-                  let offPos = bits.flag(259), let virt = bits.flag(269)
+                  let offPosRaw = bits.flag(259), let virt = bits.flag(269),
+                  let utcSec = bits.uint(253, 6)
             else { return nil }
+            // ITU-R M.1371：偏位指示仅在 UTC 秒戳 ≤59 时有效，否则（60 = 不可用等）不得告警
+            let offPos = offPosRaw && utcSec <= 59
             var fullName = baseName
             if bits.count > 272 {
                 let extChars = min(14, (bits.count - 272) / 6)

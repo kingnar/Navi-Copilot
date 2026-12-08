@@ -158,9 +158,54 @@ public enum S57SafetyScanner {
         func inside(_ c: Coord) -> Bool { c.lon >= bbox.w && c.lon <= bbox.e && c.lat >= bbox.s && c.lat <= bbox.n }
         switch g {
         case .point(let c)?: return inside(c) ? c : nil
-        case .lines(let ls)?: return ls.flatMap { $0 }.first(where: inside)
-        case .polygon(let rs)?: return rs.first?.first(where: inside)
+        case .lines(let ls)?:
+            if let c = ls.flatMap({ $0 }).first(where: inside) { return c }
+            for l in ls { if let c = firstCrossing(l, bbox: bbox) { return c } }
+            return nil
+        case .polygon(let rs)?:
+            guard let outer = rs.first, outer.count >= 3 else { return nil }
+            if let c = outer.first(where: inside) { return c }
+            // 顶点都在框外：边穿越框，或整个框被多边形包住（大浅水面），同样视为命中
+            if let c = firstCrossing(outer, bbox: bbox) { return c }
+            let center = Coord(lon: (bbox.w + bbox.e) / 2, lat: (bbox.s + bbox.n) / 2)
+            if pointInRing(center, outer) { return center }
+            return nil
         default: return nil
         }
+    }
+
+    private static func pointInRing(_ p: Coord, _ ring: [Coord]) -> Bool {
+        var inside = false
+        var j = ring.count - 1
+        for i in 0..<ring.count {
+            let a = ring[i], b = ring[j]
+            if (a.lat > p.lat) != (b.lat > p.lat),
+               p.lon < (b.lon - a.lon) * (p.lat - a.lat) / (b.lat - a.lat) + a.lon { inside.toggle() }
+            j = i
+        }
+        return inside
+    }
+
+    /// 折线任一线段与矩形相交时返回交点附近的一个坐标（Liang–Barsky 裁剪）。
+    private static func firstCrossing(_ pts: [Coord], bbox: (w: Double, s: Double, e: Double, n: Double)) -> Coord? {
+        guard pts.count >= 2 else { return nil }
+        for i in 0..<(pts.count - 1) {
+            let a = pts[i], b = pts[i + 1]
+            let dx = b.lon - a.lon, dy = b.lat - a.lat
+            var t0 = 0.0, t1 = 1.0
+            let p = [-dx, dx, -dy, dy]
+            let q = [a.lon - bbox.w, bbox.e - a.lon, a.lat - bbox.s, bbox.n - a.lat]
+            var ok = true
+            for k in 0..<4 {
+                if p[k] == 0 { if q[k] < 0 { ok = false; break } }
+                else {
+                    let r = q[k] / p[k]
+                    if p[k] < 0 { if r > t1 { ok = false; break }; t0 = max(t0, r) }
+                    else { if r < t0 { ok = false; break }; t1 = min(t1, r) }
+                }
+            }
+            if ok, t0 <= t1 { return Coord(lon: a.lon + dx * t0, lat: a.lat + dy * t0) }
+        }
+        return nil
     }
 }

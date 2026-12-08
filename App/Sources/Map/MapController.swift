@@ -299,17 +299,22 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         mapView?.setCenter(CLLocationCoordinate2D(latitude: lat, longitude: lon), zoomLevel: z, animated: true)
     }
 
-    /// 视野内当前命中的最高用途级别图幅摘要（供 TideSection 校验基准面与 .001+ 未更新门禁）。
+    /// 本船位置所在的最高用途级别图幅摘要（供 TideSection 校验基准面与 .001+ 未更新门禁）。
+    /// 门禁按**本船位置**判定，平移地图不能绕过；无本船位置时才退回地图中心，
+    /// 且此时若中心图幅或任一覆盖中心的图幅含未应用更新，均按「有未应用更新」处理。
     var activeChartDatumNote: (id: String, sdat: Int, hasUnappliedUpdates: Bool)? {
         guard let m = mapView, let store = chartStore else { return nil }
-        let ctr = m.centerCoordinate
+        let ref: (lat: Double, lon: Double)
+        if let own = ownPosition { ref = (own.lat, own.lon) }
+        else { ref = (m.centerCoordinate.latitude, m.centerCoordinate.longitude) }
         let here = store.charts.filter {
             $0.enabled && $0.bbox.count == 4 &&
-            ctr.longitude >= $0.bbox[0] && ctr.longitude <= $0.bbox[2] &&
-            ctr.latitude >= $0.bbox[1] && ctr.latitude <= $0.bbox[3]
+            ref.lon >= $0.bbox[0] && ref.lon <= $0.bbox[2] &&
+            ref.lat >= $0.bbox[1] && ref.lat <= $0.bbox[3]
         }
         guard let top = here.max(by: { $0.intendedUsage < $1.intendedUsage }) else { return nil }
-        return (top.id, top.soundingDatum, top.hasUnappliedUpdates)
+        // 覆盖该点的任一图幅有未应用更新即拦截，避免低用途级图幅的更新被高用途级掩盖
+        return (top.id, top.soundingDatum, here.contains { $0.hasUnappliedUpdates })
     }
 
     private func applyTheme() {

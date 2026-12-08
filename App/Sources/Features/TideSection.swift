@@ -132,7 +132,7 @@ struct TideSectionView: View {
                     Link("打开官方网页", destination: u)
                 }
             }
-            Text("数据来自国家海洋信息中心潮汐潮流信息服务平台（publictide.nmdis.org.cn）网页接口，非公开 API，格式可能变动；未登录只能查最近 7 天。仅作参考，以纸质《潮汐表》为准。")
+            Text("数据经自有中转服务获取并缓存（原始来源：国家海洋信息中心潮汐潮流信息服务平台），中转返回离线调和推算时会被拒收。仅作参考，以纸质《潮汐表》为准。")
                 .font(.caption2).foregroundStyle(.secondary)
         default:
             manualEditor

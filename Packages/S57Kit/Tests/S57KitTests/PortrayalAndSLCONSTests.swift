@@ -77,3 +77,23 @@ struct SimplifyErrorBoundTests {
         #expect(S57BerthExtractor.simplifyCollinear(ring).count == 4)
     }
 }
+
+@Suite("S2 回归：安全扫描器大面与穿越")
+struct SafetyScannerCoverageTests {
+    private func shallow(_ ring: [Coord]) -> S57Feature {
+        S57Feature(rcid: 1, objl: 42, acronym: "DEPARE", prim: 3, geometry: .polygon([ring]), attrs: ["DRVAL1": .double(2.0)])
+    }
+    @Test func polygonEnclosingBBoxIsHit() {
+        let big = [Coord(lon: 0, lat: 0), Coord(lon: 10, lat: 0), Coord(lon: 10, lat: 10), Coord(lon: 0, lat: 10), Coord(lon: 0, lat: 0)]
+        let hits = S57SafetyScanner.scan(features: [shallow(big)], bbox: (w: 4, s: 4, e: 5, n: 5), safetyDepth: 10)
+        #expect(hits.count == 1)
+    }
+    @Test func edgeCrossingBBoxIsHit() {
+        let tri = [Coord(lon: -5, lat: 4.5), Coord(lon: 20, lat: 4.5), Coord(lon: 20, lat: 30), Coord(lon: -5, lat: 4.5)]
+        #expect(S57SafetyScanner.scan(features: [shallow(tri)], bbox: (w: 4, s: 4, e: 5, n: 5), safetyDepth: 10).count == 1)
+    }
+    @Test func farPolygonNotHit() {
+        let far = [Coord(lon: 50, lat: 50), Coord(lon: 60, lat: 50), Coord(lon: 60, lat: 60), Coord(lon: 50, lat: 50)]
+        #expect(S57SafetyScanner.scan(features: [shallow(far)], bbox: (w: 4, s: 4, e: 5, n: 5), safetyDepth: 10).isEmpty)
+    }
+}

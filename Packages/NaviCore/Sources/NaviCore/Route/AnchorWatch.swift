@@ -31,6 +31,12 @@ public enum AnchorWatch {
         return (p.lat, p.lon)
     }
 
+    /// 艏向未知时不推算抛锚点（按 0° 推算会把锚位放错方向）。
+    public static func dropPointIfHeadingKnown(lat: Double, lon: Double, headingDeg: Double?, toBow: Double, forwardOffsetMeters: Double = 20) -> (lat: Double, lon: Double)? {
+        guard let h = headingDeg else { return nil }
+        return dropPoint(lat: lat, lon: lon, headingDeg: h, toBow: toBow, forwardOffsetMeters: forwardOffsetMeters)
+    }
+
     public static func evaluate(config: AnchorWatchConfig, lat: Double, lon: Double) -> AnchorWatchStatus? {
         guard config.active else { return nil }
         let d = Geo.distanceMeters(lat, lon, config.anchorLat, config.anchorLon)

@@ -113,6 +113,9 @@ public struct OwnShipFusion: Sendable {
     private var velocityFilters: [Origin: VelocityFilter] = [:]
     private var posOLS = PositionVelocityOLS()
     private var lastMagHeading: Double?
+    private var lastMagHeadingAt: Double = -.infinity
+    /// 磁航向参考值超过该时长不再显示，避免陈旧值被当作当前读数。
+    public static let magneticHeadingMaxAge = 10.0
     private var lastGNSSQuality: String?
     private var lastClockSkewSeconds: Double?
     public private(set) var rejectedInvalid = 0
@@ -157,12 +160,12 @@ public struct OwnShipFusion: Sendable {
             ingestHeading(hd, .nmeaHeading, source, t)
         case .hdg(let h):
             // 仅当本句自带有效磁差时才换算真艏向；无磁差按磁航向隔离（FMEA #5）
-            if let mh = h.magneticHeading { lastMagHeading = mh }
+            if let mh = h.magneticHeading { lastMagHeading = mh; lastMagHeadingAt = t }
             guard let hd = h.strictHeadingTrue else { rejectedInvalid += 1; return }
             ingestHeading(hd, .nmeaHeading, source, t)
         case .hdm(let h):
             // HDM 一律不入真艏向融合（FMEA #5），仅记录磁航向供监视页显示
-            if let mh = h.magneticHeading { lastMagHeading = mh }
+            if let mh = h.magneticHeading { lastMagHeading = mh; lastMagHeadingAt = t }
         case .zda(let z):
             if let uNow = utcNow, let zUnix = z.unixSeconds {
                 lastClockSkewSeconds = abs(uNow - zUnix)
@@ -211,7 +214,8 @@ public struct OwnShipFusion: Sendable {
     public func snapshot(at now: Double) -> OwnShipSnapshot {
         var s = OwnShipSnapshot()
         s.position = pick(positions, .position, now)
-        s.latestMagneticHeading = lastMagHeading
+        let magAge = now - lastMagHeadingAt
+        s.latestMagneticHeading = (magAge >= -Freshness.futureTolerance && magAge <= Self.magneticHeadingMaxAge) ? lastMagHeading : nil
         s.clockSkewSeconds = lastClockSkewSeconds
         if s.position?.origin == .gnss { s.gnssQuality = lastGNSSQuality }
         if let gp = positions[.gnss], Freshness.isFresh(age: now - gp.t, isVDO: false, medianInterval: gp.median) {
