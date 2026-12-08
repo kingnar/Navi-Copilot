@@ -100,7 +100,11 @@ final class S57MapLayer {
                 for b in [0, 10, 12, 14, 16, 18] {
                     let sd = MLNSymbolStyleLayer(identifier: "\(sid)-sound-\(b)", source: src)
                     sd.minimumZoomLevel = Float(b)
-                    sd.text = NSExpression(forKeyPath: "label")
+                    // SNDFRM04：整数部分正常字号，小数部分缩小（MapLibre 7.1.0 的富文本没有基线偏移，只能缩小代替下标）
+                    sd.text = NSExpression(forAttributedExpressions: [
+                        NSExpression(forConstantValue: MLNAttributedExpression(NSExpression(forKeyPath: "sw"))),
+                        NSExpression(forConstantValue: MLNAttributedExpression(NSExpression(forKeyPath: "sf"), attributes: [.fontScaleAttribute: NSExpression(forConstantValue: 0.7)]))
+                    ])
                     sd.textFontSize = NSExpression(forConstantValue: 11)
                     sd.textAllowsOverlap = NSExpression(forConstantValue: false)
                     sd.predicate = NSPredicate(format: "class == 'SOUNDG' AND zb == %d", b)

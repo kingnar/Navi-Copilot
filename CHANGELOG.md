@@ -35,6 +35,10 @@
 - **低精度圈 QUAPNT01**：新增 `S57Quality`，QUAPOS 为 2…9 的水下危险物（OBSTRN / WRECKS / UWTROC 点）叠加 QUAPOS01（4，近似）/ QUAPOS02（5，不确定）/ QUAPOS03（7、8，报告）或低精度问号；OpenCPN 的 `LOWACC03` 图集里没有，改用同族 `LOWACC01`。模拟器里已看到 PA 标记。`cacheVersion` 11 → 12，S57Kit 测试 61 → 64。
 - 未做：QUALIN01（线要素边上的 QUAPOS 线型）、QUAPNT01 对灯 / 浮标等其他点要素的应用（OpenCPN 只在 OBSTRN04 / WRECKS02 里调用它）。
 
+### Added（P4l 水深点 SNDFRM04）
+- **水深点整数 / 小数分写（P4l）**：`S57GeoJSON.soundingParts`（1 个单测）把水深点拆成 `sw`（整数）与 `sf`（一位小数）；水深点层用 `MLNAttributedExpression` 把小数部分缩到 0.7 倍字号（MapLibre 7.1.0 富文本只有字体 / 字号比例 / 颜色三种属性，没有基线偏移，所以是「缩小」而非真下标）。Embarcadero 视口（z15）：`7₃`、`14₉` 形式与 NOAA 的整数 + 小数下标一致，仅小数没有下沉。`cacheVersion` 21 → 22。
+- **评估后不迁移的手写图层**：DEPCNT02（安全等深线与浅 / 深水等深线逻辑已由 `depthEdges` 与 `S52` 水深面表达，查找表只给 `CS(DEPCNT02)` 占位）与 COALNE（手写层与查找表 `LS(DASH/SOLD,1,CSTLN)` 视觉等价）迁移收益低、会动到深度着色，保持手写；`QUALIN` / 线上 `SY` / `TX` 仍待做。
+
 ### Added（P4i 文字组开关）
 - **文字组开关（P4i）**：查找表 `TE / TX` 的文字组号经 `tg` 写进点要素；「海图」页「显示类别」里新增「显示全部文字」（默认开）。关闭后点要素名称层只留 `tg < 20` 的文字。阈值已按 OpenCPN `s52plib.cpp` 的 ImportantTextOnly 规则改为「组号 < 20 才显示」（组号 ≥ 20 隐藏；此为 OpenCPN 实现，非 IHO 原文）；样例数据里出现的组号只有 21（灯浮标名）、26（陆地区域名）、29（泊位名）、31（高程），所以关闭后这批文字都会隐藏。关闭态已在模拟器验证（`-s52ShowAllText NO`）：灯名消失、露出灯质标签；手写 `labels` 层（P4k）也接入开关：关闭后泊位名（组 29）与灯质（组 23）隐藏，桥梁净空保留。`cacheVersion` 20 → 21。
 - 未做：手写图层并入查找表（DEPCNT02 / COALNE / DEPARE）与 SNDFRM04 水深点符号化，留待 P4j。

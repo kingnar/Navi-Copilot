@@ -57,6 +57,13 @@ public enum S57GeoJSON {
         return "\(sign)\(whole)"
     }
 
+    /// 水深点的整数部分与小数部分（小数部分供 SNDFRM04 缩小显示；无小数时为空串）。两者拼起来等于 `soundingLabel` 去掉小数点。
+    public static func soundingParts(_ d: Double) -> (whole: String, frac: String) {
+        let l = soundingLabel(d)
+        guard let dot = l.firstIndex(of: ".") else { return (l, "") }
+        return (String(l[..<dot]), String(l[l.index(after: dot)...]))
+    }
+
     public static func data(_ features: [S57Feature], depthEdges: [S57DepthEdge] = [], include: (S57Feature) -> Bool = { _ in true }, extra: (S57Feature) -> [String: Any] = { _ in [:] }) -> Data {
         var feats: [[String: Any]] = []
         func pos(_ c: Coord) -> [Double] { [c.lon, c.lat] }
@@ -81,7 +88,7 @@ public enum S57GeoJSON {
             case .point(let c): geom = ["type": "Point", "coordinates": pos(c)]
             case .soundings(let pts):
                 // 每个水深点单独成要素，水深放进 `depth` 属性（MapLibre 不读第三维）
-                for (c, d) in pts { var p = props; p["depth"] = d; p["label"] = soundingLabel(d); feats.append(["type": "Feature", "properties": p, "geometry": ["type": "Point", "coordinates": pos(c)]]) }
+                for (c, d) in pts { var p = props; p["depth"] = d; p["label"] = soundingLabel(d); let sp = soundingParts(d); p["sw"] = sp.whole; p["sf"] = sp.frac; feats.append(["type": "Feature", "properties": p, "geometry": ["type": "Point", "coordinates": pos(c)]]) }
                 continue
             case .lines(let ls): geom = ls.count == 1 ? ["type": "LineString", "coordinates": ls[0].map(pos)] : ["type": "MultiLineString", "coordinates": ls.map { $0.map(pos) }]
             case .polygon(let rings):

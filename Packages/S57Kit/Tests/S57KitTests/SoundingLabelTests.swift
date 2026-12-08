@@ -15,4 +15,11 @@ import Testing
         #expect(S57GeoJSON.soundingLabel(-0.04) == "0", "−0 不显示负号")
         #expect(S57GeoJSON.soundingLabel(0) == "0")
     }
+
+    @Test func parts() {
+        #expect(S57GeoJSON.soundingParts(19.2) == ("19", "2"))
+        #expect(S57GeoJSON.soundingParts(7.0) == ("7", ""))
+        #expect(S57GeoJSON.soundingParts(35.7) == ("35", ""))
+        #expect(S57GeoJSON.soundingParts(-0.4) == ("-0", "4"))
+    }
 }
