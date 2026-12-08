@@ -128,3 +128,51 @@ enum Fixture {
         #expect(f.records.first?.field("DSID") != nil)
     }
 }
+
+/// 审核 N-02/03/04/05/06/28：恶意构造样本不得崩溃、卡死或放大。
+@Suite struct MaliciousS57Tests {
+    @Test func negativeAndZeroWidthRejected() {
+        #expect(throws: ISO8211Error.self) { try ISOFieldDef.parseFormat("(A(-1))") }
+        #expect(throws: ISO8211Error.self) { try ISOFieldDef.parseFormat("(A(0))") }
+        #expect(throws: ISO8211Error.self) { try ISOFieldDef.parseFormat("(A(9223372036854775807))") }
+        #expect(throws: ISO8211Error.self) { try ISOFieldDef.parseFormat("(A(abc))") }
+        #expect((try? ISOFieldDef.parseFormat("(A,A(3),A())")) != nil)
+    }
+
+    @Test func hugeRepeatCountRejected() {
+        #expect(throws: ISO8211Error.self) { try ISOFieldDef.parseFormat("(2000A)") }
+        #expect(throws: ISO8211Error.self) { try ISOFieldDef.parseFormat("(1000(2(b11)))") }
+    }
+
+    @Test func repeatingFieldAlwaysProgresses() throws {
+        let ddr = Fixture.record(id: "L", fields: [
+            ("0000", Array("0000;&   ".utf8)),
+            ("PNTS", Fixture.ddf(name: "p", desc: "*A", format: "(A)")),
+        ])
+        // 一堆连续 0x1F：每项都是空串，pos 必须前进，行数 ≤ 字节数
+        let dr = Fixture.record(id: "D", fields: [("PNTS", [UInt8](repeating: 0x1F, count: 5000))])
+        let f = try ISO8211File(data: Data(ddr + dr))
+        let rows = f.defs["PNTS"]!.decode(f.records[0].field("PNTS")!)
+        #expect(rows.count <= 5000)
+    }
+
+    @Test func negativeRCNMDoesNotTrap() {
+        // 负 RCNM 经 key() 不得 trap
+        let k = S57Dataset.key(-5, 7)
+        #expect(k != 0)
+        #expect(S57Dataset.key(130, -1) != 0)
+    }
+
+    @Test func nonFiniteAttributeDropped() {
+        #expect(S57Dataset.attr(Array("nan".utf8), .float, level: 0) == nil)
+        #expect(S57Dataset.attr(Array("inf".utf8), .float, level: 0) == nil)
+        #expect(S57Dataset.attr(Array("12.5".utf8), .float, level: 0) == .double(12.5))
+    }
+
+    @Test func geoJSONWithNonFinitePropsDoesNotCrash() {
+        let f = S57Feature(rcid: 1, objl: 1, acronym: "X", prim: 1, geometry: .point(Coord(lon: 1, lat: 2)), attrs: ["DEPTH": .double(.nan)])
+        let d = S57GeoJSON.data([f])
+        #expect(!d.isEmpty)
+        #expect((try? JSONSerialization.jsonObject(with: d)) != nil)
+    }
+}

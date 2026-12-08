@@ -56,7 +56,7 @@ final class S57MapLayer {
     func apply(in style: MLNStyle, store: ChartStore?, theme: ThemeMode, baseStyle: BaseStyle) {
         guard let store else { return }
         let on = store.charts.filter(\.enabled).sorted { ($0.intendedUsage, $0.id) < ($1.intendedUsage, $1.id) }
-        let sig = on.map { "\($0.id):\($0.cacheVersion)" }.joined(separator: ",")
+        let sig = on.map { "\($0.id):\($0.cacheVersion):\($0.edition).\($0.update):\($0.featureCount):\($0.incompleteRings)" }.joined(separator: ",")   // 同名重导入换版次后必须重装图层（审核 N-09）
         if sig != chartSig {
             chartSig = sig
             for id in chartLayerIDs { if let l = style.layer(withIdentifier: id) { style.removeLayer(l) } }

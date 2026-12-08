@@ -103,7 +103,7 @@ public enum RouteImporter {
             case "rtept", "trkpt", "waypoint":
                 guard inRoute else { return }
                 inPoint = true; pointName = a["name"] ?? ""; pointLat = a["lat"].flatMap(Double.init); pointLon = a["lon"].flatMap(Double.init)
-                pointRadiusNm = a["radius"].flatMap(Double.init)
+                pointRadiusNm = a["radius"].flatMap(Double.init).flatMap { $0.isFinite && $0 > 0 ? $0 : nil }   // nan / inf / ≤0 视为未给（审核 N-10）
             case "position":
                 if inPoint, let la = a["lat"].flatMap(Double.init), let lo = a["lon"].flatMap(Double.init) { pointLat = la; pointLon = lo }
             default: break

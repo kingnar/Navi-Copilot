@@ -36,6 +36,11 @@ public struct ISOFieldDef: Sendable {
         return try expand(text, depth: 0)
     }
 
+    /// 单个字段格式展开后的项数上限：真实 S-57 DDR 只有个位数项，放宽到 1024 足够，防「单字节字段展开上万项 × 海量记录」卡死（审核 N-28）。
+    static let maxFormatItems = 1024
+    /// 定宽文本 A(w) 的宽度上限（审核 N-02）。
+    static let maxTextWidth = 65_535
+
     private static func expand(_ text: String, depth: Int) throws -> [FormatItem] {
         guard depth < 4 else { throw ISO8211Error.badFormat(text) }
         var items: [FormatItem] = []
@@ -47,7 +52,7 @@ public struct ISOFieldDef: Sendable {
                 // 前导数字：仅当后面是类型字母或括号才视为重复计数（b11 这类以字母开头，不受影响）
                 count = n; rest = rest.dropFirst(digits.count)
             }
-            guard count <= 4096 else { throw ISO8211Error.badFormat(tok) }
+            guard count <= 1024 else { throw ISO8211Error.badFormat(tok) }
             var sub: [FormatItem]
             if rest.first == "(" {
                 guard rest.last == ")" else { throw ISO8211Error.badFormat(tok) }
@@ -55,7 +60,7 @@ public struct ISOFieldDef: Sendable {
             } else {
                 sub = [try single(rest)]
             }
-            guard items.count + count * sub.count <= 20_000 else { throw ISO8211Error.badFormat(tok) }   // 嵌套重复总数上限（审 P11）
+            guard items.count + count * sub.count <= Self.maxFormatItems else { throw ISO8211Error.badFormat(tok) }   // 嵌套重复总数上限（审 P11）
             for _ in 0..<count { items += sub }
         }
         return items
@@ -79,7 +84,14 @@ public struct ISOFieldDef: Sendable {
             return inner.isEmpty ? nil : Int(inner)
         }
         switch k {
-        case "A", "I", "R", "S", "C": return .text(width: paren())
+        case "A", "I", "R", "S", "C":
+            let w = paren()
+            // 括号里有内容却不是 1...maxTextWidth 的整数（A(-1)、A(0)、A(99999999999) 等）一律拒绝；A / A() 才是变长
+            if arg.first == "(" {
+                guard arg.last == ")" else { throw ISO8211Error.badFormat(String(t)) }
+                if !arg.dropFirst().dropLast().isEmpty { guard let w, (1...maxTextWidth).contains(w) else { throw ISO8211Error.badFormat(String(t)) } }
+            } else if !arg.isEmpty { throw ISO8211Error.badFormat(String(t)) }
+            return .text(width: w)
         case "B":
             guard let n = paren(), n > 0, n % 8 == 0, n <= 512 else { throw ISO8211Error.badFormat(String(t)) }
             return .bits(n)
@@ -100,12 +112,13 @@ public struct ISOFieldDef: Sendable {
         guard !formats.isEmpty else { return rows }
         repeat {
             var row: [ISOValue] = []
+            let rowStart = pos
             for f in formats {
                 guard pos < data.count || { if case .text(nil) = f { return true } else { return false } }() else { return rows + (row.isEmpty ? [] : [row]) }
                 switch f {
                 case .text(let w):
                     if let w {
-                        guard pos + w <= data.count else { return rows + (row.isEmpty ? [] : [row]) }
+                        guard w >= 0, w <= data.count - pos else { return rows + (row.isEmpty ? [] : [row]) }
                         row.append(.bytes(Array(data[pos..<pos + w]))); pos += w
                     } else {
                         let (s, next) = Self.readDelimited(data, from: pos, wide: textLevel == 2)
@@ -129,6 +142,7 @@ public struct ISOFieldDef: Sendable {
                 }
             }
             rows.append(row)
+            if pos <= rowStart { break }   // 本轮没前进（理论上宽度已校验不会发生）：强制终止，杜绝死循环（审核 N-03）
         } while repeating && pos < data.count
         return rows
     }

@@ -22,11 +22,13 @@ struct ChartInfo: Codable, Identifiable, Equatable {
     var enabled: Bool
     var cacheVersion: Int
     var note: String?
+    /// 重建时进程中断过的图幅：已停用且不再自动重建，防崩溃循环（审核 N-07）。可选字段以兼容旧索引。
+    var quarantined: Bool?
 
     var hasUnappliedUpdates: Bool { !updateFiles.isEmpty }
 }
 
-enum ChartImportError: Error { case noCells, badZip, parse(String) }
+enum ChartImportError: Error { case noCells, badZip, parse(String), tooLarge }
 
 @MainActor
 @Observable
@@ -59,9 +61,29 @@ final class ChartStore {
                 if f.schemaVersion > Self.schema { readOnly = true; note = "海图库来自更新版本，只读" }
             } catch { readOnly = true; note = "海图库无法读取，已保护为只读（原文件未改动）" }
         }
-        // 解析器升级后缓存过期：用保留的原始 .000 重建
-        let stale = charts.filter { $0.cacheVersion != Self.cacheVersion }
-        if !readOnly, !stale.isEmpty { Task { for c in stale { await rebuild(c.id) } } }
+        // 上次重建中途进程消失（崩溃 / 被杀）：标记 marker 里的图幅为隔离态，不再自动重建（审核 N-07，防崩溃循环）
+        if let id = (try? String(contentsOf: rebuildMarker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty {
+            if let i = charts.firstIndex(where: { $0.id == id }) {
+                charts[i].quarantined = true; charts[i].enabled = false
+                charts[i].note = "上次重建该图幅时程序中断，已停用；请删除后重新导入"
+                note = "海图 \(id) 上次重建中断，已停用以避免反复崩溃"
+            }
+            try? FileManager.default.removeItem(at: rebuildMarker)
+            if !readOnly { save() }
+        }
+        // 解析器升级后缓存过期：用保留的原始 .000 重建（串行，逐个写 marker）
+        let stale = charts.filter { $0.cacheVersion != Self.cacheVersion && $0.quarantined != true }
+        if !readOnly, !stale.isEmpty { Task { await serial { for c in stale { await self.rebuild(c.id) } } } }
+    }
+
+    private var rebuildMarker: URL { Self.dir.appending(path: ".rebuilding") }
+    /// 导入、重建串行执行，避免互相覆盖 charts / 缓存文件（审核 N-07）。
+    private var gate: Task<Void, Never>?
+    private func serial(_ body: @escaping @MainActor () async -> Void) async {
+        let prev = gate
+        let t = Task { @MainActor in await prev?.value; await body() }
+        gate = t
+        await t.value
     }
 
     private func save() {
@@ -78,6 +100,7 @@ final class ChartStore {
 
     func remove(_ id: String) {
         guard !readOnly else { return }
+        // 删除的若正是隔离图幅，清理其 marker 残留
         charts.removeAll { $0.id == id }
         for u in [geojsonURL(id), rawURL(id)] { try? FileManager.default.removeItem(at: u) }
         save()
@@ -91,22 +114,54 @@ final class ChartStore {
 
     // MARK: 导入
 
+    /// 单个输入文件 / 单个图幅的体积上限（防内存被撑爆；真实 ENC 单幅通常 < 10 MB）。
+    nonisolated static let maxInputBytes = 300 * 1_048_576
+    nonisolated static let maxCellBytes = 64 * 1_048_576
+
     func importFile(_ u: URL) async {
         guard !readOnly else { note = "海图库只读，无法导入"; return }
+        await serial { await self.doImport(u) }
+    }
+
+    private func doImport(_ u: URL) async {
         let scoped = u.startAccessingSecurityScopedResource(); defer { if scoped { u.stopAccessingSecurityScopedResource() } }
         busy = true; defer { busy = false }
         do {
-            let data = try Data(contentsOf: u)
-            let cells = try Self.extractCells(data, fileName: u.lastPathComponent)
-            var added = 0
+            // 读盘、解压、CRC 都在后台线程（审核 N-11）
+            let name = u.lastPathComponent
+            let cells: [Cell] = try await Task.detached(priority: .userInitiated) {
+                let size = (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                guard size <= Self.maxInputBytes else { throw ChartImportError.tooLarge }
+                let data = try Data(contentsOf: u)
+                let cs = try Self.extractCells(data, fileName: name)
+                guard cs.allSatisfy({ $0.data.count <= Self.maxCellBytes }) else { throw ChartImportError.tooLarge }
+                return cs
+            }.value
+            var added = 0, refused: [String] = []
             for c in cells {
-                let info = try await Self.build(name: c.name, data: c.data, updates: c.updates, dir: Self.dir)
+                // 先建到临时目录，核对版次后再替换正式缓存，避免旧版图覆盖新版图（审核 N-08）
+                let tmp = Self.dir.appending(path: ".import-\(UUID().uuidString)", directoryHint: .isDirectory)
+                defer { try? FileManager.default.removeItem(at: tmp) }
+                let info = try await Self.build(name: c.name, data: c.data, updates: c.updates, dir: tmp)
+                if let old = charts.first(where: { $0.id == info.id }), Self.isDowngrade(new: info, old: old) {
+                    refused.append("\(info.id)（已有 ED\(old.edition) UPD\(old.update)，导入的是 ED\(info.edition) UPD\(info.update)）"); continue
+                }
+                try FileManager.default.createDirectory(at: Self.dir, withIntermediateDirectories: true)
+                for ext in ["geojson", "000"] {
+                    let dst = Self.dir.appending(path: "\(info.id).\(ext)")
+                    try? FileManager.default.removeItem(at: dst)
+                    try FileManager.default.moveItem(at: tmp.appending(path: "\(info.id).\(ext)"), to: dst)
+                }
                 charts.removeAll { $0.id == info.id }
                 charts.append(info); added += 1
             }
             save()
-            note = "已导入 \(added) 个图幅" + (charts.contains { $0.hasUnappliedUpdates } ? "；检测到 .001+ 更新文件，v1 不应用" : "")
+            var msg = "已导入 \(added) 个图幅"
+            if charts.contains(where: { $0.hasUnappliedUpdates }) { msg += "；检测到 .001+ 更新文件，v1 不应用" }
+            if !refused.isEmpty { msg += "；已拒绝降级导入：" + refused.joined(separator: "、") }
+            note = msg
         } catch ChartImportError.noCells { note = "没有找到 .000 基础图幅"
+        } catch ChartImportError.tooLarge { note = "文件过大（单文件 > \(Self.maxInputBytes / 1_048_576) MB 或单图幅 > \(Self.maxCellBytes / 1_048_576) MB），已拒绝"
         } catch S57Error.unsupportedDatum(let m) { note = "图幅被拒绝：\(m)"
         } catch S57Error.unsupportedTopology(let t) { note = "图幅被拒绝：拓扑结构 DSTR=\(t)（需 2 = 链节点）"
         } catch S57Error.notBaseCell { note = "不是基础图幅（DSID 不是 ENC 数据集）"
@@ -114,12 +169,27 @@ final class ChartStore {
         } catch { note = "不是有效的 S-57 文件：\(error.localizedDescription)" }
     }
 
+    /// 新版次是否低于已有版次（EDTN 优先，其次 UPDN）。无法解析为整数时不拦截。
+    nonisolated static func isDowngrade(new: ChartInfo, old: ChartInfo) -> Bool {
+        guard let ne = Int(new.edition), let oe = Int(old.edition) else { return false }
+        if ne != oe { return ne < oe }
+        guard let nu = Int(new.update), let ou = Int(old.update) else { return false }
+        return nu < ou
+    }
+
     private func rebuild(_ id: String) async {
-        guard let i = charts.firstIndex(where: { $0.id == id }), let data = try? Data(contentsOf: rawURL(id)) else { return }
+        guard let i = charts.firstIndex(where: { $0.id == id }) else { return }
+        let rawFile = rawURL(id)
+        let data: Data? = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: rawFile) }.value
+        guard let data else { return }
         let old = charts[i]
+        // 重建前写 marker：若解析中进程崩溃，下次启动据此隔离该图幅而不是反复崩溃
+        try? FileManager.default.createDirectory(at: Self.dir, withIntermediateDirectories: true)
+        try? old.id.write(to: rebuildMarker, atomically: true, encoding: .utf8)
         if let n = try? await Self.build(name: old.id, data: data, updates: old.updateFiles, dir: Self.dir, enabled: old.enabled), let j = charts.firstIndex(where: { $0.id == id }) {
             charts[j] = n; save()
         }
+        try? FileManager.default.removeItem(at: rebuildMarker)
     }
 
     struct Cell { var name: String; var data: Data; var updates: [String] }

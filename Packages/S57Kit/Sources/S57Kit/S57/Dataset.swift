@@ -65,6 +65,8 @@ public struct S57Dataset: Sendable {
     public let skippedFeatures: Int
 
     public static let maxRecords = 1_000_000
+    /// 全图幅展开坐标总预算：防重复指针把 ~200 KB 文件放大成上亿坐标（审核 N-06）。真实 ENC 远低于此。
+    public static let maxExpandedCoordinates = 12_000_000
 
     public init(data: Data, catalogue: Catalogue) throws {
         let iso = try ISO8211File(data: data)
@@ -105,7 +107,8 @@ public struct S57Dataset: Sendable {
                 if let c = r["COMF"]?.intValue, c > 0 { meta.coordMultiplier = Double(c) }
                 if let s = r["SOMF"]?.intValue, s > 0 { meta.soundingMultiplier = Double(s) }
             }
-            if let b = rec.field("VRID"), let v = rowDict("VRID", b).first, let rcnm = v["RCNM"]?.intValue, let rcid = v["RCID"]?.intValue {
+            // RCNM 在 DDR 里可被声明成 b18 得到负值：先限定 0...255 再用（审核 N-04）
+            if let b = rec.field("VRID"), let v = rowDict("VRID", b).first, let rcnm = v["RCNM"]?.intValue, (0...255).contains(rcnm), let rcid = v["RCID"]?.intValue {
                 let key = Self.key(rcnm, rcid)
                 let sg2d = rec.fields("SG2D").flatMap { rowDict("SG2D", $0) }
                 let sg3d = rec.fields("SG3D").flatMap { rowDict("SG3D", $0) }
@@ -141,6 +144,7 @@ public struct S57Dataset: Sendable {
 
         var out: [S57Feature] = []
         var incomplete = 0, skipped = 0
+        var coordBudget = Self.maxExpandedCoordinates
         out.reserveCapacity(featRecs.count)
         for rec in featRecs {
             guard let fr = rowDict("FRID", rec.field("FRID")!).first, let objl = fr["OBJL"]?.intValue, let rcid = fr["RCID"]?.intValue,
@@ -157,6 +161,17 @@ public struct S57Dataset: Sendable {
                 guard let nb = r["NAME"]?.bytesValue, let k = Self.nameKey(nb) else { return nil }
                 return Ptr(key: k, rcnm: Int(nb[0]), ornt: r["ORNT"]?.intValue ?? 1, usag: r["USAG"]?.intValue ?? 1, mask: r["MASK"]?.intValue ?? 255)
             }
+            // 展开前先估算该要素将产生的坐标数（面要素环 + 可见边界各一份），超预算整体丢弃
+            let cost: Int = {
+                switch prim {
+                case 1: return ptrs.reduce(0) { $0 + (nodes[$1.key].map { max($0.xy.count, $0.xyz.count) } ?? 0) }
+                case 2: return ptrs.reduce(0) { $0 + (edges[$1.key].map { $0.xy.count + 2 } ?? 0) }
+                case 3: return 2 * ptrs.reduce(0) { $0 + (edges[$1.key].map { $0.xy.count + 2 } ?? 0) }
+                default: return 0
+                }
+            }()
+            guard cost <= coordBudget else { skipped += 1; continue }
+            coordBudget -= cost
             var f = S57Feature(rcid: rcid, objl: objl, acronym: acr, prim: prim, geometry: nil, attrs: attrs)
             switch prim {
             case 1:
@@ -205,7 +220,7 @@ public struct S57Dataset: Sendable {
     struct Edge { var begin: UInt64?; var end: UInt64?; var xy: [(Int, Int)] }
     struct Ptr { var key: UInt64; var rcnm: Int; var ornt: Int; var usag: Int; var mask: Int }
 
-    static func key(_ rcnm: Int, _ rcid: Int) -> UInt64 { UInt64(rcnm) << 32 | UInt64(UInt32(truncatingIfNeeded: rcid)) }
+    static func key(_ rcnm: Int, _ rcid: Int) -> UInt64 { UInt64(UInt8(truncatingIfNeeded: rcnm)) << 32 | UInt64(UInt32(truncatingIfNeeded: rcid)) }
     static func nameKey(_ b: [UInt8]) -> UInt64? {
         guard b.count == 5 else { return nil }
         let rcid = Int(b[1]) | Int(b[2]) << 8 | Int(b[3]) << 16 | Int(b[4]) << 24
@@ -266,7 +281,7 @@ public struct S57Dataset: Sendable {
         }
         switch type {
         case .int, .enumerated: return Int(s).map(S57Attr.int)
-        case .float: return Double(s).map(S57Attr.double)
+        case .float: return Double(s).flatMap { $0.isFinite ? S57Attr.double($0) : nil }   // nan / inf 会让 JSONSerialization 抛 ObjC 异常（审核 N-05）
         case .list: return .list(s.split(separator: ",").compactMap { Int($0) })
         case .ascii, .string: return .string(s)
         }

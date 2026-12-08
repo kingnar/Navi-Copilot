@@ -57,8 +57,14 @@ final class RouteStore {
 
     private func save() {
         guard !readOnly else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let d = try? JSONEncoder().encode(FileModel(schemaVersion: Self.currentSchema, routes: routes)) { try? d.write(to: url, options: .atomic) }
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let d = try JSONEncoder().encode(FileModel(schemaVersion: Self.currentSchema, routes: routes))
+            try d.write(to: url, options: .atomic)
+        } catch {
+            // 保存失败必须让用户知道（此前被 try? 吞掉，界面仍提示「已导入」，审核 N-10）
+            note = "航线保存失败：\(error.localizedDescription)。本次改动重启后会丢失"
+        }
     }
 
     /// 导入 GPX / RTZ（security-scoped URL 先读入内存再解析，不改动原文件）。
@@ -74,7 +80,7 @@ final class RouteStore {
                 data = try z.read(e); name = (e.name as NSString).lastPathComponent
             }
             let rs = try RouteImporter.parse(data, fileName: name)
-            routes += rs; revision += 1; save(); note = "已导入 \(rs.count) 条航线"
+            routes += rs; revision += 1; let before = note; save(); if note == before || note == nil { note = "已导入 \(rs.count) 条航线" }
         } catch RouteImportError.zipNotSupported { note = "ZIP 内仍是 ZIP，已拒绝"
         } catch is ZipError { note = "ZIP 不安全或已损坏，已拒绝"
         } catch RouteImportError.tooLarge { note = "文件超过 5 MB，已拒绝"

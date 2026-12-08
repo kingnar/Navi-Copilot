@@ -21,7 +21,7 @@ public enum S57GeoJSON {
             var props: [String: Any] = ["class": f.acronym, "objl": f.objl, "rcid": f.rcid]
             for (k, v) in extra(f) { props[k] = v }
             for (k, v) in f.attrs {
-                switch v { case .int(let i): props[k] = i; case .double(let d): props[k] = d; case .string(let s): props[k] = s; case .list(let l): props[k] = l }
+                switch v { case .int(let i): props[k] = i; case .double(let d): if d.isFinite { props[k] = d }; case .string(let s): props[k] = s; case .list(let l): props[k] = l }
             }
             if f.acronym == "LIGHTS", let lbl = S57Portrayal.lightLabel(attrs: f.attrs) {
                 props["lightLabel"] = lbl
@@ -60,6 +60,10 @@ public enum S57GeoJSON {
                 feats.append(["type": "Feature", "properties": p, "geometry": ["type": "MultiLineString", "coordinates": f.boundary.map { $0.map(pos) }]])
             }
         }
-        return (try? JSONSerialization.data(withJSONObject: ["type": "FeatureCollection", "features": feats])) ?? Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8)
+        let empty = Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8)
+        let root: [String: Any] = ["type": "FeatureCollection", "features": feats]
+        // 含 nan / inf 时 JSONSerialization 会抛 ObjC 异常，Swift 的 try? 接不住会直接崩溃：序列化前必须校验（审核 N-05）
+        guard JSONSerialization.isValidJSONObject(root) else { return empty }
+        return (try? JSONSerialization.data(withJSONObject: root)) ?? empty
     }
 }

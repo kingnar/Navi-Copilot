@@ -103,3 +103,16 @@ import Foundation
         #expect(!bad && good)
     }
 }
+
+@Suite struct RouteRadiusAuditTests {
+    /// N-10：radius=nan / inf / 负值不得入库（否则 JSONEncoder 抛错导致整库存不下）
+    @Test func nonFiniteRadiusDropped() throws {
+        for bad in ["nan", "inf", "-1", "0"] {
+            let rtz = "<?xml version=\"1.0\"?><route xmlns=\"http://www.cirm.org/RTZ/1/1\" version=\"1.1\"><routeInfo routeName=\"R\"/><waypoints>"
+                + "<waypoint id=\"1\" radius=\"\(bad)\"><position lat=\"1.25\" lon=\"103.8\"/></waypoint>"
+                + "<waypoint id=\"2\"><position lat=\"1.30\" lon=\"103.9\"/></waypoint></waypoints></route>"
+            let rs = try RouteImporter.parse(Data(rtz.utf8))
+            #expect(rs.first?.points.first?.turnRadiusNm == nil)
+        }
+    }
+}
