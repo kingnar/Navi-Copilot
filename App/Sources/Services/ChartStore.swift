@@ -46,7 +46,7 @@ enum ChartImportError: Error { case noCells, badZip, parse(String), tooLarge }
 @Observable
 final class ChartStore {
     static let schema = 1
-    static let cacheVersion = 5
+    static let cacheVersion = 6
     private struct FileModel: Codable { var schemaVersion: Int; var charts: [ChartInfo] }
 
     private(set) var charts: [ChartInfo] = []
@@ -55,8 +55,12 @@ final class ChartStore {
     private(set) var readOnly = false
     /// 变化计数：MapController 据此重装图层。
     private(set) var revision = 0
-    /// 安全水深（米）。只改样式阈值，不重建缓存。
+    /// 安全水深（米）。只改样式阈值，不重建缓存。同时作为 S-52 的安全等深线值（NOAA ENC Online 对照时二者取同值）。
     var safetyDepth: Double { didSet { UserDefaults.standard.set(safetyDepth, forKey: "safetyDepthM"); revision += 1 } }
+    /// 浅水 / 深水等深线（米，S-52 默认 2 / 30）与「四色水深」开关（默认两色）。只改样式，不重建缓存。
+    var shallowContour: Double { didSet { UserDefaults.standard.set(shallowContour, forKey: "shallowContourM"); revision += 1 } }
+    var deepContour: Double { didSet { UserDefaults.standard.set(deepContour, forKey: "deepContourM"); revision += 1 } }
+    var fourShades: Bool { didSet { UserDefaults.standard.set(fourShades, forKey: "fourShades"); revision += 1 } }
 
     nonisolated static var dir: URL { URL.applicationSupportDirectory.appending(path: "Charts", directoryHint: .isDirectory) }
     private var indexURL: URL { Self.dir.appending(path: "index.json") }
@@ -66,6 +70,10 @@ final class ChartStore {
     init() {
         let d = UserDefaults.standard.double(forKey: "safetyDepthM")
         safetyDepth = d > 0 ? d : 10
+        let sh = UserDefaults.standard.double(forKey: "shallowContourM"), dp = UserDefaults.standard.double(forKey: "deepContourM")
+        shallowContour = sh > 0 ? sh : 2
+        deepContour = dp > 0 ? dp : 30
+        fourShades = UserDefaults.standard.bool(forKey: "fourShades")
         if let data = try? Data(contentsOf: indexURL) {
             do {
                 let f = try JSONDecoder().decode(FileModel.self, from: data)
@@ -368,7 +376,7 @@ final class ChartStore {
             let contours = Set(ds.features.filter { $0.acronym == "DEPCNT" }.compactMap { f -> Double? in
                 if case .double(let v)? = f.attrs["VALDCO"] { return v }; if case .int(let v)? = f.attrs["VALDCO"] { return Double(v) }; return nil
             }).sorted()
-            let json = S57GeoJSON.data(ds.features, extra: { f in
+            let json = S57GeoJSON.data(ds.features, depthEdges: ds.depthEdges, extra: { f in
                 var x: [String: Any] = [:]
                 if case .int(let sc)? = f.attrs["SCAMIN"], sc > 0 { x["zb"] = scaminBucket(sc, lat: lat0) } else { x["zb"] = 0 }
                 return x

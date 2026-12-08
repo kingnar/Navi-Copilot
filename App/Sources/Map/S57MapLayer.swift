@@ -82,10 +82,11 @@ final class S57MapLayer {
                 func line(_ n: String) -> MLNLineStyleLayer { MLNLineStyleLayer(identifier: "\(sid)-\(n)", source: src) }
 
                 // 1. 水深面（DEPARE + DRGARE）与陆地
-                add(fill("dry")); add(fill("shallow")); add(fill("deep")); add(fill("land"))
+                // S-52 SEABED01 依次覆盖：干出(DEPIT) → 0 m 以深(DEPVS) → 浅水等深线(DEPMS) → 安全等深线(DEPMD / 两色时 DEPDW) → 深水等深线(DEPDW)
+                add(fill("it")); add(fill("vs")); add(fill("ms")); add(fill("md")); add(fill("dw")); add(fill("land"))
                 // 2. 航道/限制区/锚地与码头面
                 add(fill("slconsFill"))
-                add(line("edge")); add(line("contour")); add(line("safe")); add(line("coast"))
+                add(line("edge")); add(line("drgEdge")); add(line("contour")); add(line("safe")); add(line("safeEdge")); add(line("coast"))
                 add(line("slcons")); add(line("fairway")); add(line("restricted")); add(line("bridge"))
 
                 // 3. 水深点（SCAMIN 分桶）
@@ -122,34 +123,52 @@ final class S57MapLayer {
         }
 
         let c = colors(for: theme), sd = store.safetyDepth, sc = store.safetyContour
+        func pal(_ t: String) -> UIColor { S52Palette.color(t, theme) }
+        let shallowC = store.shallowContour, deepC = store.deepContour, four = store.fourShades
         let fontName = baseStyle == .offline ? "NotoSans-Regular" : "Noto Sans Regular"
         for ch in on {
             let sid = "s57-\(ch.id)"
             func f(_ n: String) -> MLNFillStyleLayer? { style.layer(withIdentifier: "\(sid)-\(n)") as? MLNFillStyleLayer }
             func l(_ n: String) -> MLNLineStyleLayer? { style.layer(withIdentifier: "\(sid)-\(n)") as? MLNLineStyleLayer }
 
-            // 同时着色 DEPARE 与 DRGARE（疏浚航道/港池）
-            f("dry")?.predicate = NSPredicate(format: "class IN %@ AND DRVAL1 < 0", ["DEPARE", "DRGARE"])
-            f("dry")?.fillColor = NSExpression(forConstantValue: c.dry)
-            f("shallow")?.predicate = NSPredicate(format: "class IN %@ AND (DRVAL1 == nil OR (DRVAL1 >= 0 AND DRVAL1 < %f))", ["DEPARE", "DRGARE"], sd)
-            f("shallow")?.fillColor = NSExpression(forConstantValue: c.shallow)
-            f("deep")?.predicate = NSPredicate(format: "class IN %@ AND DRVAL1 >= %f", ["DEPARE", "DRGARE"], sd)
-            f("deep")?.fillColor = NSExpression(forConstantValue: c.deep)
+            // 水深面着色（S-52 SEABED01，S-101 Lua 转述见 SPEC §9）：条件 cond(x) = 最小深度 ≥ x 且（无最大深度或最大深度 > x）；
+            // 后画的层覆盖先画的。DRVAL1 缺失：DEPARE 按 −1 m 记为干出（S-101 取法）；DRGARE 取安全侧（OpenCPN 取法，两色 / 四色分别落在 DEPDW / DEPMD）【待核实】。
+            func cond(_ x: Double) -> String { "class IN %@ AND DRVAL1 >= \(x) AND (DRVAL2 == nil OR DRVAL2 > \(x))" }
+            let depthClasses = ["DEPARE", "DRGARE"]
+            let drgNil = NSPredicate(format: "class == 'DRGARE' AND DRVAL1 == nil")
+            func any(_ a: NSPredicate, _ b: NSPredicate) -> NSPredicate { NSCompoundPredicate(orPredicateWithSubpredicates: [a, b]) }
+            f("it")?.predicate = NSPredicate(format: "class IN %@ AND NOT (class == 'DRGARE' AND DRVAL1 == nil)", depthClasses)
+            f("it")?.fillColor = NSExpression(forConstantValue: pal("DEPIT"))
+            f("vs")?.predicate = NSPredicate(format: cond(0), depthClasses)
+            f("vs")?.fillColor = NSExpression(forConstantValue: pal("DEPVS"))
+            f("ms")?.predicate = four ? NSPredicate(format: cond(shallowC), depthClasses) : NSPredicate(format: "class == '_none'")
+            f("ms")?.fillColor = NSExpression(forConstantValue: pal("DEPMS"))
+            f("md")?.predicate = four ? any(NSPredicate(format: cond(sd), depthClasses), drgNil) : NSPredicate(format: "class == '_none'")
+            f("md")?.fillColor = NSExpression(forConstantValue: pal("DEPMD"))
+            f("dw")?.predicate = four ? NSPredicate(format: cond(deepC), depthClasses) : any(NSPredicate(format: cond(sd), depthClasses), drgNil)
+            f("dw")?.fillColor = NSExpression(forConstantValue: pal("DEPDW"))
             f("land")?.predicate = NSPredicate(format: "class == 'LNDARE'")
-            f("land")?.fillColor = NSExpression(forConstantValue: c.land)
+            f("land")?.fillColor = NSExpression(forConstantValue: pal("LANDA"))
             f("slconsFill")?.predicate = NSPredicate(format: "class IN %@", ["SLCONS", "PONTON"])
             f("slconsFill")?.fillColor = NSExpression(forConstantValue: c.slcons.withAlphaComponent(0.22))
 
-            l("edge")?.predicate = NSPredicate(format: "_edge == 1 AND class IN %@", ["DEPARE", "DRGARE", "LNDARE"])
-            l("edge")?.lineColor = NSExpression(forConstantValue: c.edge); l("edge")?.lineWidth = NSExpression(forConstantValue: 0.6)
+            l("edge")?.predicate = NSPredicate(format: "_edge == 1 AND class == 'LNDARE'")
+            l("edge")?.lineColor = NSExpression(forConstantValue: pal("CSTLN")); l("edge")?.lineWidth = NSExpression(forConstantValue: 0.6)
+            // 疏浚区边界：虚线（DRGARE01 的 LS(DASH,1,CHGRF)）
+            l("drgEdge")?.predicate = NSPredicate(format: "_edge == 1 AND class == 'DRGARE'")
+            l("drgEdge")?.lineColor = NSExpression(forConstantValue: pal("CHGRD")); l("drgEdge")?.lineWidth = NSExpression(forConstantValue: 1)
+            l("drgEdge")?.lineDashPattern = NSExpression(forConstantValue: [4, 3])
 
             let safeV = sc ?? -9999.0
             l("contour")?.predicate = NSPredicate(format: "class == 'DEPCNT' AND (VALDCO != %f)", safeV)
-            l("contour")?.lineColor = NSExpression(forConstantValue: c.contour); l("contour")?.lineWidth = NSExpression(forConstantValue: 0.8)
+            l("contour")?.lineColor = NSExpression(forConstantValue: pal("DEPCN")); l("contour")?.lineWidth = NSExpression(forConstantValue: 0.8)
             l("safe")?.predicate = NSPredicate(format: "class == 'DEPCNT' AND VALDCO == %f", safeV)
-            l("safe")?.lineColor = NSExpression(forConstantValue: c.safeContour); l("safe")?.lineWidth = NSExpression(forConstantValue: 2.2)
+            l("safe")?.lineColor = NSExpression(forConstantValue: pal("DEPSC")); l("safe")?.lineWidth = NSExpression(forConstantValue: 2)
+            // 安全等深线（DEPARE03 逻辑）：与 `S57DepthEdge.isSafetyContour` 同一组条件，数据里没有该值的 DEPCNT 时也能画出
+            l("safeEdge")?.predicate = NSPredicate(format: "class == '_SE' AND (vc == %f OR (dB != nil AND dA < %f AND dB >= %f) OR (land == 1 AND dA >= %f))", sd, sd, sd, sd)
+            l("safeEdge")?.lineColor = NSExpression(forConstantValue: pal("DEPSC")); l("safeEdge")?.lineWidth = NSExpression(forConstantValue: 2)
             l("coast")?.predicate = NSPredicate(format: "class == 'COALNE'")
-            l("coast")?.lineColor = NSExpression(forConstantValue: c.coast); l("coast")?.lineWidth = NSExpression(forConstantValue: 1.2)
+            l("coast")?.lineColor = NSExpression(forConstantValue: pal("CSTLN")); l("coast")?.lineWidth = NSExpression(forConstantValue: 1.2)
 
             l("slcons")?.predicate = NSPredicate(format: "class IN %@", ["SLCONS", "BERTHS", "PONTON", "MORFAC"])
             l("slcons")?.lineColor = NSExpression(forConstantValue: c.slcons); l("slcons")?.lineWidth = NSExpression(forConstantValue: 1.8)
@@ -166,23 +185,24 @@ final class S57MapLayer {
 
             for b in [0, 10, 12, 14, 16, 18] {
                 let s = style.layer(withIdentifier: "\(sid)-sound-\(b)") as? MLNSymbolStyleLayer
-                s?.textColor = NSExpression(format: "TERNARY(depth < %f, %@, %@)", sd, c.soundShallow, c.soundDeep)
+                // SNDFRM04：≤ 安全水深用 SNDG2（深色），其余 SNDG1（灰）
+                s?.textColor = NSExpression(format: "TERNARY(depth <= %f, %@, %@)", sd, pal("SNDG2"), pal("SNDG1"))
                 s?.textFontNames = NSExpression(forConstantValue: [fontName])
-                s?.textHaloColor = NSExpression(forConstantValue: c.deep.withAlphaComponent(0.85)); s?.textHaloWidth = NSExpression(forConstantValue: 1.2)
+                s?.textHaloColor = NSExpression(forConstantValue: pal("DEPDW").withAlphaComponent(0.85)); s?.textHaloWidth = NSExpression(forConstantValue: 1.2)
             }
             if let lbl = style.layer(withIdentifier: "\(sid)-labels") as? MLNSymbolStyleLayer {
                 lbl.predicate = NSPredicate(format: "class IN %@", ["BERTHS", "BRIDGE", "CBLOHD", "LIGHTS"])
                 lbl.text = NSExpression(format: "TERNARY(berthLabel != nil, berthLabel, TERNARY(clrLabel != nil, clrLabel, lightLabel))")
                 lbl.textFontNames = NSExpression(forConstantValue: [fontName])
                 lbl.textColor = NSExpression(forConstantValue: c.safeContour)
-                lbl.textHaloColor = NSExpression(forConstantValue: c.deep.withAlphaComponent(0.9))
+                lbl.textHaloColor = NSExpression(forConstantValue: pal("DEPDW").withAlphaComponent(0.9))
                 lbl.textHaloWidth = NSExpression(forConstantValue: 1.2)
                 lbl.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: -1.1)))
             }
             if let at = style.layer(withIdentifier: "\(sid)-aton") as? MLNCircleStyleLayer {
                 at.predicate = NSPredicate(format: "class IN %@", ["LIGHTS", "BOYLAT", "BOYCAR", "BOYISD", "BOYSAW", "BOYSPP", "BCNLAT", "BCNCAR", "BCNISD", "BCNSAW", "BCNSPP", "MORFAC"])
                 at.circleColor = NSExpression(forConstantValue: c.aton)
-                at.circleStrokeColor = NSExpression(forConstantValue: c.deep)
+                at.circleStrokeColor = NSExpression(forConstantValue: pal("DEPDW"))
             }
             let dg = style.layer(withIdentifier: "\(sid)-danger") as? MLNCircleStyleLayer
             dg?.predicate = NSPredicate(format: "class IN %@", ["OBSTRN", "WRECKS", "UWTROC"])
@@ -217,7 +237,7 @@ final class S57MapLayer {
         var seen: Set<String> = []
         for f in raw {
             let cls = (f.attributes["class"] as? String) ?? ""
-            if cls.isEmpty || cls == "SOUNDG" { continue }
+            if cls.isEmpty || cls == "SOUNDG" || cls.hasPrefix("_") { continue }
             let rcid = (f.attributes["rcid"] as? Int) ?? 0
             let key = "\(cls)-\(rcid)"
             if seen.contains(key) { continue }

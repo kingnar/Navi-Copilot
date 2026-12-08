@@ -22,6 +22,18 @@ struct ChartsView: View {
                     if let c = store.safetyContour { Text("安全等深线取现有最小 ≥ 设定值：\(String(format: "%g", c)) m").font(.caption).foregroundStyle(.secondary) }
                     else { Text("当前图幅没有 DEPCNT 等深线").font(.caption).foregroundStyle(.secondary) }
                 }
+                Section("水深着色（S-52）") {
+                    Toggle("四色水深（默认两色）", isOn: Binding(get: { store.fourShades }, set: { store.fourShades = $0 }))
+                    if store.fourShades {
+                        Stepper(value: Binding(get: { store.shallowContour }, set: { store.shallowContour = $0 }), in: 1...50, step: 1) {
+                            Text("浅水等深线 \(Int(store.shallowContour)) m")
+                        }
+                        Stepper(value: Binding(get: { store.deepContour }, set: { store.deepContour = $0 }), in: 2...200, step: 1) {
+                            Text("深水等深线 \(Int(store.deepContour)) m")
+                        }
+                    }
+                    Text("着色与安全等深线都以安全水深为界；等深线上的粗线取数据里现有的最小 ≥ 设定值的等深线。").font(.caption).foregroundStyle(.secondary)
+                }
                 Section("已导入图幅") {
                     if store.charts.isEmpty { Text("尚未导入").foregroundStyle(.secondary) }
                     ForEach(store.charts) { c in row(c) }

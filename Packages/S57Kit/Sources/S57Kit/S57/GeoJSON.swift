@@ -13,7 +13,17 @@ public enum S57GeoJSON {
         return inside
     }
 
-    public static func data(_ features: [S57Feature], include: (S57Feature) -> Bool = { _ in true }, extra: (S57Feature) -> [String: Any] = { _ in [:] }) -> Data {
+    /// 水深点文字（S-52 SNDFRM04 的位数规则，SPEC §9）：先取到 0.1 m；< 31 m 且有小数时显示一位小数，整数不带小数点；
+    /// ≥ 31 m 只显示整数部分——**截断而非四舍五入**（35.7 显示 35，不能偏深）。负值（干出高度）带负号。
+    public static func soundingLabel(_ d: Double) -> String {
+        let tenths = Int((abs(d) * 10).rounded())
+        let sign = d < 0 && tenths > 0 ? "-" : ""
+        let whole = tenths / 10, frac = tenths % 10
+        if tenths < 310, frac > 0 { return "\(sign)\(whole).\(frac)" }
+        return "\(sign)\(whole)"
+    }
+
+    public static func data(_ features: [S57Feature], depthEdges: [S57DepthEdge] = [], include: (S57Feature) -> Bool = { _ in true }, extra: (S57Feature) -> [String: Any] = { _ in [:] }) -> Data {
         var feats: [[String: Any]] = []
         func pos(_ c: Coord) -> [Double] { [c.lon, c.lat] }
         for f in features where include(f) {
@@ -37,7 +47,7 @@ public enum S57GeoJSON {
             case .point(let c): geom = ["type": "Point", "coordinates": pos(c)]
             case .soundings(let pts):
                 // 每个水深点单独成要素，水深放进 `depth` 属性（MapLibre 不读第三维）
-                for (c, d) in pts { var p = props; p["depth"] = d; p["label"] = d.magnitude < 31 ? String(format: "%.1f", d) : String(format: "%.0f", d); feats.append(["type": "Feature", "properties": p, "geometry": ["type": "Point", "coordinates": pos(c)]]) }
+                for (c, d) in pts { var p = props; p["depth"] = d; p["label"] = soundingLabel(d); feats.append(["type": "Feature", "properties": p, "geometry": ["type": "Point", "coordinates": pos(c)]]) }
                 continue
             case .lines(let ls): geom = ls.count == 1 ? ["type": "LineString", "coordinates": ls[0].map(pos)] : ["type": "MultiLineString", "coordinates": ls.map { $0.map(pos) }]
             case .polygon(let rings):
@@ -59,6 +69,13 @@ public enum S57GeoJSON {
                 var p = props; p["_edge"] = 1
                 feats.append(["type": "Feature", "properties": p, "geometry": ["type": "MultiLineString", "coordinates": f.boundary.map { $0.map(pos) }]])
             }
+        }
+        // 深度面的边：带两侧深度，供 App 按安全等深线动态过滤（class "_SE" 不是 S-57 物标，拾取时跳过）
+        for e in depthEdges where e.coords.count >= 2 {
+            var p: [String: Any] = ["class": "_SE", "dA": e.dA, "land": e.land ? 1 : 0, "zb": 0]
+            if let b = e.dB { p["dB"] = b }
+            if let v = e.valdco { p["vc"] = v }
+            feats.append(["type": "Feature", "properties": p, "geometry": ["type": "LineString", "coordinates": e.coords.map(pos)]])
         }
         let empty = Data("{\"type\":\"FeatureCollection\",\"features\":[]}".utf8)
         let root: [String: Any] = ["type": "FeatureCollection", "features": feats]

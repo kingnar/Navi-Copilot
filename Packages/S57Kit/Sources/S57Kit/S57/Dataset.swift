@@ -1,5 +1,25 @@
 import Foundation
 
+/// 一条被深度面使用的边：`dA` 为相邻深度面 DRVAL1 的最小值，`dB` 为最大值（仅一个深度面时为 nil）；
+/// `land` 表示该边同时被陆地 / 未测区面使用；`valdco` 为共享该边的等深线要素的 VALDCO。
+public struct S57DepthEdge: Sendable, Equatable {
+    public var coords: [Coord]
+    public var dA: Double
+    public var dB: Double?
+    public var land: Bool
+    public var valdco: Double?
+
+    /// 该边是否应画成安全等深线（DEPARE03 逻辑，SPEC §9）：
+    /// ① 共享的等深线 VALDCO 恰等于安全等深线；② 两侧深度面一侧浅于、另一侧不浅于安全等深线；
+    /// ③ 与陆地 / 未测区相接，且深度面本身不浅于安全等深线（沿岸安全水域一侧）。
+    public func isSafetyContour(_ sc: Double) -> Bool {
+        if let v = valdco, v == sc { return true }
+        if let b = dB, dA < sc, b >= sc { return true }
+        if land, dA >= sc { return true }
+        return false
+    }
+}
+
 public enum S57Error: Error, Equatable {
     case catalogueMissing, notBaseCell, missingMetadata
     case unsupportedDatum(String), unsupportedTopology(Int), tooManyRecords
@@ -63,6 +83,8 @@ public struct S57Dataset: Sendable {
     /// 无法闭合的面环数（应为 0；非 0 说明数据缺边或拓扑异常）。
     public let incompleteRings: Int
     public let skippedFeatures: Int
+    /// 深度面（DEPARE / DRGARE）的边及其两侧深度，用于按船员安全等深线动态判定「安全等深线」（S-52 DEPARE 条件符号逻辑，见 SPEC §9）。
+    public let depthEdges: [S57DepthEdge]
 
     public static let maxRecords = 1_000_000
     /// 全图幅展开坐标总预算：防重复指针把 ~200 KB 文件放大成上亿坐标（审核 N-06）。真实 ENC 远低于此。
@@ -124,6 +146,11 @@ public struct S57Dataset: Sendable {
         }
 
         var out: [S57Feature] = []
+        struct EdgeUse { var depths: [Int: Double] = [:]; var land = false; var valdco: Double? }
+        var edgeUse: [UInt64: EdgeUse] = [:]
+        func number(_ a: S57Attr?) -> Double? {
+            switch a { case .double(let d)?: return d; case .int(let i)?: return Double(i); default: return nil }
+        }
         var incomplete = 0, skipped = cell.skippedRecords
         var coordBudget = Self.maxExpandedCoordinates
         out.reserveCapacity(cell.features.count)
@@ -192,8 +219,24 @@ public struct S57Dataset: Sendable {
                 }
             default: break
             }
+            if prim == 3, ["DEPARE", "DRGARE", "LNDARE", "UNSARE"].contains(acr) {
+                for p in ptrs where p.rcnm == 130 {
+                    var u = edgeUse[p.key] ?? EdgeUse()
+                    if acr == "DEPARE" || acr == "DRGARE" { u.depths[rcid] = number(attrs["DRVAL1"]) ?? -1 } else { u.land = true }
+                    edgeUse[p.key] = u
+                }
+            } else if prim == 2, acr == "DEPCNT", let v = number(attrs["VALDCO"]) {
+                for p in ptrs where p.rcnm == 130 { var u = edgeUse[p.key] ?? EdgeUse(); u.valdco = v; edgeUse[p.key] = u }
+            }
             out.append(f)
         }
+        var dEdges: [S57DepthEdge] = []
+        for key in edgeUse.keys.sorted() {
+            guard let u = edgeUse[key], !u.depths.isEmpty, let e = edges[key], let cs = edgeCoords(e) else { continue }
+            let ds = u.depths.values
+            dEdges.append(S57DepthEdge(coords: cs, dA: ds.min()!, dB: u.depths.count > 1 ? ds.max() : nil, land: u.land, valdco: u.valdco))
+        }
+        depthEdges = dEdges
         features = out; incompleteRings = incomplete; skippedFeatures = skipped
     }
 

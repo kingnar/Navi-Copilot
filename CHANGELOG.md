@@ -7,6 +7,12 @@
 ### Changed
 - **图幅叠放顺序（P1b-3）**：同一用途级别内按编制比例尺分母降序绘制（大比例尺、更详细的图幅在上），重叠处由更详细的图幅盖住。
 
+### Added（P2 水深表达）
+- **S-52 水深面着色（P2）**：水深面按 SEABED01 逻辑分层（DEPIT / DEPVS / DEPMS / DEPMD / DEPDW），支持两色 / 四色；浅水等深线（默认 2 m）、深水等深线（默认 30 m）与四色开关在「海图」页「水深着色（S-52）」可调；颜色来自生成的 `App/Sources/Map/S52Palette.swift`（OpenCPN 数据，GPL，仅个人自用，分发前须替换）。
+- **动态安全等深线（DEPARE03）**：`S57Dataset.depthEdges` 在相邻水深面共享边上输出 `_SE` 线要素（两侧浅 / 深值、是否邻陆），`S57DepthEdge.isSafetyContour` 与图层谓词同一组条件；数据里没有该值的 DEPCNT 时也能画出安全等深线。
+- **水深点（SNDFRM04 部分）**：数值按规则取整 / 保留一位小数（≥31 m 截断取整），深于安全水深用 SNDG1、不深于用 SNDG2。`cacheVersion` 5 → 6，S57Kit 新增 DepthEdgeTests / SoundingLabelTests。
+- 未做（延后 P3）：DIAMOND1 图案、干出水深下划线、低精度圈、孤立危险物符号；DRGARE 缺 DRVAL1 的取法为【待核实】。
+
 ### Added
 - **M_COVR 数据覆盖（P1b-2）**：新增 `S57Coverage`（`CATCOV=1` 有数据面、`CATCOV=2` 无数据洞，射线法判点）；`ChartInfo` 记录覆盖范围，`cacheVersion` 4 → 5（旧图幅启动时自动用已保存的基础图幅与更新重建）；净空计算（UKC）门禁的 `activeChartDatumNote` 与图幅提示改按 M_COVR 判定本船 / 地图中心所在图幅，不再把外包框内的无数据区当成有图。
 - **海图更新文件导入与应用（P1b-1）**：导入 ZIP / 单文件里的 `.001+` 现在会保存到本地并应用（`ChartStore` 用 `S57Cell.applyAll` 按序号依次应用，遇到第一个失败即停）；支持只含更新文件的包并入已有图幅；失败或缺失的更新记入 `unappliedUpdates` 与 `updateNote`，图幅仍可用但继续被净空计算（UKC）门禁拦截；无新进展的更新包不会改动原图幅。DEBUG 新增启动参数 `-debugImportCharts "a.zip;b.001"` 供模拟器验收。
