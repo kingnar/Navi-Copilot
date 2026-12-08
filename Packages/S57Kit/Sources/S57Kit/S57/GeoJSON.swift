@@ -13,6 +13,40 @@ public enum S57GeoJSON {
         return inside
     }
 
+    /// 面的内部点（放面中心符号用）：在最大外环的包围盒中部取几条水平扫描线，求与所有环（含内环）的交点，
+    /// 取其中最宽的「内部线段」的中点——凹形、带洞的面也保证落在面内。
+    public static func interiorPoint(_ rings: [[Coord]]) -> Coord? {
+        let outers = rings.filter { S57Dataset.signedArea($0) > 0 }
+        guard let big = outers.max(by: { abs(S57Dataset.signedArea($0)) < abs(S57Dataset.signedArea($1)) }) ?? rings.first,
+              let lo = big.map(\.lat).min(), let hi = big.map(\.lat).max(), hi > lo else { return nil }
+        // 最大外环本身，加上落在它里面的内环
+        let mine = rings.filter { r in
+            if S57Dataset.signedArea(r) > 0 { return r == big }
+            return r.first.map { contains(big, $0) } ?? false
+        }
+        var best: (w: Double, c: Coord)?
+        for t in [0.5, 0.42, 0.58, 0.35, 0.65] {
+            let y = lo + (hi - lo) * t
+            var xs: [Double] = []
+            for r in mine {
+                var j = r.count - 1
+                for i in r.indices {
+                    let a = r[i], b = r[j]
+                    if (a.lat > y) != (b.lat > y) { xs.append((b.lon - a.lon) * (y - a.lat) / (b.lat - a.lat) + a.lon) }
+                    j = i
+                }
+            }
+            xs.sort()
+            var k = 0
+            while k + 1 < xs.count {
+                let w = xs[k + 1] - xs[k]
+                if best == nil || w > best!.w { best = (w, Coord(lon: (xs[k] + xs[k + 1]) / 2, lat: y)) }
+                k += 2
+            }
+        }
+        return best?.c
+    }
+
     /// 水深点文字（S-52 SNDFRM04 的位数规则，SPEC §9）：先取到 0.1 m；< 31 m 且有小数时显示一位小数，整数不带小数点；
     /// ≥ 31 m 只显示整数部分——**截断而非四舍五入**（35.7 显示 35，不能偏深）。负值（干出高度）带负号。
     public static func soundingLabel(_ d: Double) -> String {
@@ -67,7 +101,14 @@ public enum S57GeoJSON {
             // 面要素：填充色 `ac` 留在面上，边界线型 `lsP/lsW/lsC` 只放在 `_edge` 线要素上（否则线图层会连被屏蔽的边一起描）
             var faceProps = props
             if case .polygon = g { for k in ["lsP", "lsW", "lsC", "lc"] { faceProps[k] = nil } }
+            // 面中心符号：`asym` 是符号名，在面内部点另输出一个点要素（属性 `sym`），面本身不带
+            faceProps["asym"] = nil
             feats.append(["type": "Feature", "properties": faceProps, "geometry": geom])
+            if case .polygon(let rings) = g, case let name as String = props["asym"], let c = interiorPoint(rings) {
+                var p = props; p["sym"] = name; p["asym"] = nil
+                for k in ["ac", "ap", "lsP", "lsW", "lsC", "lc", "lcW"] { p[k] = nil }
+                feats.append(["type": "Feature", "properties": p, "geometry": ["type": "Point", "coordinates": pos(c)]])
+            }
             // 贴着海岸的边（与 LNDARE 共边）对警戒区 / 限制区等区域符号线型不画：NOAA 同视口也不画，且码头一圈会被洋红线缠满。
             let dropShore: Set<String> = ["CTNARE", "PRCARE", "RESARE", "ACHARE", "CBLARE", "PIPARE", "MIPARE", "DMPGRD", "FAIRWY", "TSSLPT", "TSSBND", "TSEZNE", "ISTZNE", "SPLARE", "ICNARE", "OSPARE", "EXEZNE"]
             var bnd = f.boundary
@@ -75,7 +116,7 @@ public enum S57GeoJSON {
                 bnd = zip(bnd, f.boundaryOnShore).filter { !$0.1 }.map(\.0)
             }
             if case .polygon = g, !bnd.isEmpty {
-                var p = props; p["_edge"] = 1; p["ac"] = nil; p["ap"] = nil
+                var p = props; p["_edge"] = 1; p["ac"] = nil; p["ap"] = nil; p["asym"] = nil
                 feats.append(["type": "Feature", "properties": p, "geometry": ["type": "MultiLineString", "coordinates": bnd.map { $0.map(pos) }]])
             }
         }

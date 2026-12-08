@@ -35,6 +35,9 @@
 - **低精度圈 QUAPNT01**：新增 `S57Quality`，QUAPOS 为 2…9 的水下危险物（OBSTRN / WRECKS / UWTROC 点）叠加 QUAPOS01（4，近似）/ QUAPOS02（5，不确定）/ QUAPOS03（7、8，报告）或低精度问号；OpenCPN 的 `LOWACC03` 图集里没有，改用同族 `LOWACC01`。模拟器里已看到 PA 标记。`cacheVersion` 11 → 12，S57Kit 测试 61 → 64。
 - 未做：QUALIN01（线要素边上的 QUAPOS 线型）、QUAPNT01 对灯 / 浮标等其他点要素的应用（OpenCPN 只在 OBSTRN04 / WRECKS02 里调用它）。
 
+### Added（P4g 面中心符号）
+- **面要素的中心符号（P4g）**：`S57GeoJSON.interiorPoint`（多条水平扫描线取最宽内部线段中点，凹形 / 带洞面保证落在面内，3 个单测）；查找表里面要素的 `SY(..)` 与 RESARE02 选出的符号（ENTRES / ACHRES / FSHRES / RESTRN / INFARE / CTYARE / RSRDEF）经新属性 `asym` 在面内部点另输出一个点要素（属性 `sym`），复用现有符号层。Embarcadero 视口（37.8035, -122.4, z15）对 NOAA：Pier 27 旁的粉色限制 / 警戒符号出现并与 NOAA 位置一致。`cacheVersion` 18 → 19。未做：符号随面积缩放或多个大面重复摆放、中心符号的显示类别过滤、RESTRN01 对 ACHARE 的符号选择（仍用查找表自带 SY）。
+
 ### Fixed（P4f 区域符号线不缠海岸）
 - **警戒 / 限制区边线不再沿海岸缠绕（P4f）**：这些区域在码头处挖有陆地内环，边线（MASK=2，合法数据）与 LNDARE 共边，复合线型把码头一圈缠满，NOAA 同视口不画。`S57Feature` 新增 `boundaryOnShore`（与 `boundary` 一一对应、是否与 LNDARE 共边），GeoJSON 对 CTNARE / PRCARE / RESARE / ACHARE / CBLARE / PIPARE / MIPARE / DMPGRD / FAIRWY / TSS 等区域符号类不输出共岸边（只改生成的边线要素，不动 `boundary` 本身与面几何）。`cacheVersion` 17 → 18。Embarcadero 视口（37.8035, -122.4, z15）对 NOAA：码头一圈洋红线消失，PRCARE 圆形符号保留。此规则是按 NOAA 渲染结果反推的启发式，非 S-52 条文。
 

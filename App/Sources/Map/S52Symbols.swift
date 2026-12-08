@@ -145,6 +145,11 @@ enum S52Symbols {
         if table == .symbolized, let c = m.areaColour { x["ac"] = c }
         if let l = m.line { x["lsP"] = l.pattern.rawValue; x["lsW"] = l.width; x["lsC"] = l.colour }
         if table == .symbolized, let a = m.pattern, S52HpglImages.has(pattern: a) { x["ap"] = "AP|" + a }
+        // 面中心符号：SY(..) 直接取；RESARE02 由限制区过程选
+        if table == .symbolized {
+            if m.csp == "RESARE02" { x["asym"] = S57Restrict.resare02(f.attrs).symbol }
+            else if let sy = m.symbol, cells[sy] != nil { x["asym"] = sy }
+        }
         let lcName = m.complexLine
         // RESARE02 默认按「平边界」LS(DASH,2,CHMGD) 绘制（S-52 ECDIS 默认；符号化边界 `S57Restrict.boundary` 留作开关）。
         if m.csp == "RESARE02" { x["lsP"] = "DASH"; x["lsW"] = 2; x["lsC"] = "CHMGD" }
