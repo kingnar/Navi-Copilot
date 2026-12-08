@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### Added
+- **M_COVR 数据覆盖（P1b-2）**：新增 `S57Coverage`（`CATCOV=1` 有数据面、`CATCOV=2` 无数据洞，射线法判点）；`ChartInfo` 记录覆盖范围，`cacheVersion` 4 → 5（旧图幅启动时自动用已保存的基础图幅与更新重建）；净空计算（UKC）门禁的 `activeChartDatumNote` 与图幅提示改按 M_COVR 判定本船 / 地图中心所在图幅，不再把外包框内的无数据区当成有图。
 - **海图更新文件导入与应用（P1b-1）**：导入 ZIP / 单文件里的 `.001+` 现在会保存到本地并应用（`ChartStore` 用 `S57Cell.applyAll` 按序号依次应用，遇到第一个失败即停）；支持只含更新文件的包并入已有图幅；失败或缺失的更新记入 `unappliedUpdates` 与 `updateNote`，图幅仍可用但继续被净空计算（UKC）门禁拦截；无新进展的更新包不会改动原图幅。DEBUG 新增启动参数 `-debugImportCharts "a.zip;b.001"` 供模拟器验收。
 - **S-57 更新应用（P1a）**：`S57Dataset` 拆为两阶段——记录层 `S57Cell`（解析 `.000`、保留原始属性字节与指针）+ 几何组装 `S57Dataset(cell:catalogue:)`；新增 `S57Cell.apply(update:)` / `S57Dataset(base:updates:catalogue:)`，支持 RUIN 插入 / 删除 / 修改、VRPC·SGCC·FFPC·FSPC 指针与坐标操作、ATTF 的 0x7F 删属性；Fail-Closed（UPDN 跳号 / 重复、EDTN 不符、跨图幅、RVER 不连续、悬空引用均整份拒绝并保持原状）。以 7 幅真实 NOAA 图幅回归：基础图幅输出与重构前逐字节一致（黄金 SHA256），更新后要素净增量与原始字节统计一致、环全部闭合。S57Kit 测试 27 → 34。
 - `scripts/gen_s52_tables.py`：从 OpenCPN `chartsymbols.xml`（GPL，个人自用）生成 S-52 调色板与查找表 JSON（默认写 `build/s52/`，不入库；校验必需色名与 DEPARE 条目）。

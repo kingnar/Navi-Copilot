@@ -15,6 +15,8 @@ struct ChartInfo: Codable, Identifiable, Equatable {
     var soundingDatum: Int
     var verticalDatum: Int
     var bbox: [Double]          // w, s, e, n
+    /// M_COVR 数据覆盖范围；nil（图幅没有 M_COVR 或旧缓存）时退回外包框。
+    var coverage: S57Coverage?
     var featureCount: Int
     var contours: [Double]      // 图内存在的 VALDCO（升序）
     var updateFiles: [String]   // 导入包里发现的 .001+ 更新文件名（含已应用与未应用）
@@ -29,6 +31,11 @@ struct ChartInfo: Codable, Identifiable, Equatable {
     /// 重建时进程中断过的图幅：已停用且不再自动重建，防崩溃循环（审核 N-07）。可选字段以兼容旧索引。
     var quarantined: Bool?
 
+    /// 该点是否在图幅数据覆盖内：先看外包框，再看 M_COVR（有则以它为准，避免把框内的无数据区当成有图）。
+    func covers(lat: Double, lon: Double) -> Bool {
+        guard bbox.count == 4, lon >= bbox[0], lon <= bbox[2], lat >= bbox[1], lat <= bbox[3] else { return false }
+        return coverage?.contains(lon: lon, lat: lat) ?? true
+    }
     var hasUnappliedUpdates: Bool { unappliedCount > 0 }
     var unappliedCount: Int { unappliedUpdates?.count ?? updateFiles.count }
 }
@@ -39,7 +46,7 @@ enum ChartImportError: Error { case noCells, badZip, parse(String), tooLarge }
 @Observable
 final class ChartStore {
     static let schema = 1
-    static let cacheVersion = 4
+    static let cacheVersion = 5
     private struct FileModel: Codable { var schemaVersion: Int; var charts: [ChartInfo] }
 
     private(set) var charts: [ChartInfo] = []
@@ -372,7 +379,7 @@ final class ChartStore {
             for u in updates { try u.data.write(to: dir.appending(path: "\(name).\((u.name as NSString).pathExtension)"), options: .atomic) }
             return ChartInfo(id: name, title: m.name.isEmpty ? name : m.name, edition: m.edition, update: m.update, issueDate: m.issueDate,
                              intendedUsage: m.intendedUsage, compilationScale: m.compilationScale, soundingDatum: m.soundingDatum,
-                             verticalDatum: m.verticalDatum, bbox: [w, s, e, n], featureCount: ds.features.count, contours: contours,
+                             verticalDatum: m.verticalDatum, bbox: [w, s, e, n], coverage: S57Coverage(features: ds.features), featureCount: ds.features.count, contours: contours,
                              updateFiles: sortedUpdates(updates).map(\.name) + missingUpdates, unappliedUpdates: unapplied, updateNote: updateNote, incompleteRings: ds.incompleteRings, enabled: enabled, cacheVersion: cacheVersion,
                              note: ds.incompleteRings > 0 ? "\(ds.incompleteRings) 个面环未闭合" : nil)
         }.value

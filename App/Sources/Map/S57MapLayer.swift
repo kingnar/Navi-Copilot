@@ -188,11 +188,7 @@ final class S57MapLayer {
     func chartHint(for mapView: MLNMapView, store: ChartStore?) -> String? {
         guard let store else { return nil }
         let ctr = mapView.centerCoordinate
-        let here = store.charts.filter {
-            $0.enabled && $0.bbox.count == 4 &&
-            ctr.longitude >= $0.bbox[0] && ctr.longitude <= $0.bbox[2] &&
-            ctr.latitude >= $0.bbox[1] && ctr.latitude <= $0.bbox[3]
-        }
+        let here = store.charts.filter { $0.enabled && $0.covers(lat: ctr.latitude, lon: ctr.longitude) }
         guard let top = here.max(by: { $0.intendedUsage < $1.intendedUsage }) else { return nil }
         var parts: [String] = []
         let den = ChartStore.displayScale(zoom: mapView.zoomLevel, lat: ctr.latitude)
