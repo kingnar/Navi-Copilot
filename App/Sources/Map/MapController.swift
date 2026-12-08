@@ -271,6 +271,11 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
 
     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
         savedCamera = (mapView.centerCoordinate, mapView.zoomLevel, mapView.direction)
+        let zb = S57MapLayer.bucket(forZoom: mapView.zoomLevel)
+        if zb != s57Layer.zoomBucket, let style = mapView.style {
+            s57Layer.zoomBucket = zb      // SCAMIN 桶变化：重设图层谓词
+            s57Layer.apply(in: style, store: chartStore, theme: theme, baseStyle: baseStyle)
+        }
         updateChartHint()
         onRegionChange?(mapView.visibleCoordinateBounds)
     }

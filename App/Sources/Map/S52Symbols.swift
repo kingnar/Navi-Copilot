@@ -145,7 +145,10 @@ enum S52Symbols {
         if table == .symbolized, let c = m.areaColour { x["ac"] = c }
         if let l = m.line { x["lsP"] = l.pattern.rawValue; x["lsW"] = l.width; x["lsC"] = l.colour }
         if table == .symbolized, let a = m.pattern, S52HpglImages.has(pattern: a) { x["ap"] = "AP|" + a }
-        if let c = m.complexLine, S52HpglImages.has(line: c) {
+        let lcName = m.complexLine
+        // RESARE02 默认按「平边界」LS(DASH,2,CHMGD) 绘制（S-52 ECDIS 默认；符号化边界 `S57Restrict.boundary` 留作开关）。
+        if m.csp == "RESARE02" { x["lsP"] = "DASH"; x["lsW"] = 2; x["lsC"] = "CHMGD" }
+        if let c = lcName, S52HpglImages.has(line: c) {
             x["lc"] = "LC|" + c
             x["lcW"] = (S52HpglImages.lineHeight(c) ?? 8).rounded(.up) + 1
         }

@@ -23,6 +23,7 @@ final class S57MapLayer {
     private var chartSourceIDs: [String] = []
     private var symbolTheme: ThemeMode?
     private var sectorImages: Set<String> = []
+    var zoomBucket = 0
     func noteSectorImage(_ n: String) { sectorImages.insert(n) }
 
     struct ChartColors {
@@ -310,8 +311,20 @@ final class S57MapLayer {
             dg?.predicate = NSPredicate(format: "sym == nil AND NOT (\(isoCond)) AND class IN %@", ["OBSTRN", "WRECKS", "UWTROC"])
             dg?.circleColor = NSExpression(forConstantValue: UIColor.clear)
             dg?.circleStrokeColor = NSExpression(forConstantValue: c.danger)
+
+            // SCAMIN 门控：要素的 `zb`（最小可见缩放桶）≤ 当前缩放桶才显示；缩放桶变化时由 MapController 重新 apply。
+            // （MapLibre 7.1.0 的 filter 里不能用 ["zoom"]，故用桶 + 重设谓词。）
+            let gated = ["gfill", "gpat", "gSOLD", "gDASH", "gDOTT", "glc", "slcons", "slconsDash", "sym", "iso", "qual", "ptext", "vtext", "labels", "aton", "danger"]
+            let scaleP = NSPredicate(format: "zb <= %d", zoomBucket)
+            for n in gated {
+                guard let layer = style.layer(withIdentifier: "\(sid)-\(n)") as? MLNVectorStyleLayer else { continue }
+                layer.predicate = layer.predicate.map { NSCompoundPredicate(andPredicateWithSubpredicates: [$0, scaleP]) } ?? scaleP
+            }
         }
     }
+
+    /// 当前缩放对应的 SCAMIN 桶（与 `ChartStore.scaminBucket` 的 0 / 10 / 12 / 14 / 16 / 18 一致）。
+    static func bucket(forZoom z: Double) -> Int { [18, 16, 14, 12, 10].first { z >= Double($0) } ?? 0 }
 
     func chartHint(for mapView: MLNMapView, store: ChartStore?) -> String? {
         guard let store else { return nil }

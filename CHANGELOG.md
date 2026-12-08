@@ -35,6 +35,11 @@
 - **低精度圈 QUAPNT01**：新增 `S57Quality`，QUAPOS 为 2…9 的水下危险物（OBSTRN / WRECKS / UWTROC 点）叠加 QUAPOS01（4，近似）/ QUAPOS02（5，不确定）/ QUAPOS03（7、8，报告）或低精度问号；OpenCPN 的 `LOWACC03` 图集里没有，改用同族 `LOWACC01`。模拟器里已看到 PA 标记。`cacheVersion` 11 → 12，S57Kit 测试 61 → 64。
 - 未做：QUALIN01（线要素边上的 QUAPOS 线型）、QUAPNT01 对灯 / 浮标等其他点要素的应用（OpenCPN 只在 OBSTRN04 / WRECKS02 里调用它）。
 
+### Added（P4e RESARE02 与 SCAMIN 门控）
+- **RESARE02 限制区（P4e）**：`S57Restrict.resare02`（S57Kit，纯逻辑，4 个单测）移植 OpenCPN 的限制区符号 / 边界选择（ENTRES / ACHRES / FSHRES / RESTRN / INFARE / CTYARE / RSRDEF 与 RESARE51 / FSHRES51 / CTYARE51 边界）。当前 App 只用其「平边界」输出 `LS(DASH,2,CHMGD)`（S-52 ECDIS 默认），中心符号与符号化边界留作后续。ACHARE 的 RESTRN01 仍只走查找表自带的虚线边。
+- **SCAMIN 门控**：此前只有水深点按 SCAMIN 分桶，其余通用线 / 面 / 点符号一律显示。现在图层谓词追加 `zb <= 当前缩放桶`（MapLibre 7.1.0 的 filter 不支持 `["zoom"]`），缩放桶（0 / 10 / 12 / 14 / 16 / 18）变化时 `MapController` 重设谓词。`cacheVersion` 15 → 17。
+- 未解决：Embarcadero 视口（z15）沿码头与海岸仍有洋红色复合线型缠绕，来自 `PRCARE51`（`zb` = 0，边线贴着海岸），NOAA 同视口没有；待查是否应按 MASK 或显示类别剔除。
+
 ### Changed（P4d SLCONS03 与 AP 对比）
 - **SLCONS 按 SLCONS03 画（P4d）**：海岸建筑面不再填充（此前的半透明灰蓝填充在陆地上叠出暗色块，与 NOAA 不符），边线按 `CONDTN` 1 / 2 或 `WATLEV` 3 / 4 画虚线、其余实线（新图层 `slconsDash`）。Quarry Point 视口（37.8624, -122.4189, z16）对 NOAA：MARSHES1 / RCKLDG01 面图案位置与形状、码头虚线轮廓、渡轮 / 电缆线型一致；灯符号为绿色方块 + 扇形，NOAA 为黑色灯柱 + 绿色扇形，未改。
 
