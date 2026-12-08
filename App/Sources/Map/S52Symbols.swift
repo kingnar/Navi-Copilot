@@ -59,7 +59,7 @@ enum S52Symbols {
         guard let lookup, let m = lookup.match(acronym: f.acronym, attrs: f.attrs) else { return [:] }
         var x: [String: Any] = ["dc": categoryCode(m.displayCategory)]
         // 要素文字（名称等）：只写进有符号或有条件符号的点要素
-        if let t = m.text?.render(f.attrs) { x["lbl"] = t }
+        if let t = m.text?.render(f.attrs) { x["lbl"] = t; if let g = m.text?.group { x["tg"] = g } }
         // 水下危险物的水深值（SNDFRM02）：有 VALSOU 的障碍物 / 礁石 / 沉船
         if ["OBSTRN", "UWTROC", "WRECKS"].contains(f.acronym), let v = S57Hazard.double(f.attrs["VALSOU"]) { x["vlbl"] = S57GeoJSON.soundingLabel(v) }
         if m.csp == "LIGHTS06" || m.csp == "LIGHTS05" {   // OpenCPN 的 LIGHTS05 直接转调 LIGHTS06

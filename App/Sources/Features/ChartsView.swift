@@ -26,6 +26,7 @@ struct ChartsView: View {
                     Picker("显示类别", selection: Binding(get: { store.displayCategory }, set: { store.displayCategory = $0 })) {
                         Text("基本").tag(0); Text("标准").tag(1); Text("全部").tag(2)
                     }.pickerStyle(.segmented)
+                    Toggle("显示全部文字（关闭＝仅重要文字）", isOn: Binding(get: { store.showAllText }, set: { store.showAllText = $0 }))
                     Text("只影响按查找表绘制的要素；手写图层（水深面、陆地、等深线等）不受影响。").font(.caption).foregroundStyle(.secondary)
                 }
                 Section("水深着色（S-52）") {

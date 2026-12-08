@@ -316,9 +316,13 @@ final class S57MapLayer {
             // （MapLibre 7.1.0 的 filter 里不能用 ["zoom"]，故用桶 + 重设谓词。）
             let gated = ["gfill", "gpat", "gSOLD", "gDASH", "gDOTT", "glc", "slcons", "slconsDash", "sym", "iso", "qual", "ptext", "vtext", "labels", "aton", "danger"]
             let scaleP = NSPredicate(format: "zb <= %d AND (dc == nil OR dc <= %d)", zoomBucket, store.displayCategory)
+            let textP = store.showAllText ? nil : NSPredicate(format: "tg == nil OR tg <= 20")
             for n in gated {
                 guard let layer = style.layer(withIdentifier: "\(sid)-\(n)") as? MLNVectorStyleLayer else { continue }
-                layer.predicate = layer.predicate.map { NSCompoundPredicate(andPredicateWithSubpredicates: [$0, scaleP]) } ?? scaleP
+                var parts = [scaleP]
+                if n == "ptext", let textP { parts.append(textP) }
+                if let base = layer.predicate { parts.insert(base, at: 0) }
+                layer.predicate = parts.count == 1 ? parts[0] : NSCompoundPredicate(andPredicateWithSubpredicates: parts)
             }
         }
     }

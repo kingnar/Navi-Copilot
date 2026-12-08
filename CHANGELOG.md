@@ -35,6 +35,10 @@
 - **低精度圈 QUAPNT01**：新增 `S57Quality`，QUAPOS 为 2…9 的水下危险物（OBSTRN / WRECKS / UWTROC 点）叠加 QUAPOS01（4，近似）/ QUAPOS02（5，不确定）/ QUAPOS03（7、8，报告）或低精度问号；OpenCPN 的 `LOWACC03` 图集里没有，改用同族 `LOWACC01`。模拟器里已看到 PA 标记。`cacheVersion` 11 → 12，S57Kit 测试 61 → 64。
 - 未做：QUALIN01（线要素边上的 QUAPOS 线型）、QUAPNT01 对灯 / 浮标等其他点要素的应用（OpenCPN 只在 OBSTRN04 / WRECKS02 里调用它）。
 
+### Added（P4i 文字组开关）
+- **文字组开关（P4i）**：查找表 `TE / TX` 的文字组号经 `tg` 写进点要素；「海图」页「显示类别」里新增「显示全部文字」（默认开）。关闭后点要素名称层只留 `tg ≤ 20` 的文字。【待核实】「重要文字 = 组号 ≤ 20」是按 S-52 文字组表印象设的阈值，未对 PresLib 原文核对；样例数据里出现的组号只有 21（灯浮标名）、26（陆地区域名）、29（泊位名）、31（高程），所以关闭后这批文字都会隐藏。关闭态未在模拟器验证（仅验证默认开态构建与启动）。`cacheVersion` 20 → 21。
+- 未做：手写图层并入查找表（DEPCNT02 / COALNE / DEPARE）与 SNDFRM04 水深点符号化，留待 P4j。
+
 ### Added（P4h RESTRN01 与显示类别）
 - **RESTRN01（P4h）**：`S57Restrict.restrn01`（只按 RESTRN 选符号，移植 RESCSP01，1 个单测）；ACHARE 等面同时有 `SY(..)` 与 `CS(RESTRN01)` 时输出两个中心符号（`asym` / `asym2`）。
 - **S-52 显示类别**：查找表的类别经 `dc`（0 基本 / 1 标准 / 2 其他）写进要素，通用线 / 面 / 点符号层谓词追加 `dc == nil OR dc <= 设定`；「海图」页新增「显示类别」分段（基本 / 标准 / 全部），**默认「全部」**（NOAA ENC Online 对照时码头名称、沼泽 / 岩石图案、警戒圈都显示，选「标准」会让这些消失）。手写图层（水深面、陆地、等深线、码头等）不受影响。`cacheVersion` 19 → 20。
