@@ -64,9 +64,12 @@ public enum S57GeoJSON {
                 }
                 geom = polys.count == 1 ? ["type": "Polygon", "coordinates": polys[0]] : ["type": "MultiPolygon", "coordinates": polys]
             }
-            feats.append(["type": "Feature", "properties": props, "geometry": geom])
+            // 面要素：填充色 `ac` 留在面上，边界线型 `lsP/lsW/lsC` 只放在 `_edge` 线要素上（否则线图层会连被屏蔽的边一起描）
+            var faceProps = props
+            if case .polygon = g { for k in ["lsP", "lsW", "lsC"] { faceProps[k] = nil } }
+            feats.append(["type": "Feature", "properties": faceProps, "geometry": geom])
             if case .polygon = g, !f.boundary.isEmpty {
-                var p = props; p["_edge"] = 1
+                var p = props; p["_edge"] = 1; p["ac"] = nil
                 feats.append(["type": "Feature", "properties": p, "geometry": ["type": "MultiLineString", "coordinates": f.boundary.map { $0.map(pos) }]])
             }
         }

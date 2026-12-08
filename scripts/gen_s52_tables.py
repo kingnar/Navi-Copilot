@@ -7,7 +7,7 @@
 docs/spec/S52_PORTRAYAL_SPEC.md §7 与 THIRD_PARTY_NOTICES.md。
 
 用法：scripts/gen_s52_tables.py <chartsymbols.xml> [输出目录] [--symbols <输出目录> <图集目录>] [--swift <S52Palette.swift 路径>]
-      `--swift`：另外把 App 当前用到的少量色名（SWIFT_TOKENS）写成 Swift 常量表（数值为 S-52 色表条目，来自 OpenCPN 的 RGB 换算）。
+      `--swift`：另外把三个主题的全部色名写成 Swift 常量表（数值为 S-52 色表条目，来自 OpenCPN 的 RGB 换算）。
 输出：colors.json   {调色板: {色名: [r,g,b]}}
       lookups.json  [{id,name,type,table,disp_prio,radar_prio,attrs,instruction,display_cat,viewing_group}]
 只做解析与结构校验，不做业务解释；校验失败返回非零。
@@ -23,7 +23,6 @@ REQUIRED = ["DEPIT", "DEPVS", "DEPMS", "DEPMD", "DEPDW", "DEPSC", "DEPCN", "SNDG
 PALETTES = ["DAY_BRIGHT", "DAY_BLACKBACK", "DAY_WHITEBACK", "DUSK", "NIGHT"]
 # App 主题 → 调色板；Swift 常量表只收这三套与下列色名（P2：水深面 / 等深线 / 水深点 / 陆地与海岸线）。
 SWIFT_THEMES = [("day", "DAY_BRIGHT"), ("dusk", "DUSK"), ("night", "NIGHT")]
-SWIFT_TOKENS = ["DEPIT", "DEPVS", "DEPMS", "DEPMD", "DEPDW", "DEPSC", "DEPCN", "SNDG1", "SNDG2", "LANDA", "LANDF", "CSTLN", "CHBRN", "CHGRD", "CHBLK", "NODTA", "LITRD", "LITGN", "LITYW", "CHMGD", "OUTLW"]
 
 
 def write_swift(colors, path):
@@ -34,18 +33,17 @@ def write_swift(colors, path):
         "import UIKit",
         "",
         "enum S52Palette {",
-        "    /// 色名 → (r, g, b)，每个主题一张表。",
-        "    static func rgb(_ theme: ThemeMode) -> [String: (UInt8, UInt8, UInt8)] {",
-        "        switch theme {",
+        "    /// 色名 → (r, g, b)，每个主题一张表（全部色名；静态常量，只构建一次）。",
     ]
     for name, table in SWIFT_THEMES:
-        lines.append(f"        case .{name}: return [")
-        for t in SWIFT_TOKENS:
+        lines.append(f"    static let {name}: [String: (UInt8, UInt8, UInt8)] = [")
+        for t in sorted(colors["DAY_BRIGHT"]):
             r, g, b = colors[table][t]
-            lines.append(f'            "{t}": ({r}, {g}, {b}),')
-        lines.append("        ]")
+            lines.append(f'        "{t}": ({r}, {g}, {b}),')
+        lines.append("    ]")
     lines += [
-        "        }",
+        "    static func rgb(_ theme: ThemeMode) -> [String: (UInt8, UInt8, UInt8)] {",
+        "        switch theme { case .day: day; case .dusk: dusk; case .night: night }",
         "    }",
         "    static func color(_ token: String, _ theme: ThemeMode) -> UIColor {",
         "        let c = rgb(theme)[token] ?? (255, 0, 255)   // 缺色名用洋红，一眼可见",
@@ -107,13 +105,16 @@ def split_attr(a):
     return [a[:6], a[6:].strip()]
 
 
-def point_lookups(rows):
-    """点要素查找表，按 OpenCPN 的排序：同一物标内属性多者优先，其次保持原序。"""
+def all_lookups(rows):
+    """查找表（点 / 线 / 面），按 OpenCPN 的排序：同一物标内属性多者优先，其次保持原序。
+    点：Paper / Simplified；线：Lines；面：Symbolized / Plain。"""
+    spec = {"paper": ("Point", "Paper"), "simplified": ("Point", "Simplified"),
+            "lines": ("Line", "Lines"), "symbolized": ("Area", "Symbolized"), "plain": ("Area", "Plain")}
     out = {}
-    for tab, key in (("Paper", "paper"), ("Simplified", "simplified")):
+    for key, (typ, tab) in spec.items():
         per = {}
         for r in rows:
-            if r["type"] == "Point" and r["table"].startswith(tab):
+            if r["type"] == typ and r["table"].startswith(tab):
                 per.setdefault(r["name"], []).append(r)
         out[key] = {n: [{"a": [split_attr(a) for a in e["attrs"]], "i": e["instruction"],
                          "c": e["display_cat"], "g": e["viewing_group"]}
@@ -125,7 +126,7 @@ def point_lookups(rows):
 def write_symbols(root, rows, sheets, out_dir):
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "symbols.json").write_text(json.dumps(parse_symbols(root), separators=(",", ":")))
-    (out_dir / "lookups-point.json").write_text(json.dumps(point_lookups(rows), ensure_ascii=False, separators=(",", ":")))
+    (out_dir / "lookups-s52.json").write_text(json.dumps(all_lookups(rows), ensure_ascii=False, separators=(",", ":")))
     for t in ("day", "dusk", "dark"):
         src = sheets / f"rastersymbols-{t}.png"
         if not src.exists():

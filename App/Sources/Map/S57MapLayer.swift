@@ -87,8 +87,10 @@ final class S57MapLayer {
                 // 1. 水深面（DEPARE + DRGARE）与陆地
                 // S-52 SEABED01 依次覆盖：干出(DEPIT) → 0 m 以深(DEPVS) → 浅水等深线(DEPMS) → 安全等深线(DEPMD / 两色时 DEPDW) → 深水等深线(DEPDW)
                 add(fill("it")); add(fill("vs")); add(fill("ms")); add(fill("md")); add(fill("dw")); add(fill("land"))
+                add(fill("gfill"))   // 通用面填充（查找表 AC）
                 // 2. 航道/限制区/锚地与码头面
                 add(fill("slconsFill"))
+                add(line("gSOLD")); add(line("gDASH")); add(line("gDOTT"))   // 通用线 / 面边界（查找表 LS）
                 add(line("edge")); add(line("drgEdge")); add(line("contour")); add(line("safe")); add(line("safeEdge")); add(line("coast"))
                 add(line("slcons")); add(line("fairway")); add(line("restricted")); add(line("bridge"))
 
@@ -201,6 +203,17 @@ final class S57MapLayer {
             f("md")?.fillColor = NSExpression(forConstantValue: pal("DEPMD"))
             f("dw")?.predicate = four ? NSPredicate(format: cond(deepC), depthClasses) : any(NSPredicate(format: cond(sd), depthClasses), drgNil)
             f("dw")?.fillColor = NSExpression(forConstantValue: pal("DEPDW"))
+            if let g = f("gfill") {
+                g.predicate = NSPredicate(format: "ac != nil")
+                g.fillColor = S52Symbols.colourMatch(key: "ac", theme: theme, fallback: .clear)
+            }
+            for (n, pat, dash) in [("gSOLD", "SOLD", [Double]()), ("gDASH", "DASH", [5.0, 3.0]), ("gDOTT", "DOTT", [1.0, 2.0])] {
+                guard let g = l(n) else { continue }
+                g.predicate = NSPredicate(format: "lsP == %@", pat)
+                g.lineColor = S52Symbols.colourMatch(key: "lsC", theme: theme, fallback: pal("CHBLK"))
+                g.lineWidth = NSExpression(format: "lsW * 0.6")
+                if !dash.isEmpty { g.lineDashPattern = NSExpression(forConstantValue: dash) }
+            }
             f("land")?.predicate = NSPredicate(format: "class == 'LNDARE'")
             f("land")?.fillColor = NSExpression(forConstantValue: pal("LANDA"))
             f("slconsFill")?.predicate = NSPredicate(format: "class IN %@", ["SLCONS", "PONTON"])

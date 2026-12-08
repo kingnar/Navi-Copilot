@@ -11,7 +11,7 @@ public struct S52PointLookup: Sendable {
         let c: String       // 显示类别
         let g: String       // 观察组
     }
-    public enum Table: String, Sendable { case paper, simplified }
+    public enum Table: String, Sendable { case paper, simplified, lines, symbolized, plain }
 
     /// 命中结果；`symbol` 来自 `SY(...)`，`csp` 来自 `CS(...)`（条件符号过程，由调用方按名字处理）。
     public struct Match: Sendable, Equatable {
@@ -19,9 +19,19 @@ public struct S52PointLookup: Sendable {
         public let rotationAttr: String?   // `SY(名,ORIENT)` 里的属性名
         public let rotationDeg: Double?    // `SY(名,90)` 里的固定角度
         public let csp: String?
+        public let areaColour: String?      // `AC(色名)`：面填充色
+        public let line: LineStyle?         // `LS(线型,线宽,色名)`：线 / 面边界
         public let text: TextRule?          // `TE(...)` / `TX(...)`：要素文字（名称、流速等）
         public let displayCategory: String
         public let viewingGroup: String
+    }
+
+    /// `LS(SOLD|DASH|DOTT, 线宽, 色名)`；线宽单位为 S-52 的 0.32 mm 像素。
+    public struct LineStyle: Equatable, Sendable {
+        public enum Pattern: String, Sendable { case solid = "SOLD", dash = "DASH", dot = "DOTT" }
+        public let pattern: Pattern
+        public let width: Int
+        public let colour: String
     }
 
     /// 要素文字规则：`TE('%s','OBJNAM',...)` 的格式串与属性，或 `TX(OBJNAM,...)` 的裸属性；`group` 为 S-52 文字组（21 = 名称等）。
@@ -84,7 +94,12 @@ public struct S52PointLookup: Sendable {
         } else if let tx = splitArgs(e.i, "TX"), let a = tx.first {
             text = TextRule(format: "%s", attribute: unquote(a), group: tx.count > 8 ? Int(tx[8]) : nil)
         }
-        return Match(symbol: sy?.first, rotationAttr: rotAttr, rotationDeg: rotDeg, csp: call("CS")?.first, text: text,
+        var ls: LineStyle?
+        if let a = splitArgs(e.i, "LS"), a.count >= 3, let p = LineStyle.Pattern(rawValue: a[0]), let w = Int(a[1]) {
+            ls = LineStyle(pattern: p, width: w, colour: a[2])
+        }
+        return Match(symbol: sy?.first, rotationAttr: rotAttr, rotationDeg: rotDeg, csp: call("CS")?.first,
+                     areaColour: splitArgs(e.i, "AC")?.first, line: ls, text: text,
                      displayCategory: e.c, viewingGroup: e.g)
     }
 

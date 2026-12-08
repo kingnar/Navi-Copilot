@@ -9,7 +9,7 @@ enum S52Symbols {
 
     /// 点要素查找表；资源缺失时为 nil，App 退回圆点。
     static let lookup: S52PointLookup? = {
-        guard let u = Bundle.main.url(forResource: "lookups-point", withExtension: "json", subdirectory: "S52"),
+        guard let u = Bundle.main.url(forResource: "lookups-s52", withExtension: "json", subdirectory: "S52"),
               let d = try? Data(contentsOf: u) else { return nil }
         return try? S52PointLookup(json: d)
     }()
@@ -127,5 +127,30 @@ enum S52Symbols {
             else { arc(S52Palette.color("OUTLW", theme), 4); arc(col, 2) }
             leg(a0, col); leg(a1, col)
         }
+    }
+
+    // MARK: 线 / 面（P4a：只取 `AC` 填充与 `LS` 线型；`AP` / `LC` / `CS` 另议）
+
+    /// 已由手写图层负责的物标，不走通用线 / 面图层（避免重复绘制）。
+    static let handwritten: Set<String> = ["DEPARE", "DRGARE", "LNDARE", "DEPCNT", "COALNE", "SLCONS", "BERTHS", "PONTON", "MORFAC",
+                                           "FAIRWY", "NAVLNE", "RECTRC", "TSSLPT", "TSSBND", "ACHARE", "RESARE", "CTNARE", "BRIDGE", "CBLOHD",
+                                           "M_COVR", "M_QUAL", "M_NSYS", "M_ACCY"]
+
+    static func shapeProperties(for f: S57Feature) -> [String: Any] {
+        guard let lookup, !handwritten.contains(f.acronym) else { return [:] }
+        let table: S52PointLookup.Table
+        switch f.geometry { case .lines?: table = .lines; case .polygon?: table = .symbolized; default: return [:] }
+        guard let m = lookup.match(acronym: f.acronym, attrs: f.attrs, table: table) else { return [:] }
+        var x: [String: Any] = [:]
+        if table == .symbolized, let c = m.areaColour { x["ac"] = c }
+        if let l = m.line { x["lsP"] = l.pattern.rawValue; x["lsW"] = l.width; x["lsC"] = l.colour }
+        return x
+    }
+
+    /// 色名 → 颜色的 MapLibre 匹配表达式（键为要素属性 `key`）。
+    static func colourMatch(key: String, theme: ThemeMode, fallback: UIColor) -> NSExpression {
+        var dict: [NSExpression: NSExpression] = [:]
+        for (t, _) in S52Palette.rgb(theme) { dict[NSExpression(forConstantValue: t)] = NSExpression(forConstantValue: S52Palette.color(t, theme)) }
+        return NSExpression(forMLNMatchingKey: NSExpression(forKeyPath: key), in: dict, default: NSExpression(forConstantValue: fallback))
     }
 }

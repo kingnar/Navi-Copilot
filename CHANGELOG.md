@@ -14,7 +14,7 @@
 - 未做（延后 P3）：DIAMOND1 图案、干出水深下划线、低精度圈、孤立危险物符号；DRGARE 缺 DRVAL1 的取法为【待核实】。
 
 ### Added（P3a 点符号管线）
-- **S-52 点符号（P3a）**：`S52PointLookup`（S57Kit）按 PresLib 规则匹配「物标 + 属性 → 表达指令」（属性多者优先、空值 = 须存在、`?` = 须不存在、列表型逐项一致，解析 `SY(名,旋转)` / `CS(名)`）；`scripts/gen_s52_tables.py --symbols` 生成 `App/Resources/S52/{symbols,lookups-point}.json` 与三张调色板图集；App 按主题裁出符号并补齐画布使枢轴点居中，注册为 MapLibre 图标，新增 `sym` 图层（浮标、立标等点要素），旧圆点只给无符号的要素兜底。`cacheVersion` 6 → 7，S57Kit 测试 42 → 48。
+- **S-52 点符号（P3a）**：`S52PointLookup`（S57Kit）按 PresLib 规则匹配「物标 + 属性 → 表达指令」（属性多者优先、空值 = 须存在、`?` = 须不存在、列表型逐项一致，解析 `SY(名,旋转)` / `CS(名)`）；`scripts/gen_s52_tables.py --symbols` 生成 `App/Resources/S52/{symbols,lookups-s52}.json` 与三张调色板图集；App 按主题裁出符号并补齐画布使枢轴点居中，注册为 MapLibre 图标，新增 `sym` 图层（浮标、立标等点要素），旧圆点只给无符号的要素兜底。`cacheVersion` 6 → 7，S57Kit 测试 42 → 48。
 - 已知缺口（P3b / P3c）：`CS(LIGHTS06)`（灯质符号与扇区）、`CS(OBSTRN04 / WRECKS02)`（危险物与孤立危险物）、SNDFRM 符号、点要素文字标注、显示类别过滤。仍显示圆点的是这些。
 - 修复：个别图集条目（如 ARPSIX01，枢轴缺失）会渲染成 0×0 图，`setImage` 抛 C++ 异常导致启动崩溃，现在跳过。
 
@@ -34,6 +34,10 @@
 - **空间记录属性（P3e）**：`S57Cell` 现在解析节点 / 边的 `ATTV`（原始字节，更新时同要素属性一样合并），`S57Dataset` 把点要素所引用节点上的 `QUAPOS` 并入要素属性（要素记录里已有则不覆盖）。真实样例 11 幅里 9 幅有带 QUAPOS 的点（最多 77 个）；基础图幅与更新后输出的黄金摘要不变（黄金转储排除 `QUAPOS` 行，由新增 `QuaposTests` 单独断言「只并入点要素、取值在 1…11」）。
 - **低精度圈 QUAPNT01**：新增 `S57Quality`，QUAPOS 为 2…9 的水下危险物（OBSTRN / WRECKS / UWTROC 点）叠加 QUAPOS01（4，近似）/ QUAPOS02（5，不确定）/ QUAPOS03（7、8，报告）或低精度问号；OpenCPN 的 `LOWACC03` 图集里没有，改用同族 `LOWACC01`。模拟器里已看到 PA 标记。`cacheVersion` 11 → 12，S57Kit 测试 61 → 64。
 - 未做：QUALIN01（线要素边上的 QUAPOS 线型）、QUAPNT01 对灯 / 浮标等其他点要素的应用（OpenCPN 只在 OBSTRN04 / WRECKS02 里调用它）。
+
+### Added（P4a 通用线 / 面）
+- **查找表驱动的线与面（P4a）**：`scripts/gen_s52_tables.py` 现在一并输出线（Lines）与面（Symbolized / Plain）查找表（文件改名 `App/Resources/S52/lookups-s52.json`，含点 / 线 / 面），`S52PointLookup.Match` 新增 `areaColour`（`AC`）与 `line`（`LS(SOLD|DASH|DOTT,宽,色)`）；`S52Palette` 改为三个主题的**全部**色名（静态常量，只构建一次）。S57 要素经 `S52Symbols.shapeProperties` 写入 `ac` / `lsP` / `lsW` / `lsC`（面的线型只放在 `_edge` 线要素上，填充色只放在面上），App 新增通用面填充层 `gfill` 与三条线层（实线 / 虚线 / 点线，线宽 = lsW × 0.6）；颜色用 `NSExpression(forMLNMatchingKey:)` 按色名映射。已由手写图层负责的物标（DEPARE、LNDARE、DEPCNT、COALNE、SLCONS 系、FAIRWY 系、RESARE 系、BRIDGE / CBLOHD 等）不走通用层。`cacheVersion` 12 → 13。旧金山码头视口对 NOAA ENC Online：建筑群与建成区的棕色填充及轮廓线与之一致。
+- 未做（P4b）：`AP` 面图案（DIAMOND1、MARSHES1、DQUALA11 等）、`LC` 复合线型（RESARE / ACHARE 的符号线、PIPSOL、FERYRT）、`CS` 线 / 面过程（DEPCNT02、SLCONS03、RESTRN01、COALNE 的 CS 分支）、线 / 面物标上的 `SY` 符号与 `TX` 文字、手写图层改查表。
 
 ### Added
 - **M_COVR 数据覆盖（P1b-2）**：新增 `S57Coverage`（`CATCOV=1` 有数据面、`CATCOV=2` 无数据洞，射线法判点）；`ChartInfo` 记录覆盖范围，`cacheVersion` 4 → 5（旧图幅启动时自动用已保存的基础图幅与更新重建）；净空计算（UKC）门禁的 `activeChartDatumNote` 与图幅提示改按 M_COVR 判定本船 / 地图中心所在图幅，不再把外包框内的无数据区当成有图。

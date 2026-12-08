@@ -46,7 +46,7 @@ enum ChartImportError: Error { case noCells, badZip, parse(String), tooLarge }
 @Observable
 final class ChartStore {
     static let schema = 1
-    static let cacheVersion = 12
+    static let cacheVersion = 13
     private struct FileModel: Codable { var schemaVersion: Int; var charts: [ChartInfo] }
 
     private(set) var charts: [ChartInfo] = []
@@ -381,6 +381,7 @@ final class ChartStore {
                 var x: [String: Any] = [:]
                 if case .int(let sc)? = f.attrs["SCAMIN"], sc > 0 { x["zb"] = scaminBucket(sc, lat: lat0) } else { x["zb"] = 0 }
                 if case .point? = f.geometry { for (k, v) in S52Symbols.properties(for: f, depthAreas: depthAreas) { x[k] = v } }
+                else { for (k, v) in S52Symbols.shapeProperties(for: f) { x[k] = v } }
                 return x
             })
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

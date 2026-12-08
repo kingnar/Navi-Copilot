@@ -51,6 +51,16 @@ import Foundation
         let kn = S52PointLookup.TextRule(format: "%4.1lf kn", attribute: "CURVEL", group: 31)
         #expect(kn.render(["CURVEL": .double(2.34)]) == " 2.3 kn")
     }
+    @Test func 线型与面填充指令() throws {
+        let j = #"{"lines":{"DYKCON":[{"a":[],"i":"LS(DASH,2,CHBLK)","c":"Standard","g":"1"}]},"symbolized":{"BUISGL":[{"a":[],"i":"AC(CHBRN);TX(OBJNAM,1,2,2,'15110',0,0,CHBLK,26);LS(SOLD,1,CHBLK)","c":"Standard","g":"2"}]}}"#
+        let l = try S52PointLookup(json: Data(j.utf8))
+        #expect(l.match(acronym: "DYKCON", attrs: [:], table: .lines)?.line == .init(pattern: .dash, width: 2, colour: "CHBLK"))
+        let b = l.match(acronym: "BUISGL", attrs: [:], table: .symbolized)
+        #expect(b?.areaColour == "CHBRN")
+        #expect(b?.line == .init(pattern: .solid, width: 1, colour: "CHBLK"))
+        #expect(b?.text?.attribute == "OBJNAM")
+        #expect(l.match(acronym: "DYKCON", attrs: [:], table: .symbolized) == nil)
+    }
     @Test func 参数切分尊重引号() {
         #expect(S52PointLookup.splitArgs("SY(X);TE('a, b','OBJNAM',2)", "TE") == ["'a, b'", "'OBJNAM'", "2"])
         #expect(S52PointLookup.splitArgs("SY(X)", "TE") == nil)
@@ -60,7 +70,7 @@ import Foundation
     }
     @Test func 真实生成表可解码并命中浮标() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("App/Resources/S52/lookups-point.json")
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("App/Resources/S52/lookups-s52.json")
         guard let data = try? Data(contentsOf: url) else { return }   // 未生成时跳过
         let l = try S52PointLookup(json: data)
         let m = l.match(acronym: "BOYLAT", attrs: ["BOYSHP": .int(2), "CATLAM": .int(3), "COLOUR": .list([3])])
