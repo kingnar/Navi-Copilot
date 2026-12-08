@@ -55,3 +55,5 @@
 - 脚本与模拟器验收避坑（2026-12-08）：macOS 默认 Bash 3.2 中 `$VAR（` 紧跟中文全角括号会被解析为未定义变量，须写 `${VAR}（`；iOS 27 SF Symbols 无 `anchor.circle`（显示空白），须改用通用符号（如 `pin.circle`）；启动新模拟器截屏前须先 `xcrun simctl bootstatus <UDID> -b` 等待开机就绪。
 
 - 回放生命周期（2026-12-08）：回放停止 / 结束 / 断开必须 `resetPipeline()` 清融合与目标库，且融合新鲜度须拒绝负时龄（>1 s 的「未来」时间戳）；否则时基切回本机时钟后，日志时基数据会被当作新鲜。
+- 告警与「无效」呈现（2026-12-08 审核）：告警评估必须由 App 服务（`BerthMonitor`）驱动，不能挂在 SwiftUI 视图 `.task`（离页即停）；输入失效 / 数据过期一律走「数据丢失 / 未评估」，禁止回落到 `.ok` / `.receding`；`Swift Testing` 的 `#expect` 不能包 mutating 调用，先赋给局部变量；`sed -i` 在 macOS 要写 `sed -i ''`；Swift 行内 `//` 注释别写在同行闭合花括号之前。
+- 发布链：`MARKETING_VERSION` 必须随发布更新，`build_ipa.sh <X.Y.Z>` 通过 xcodebuild 变量注入并 `plutil` 自检，否则 IPA 内版本与录制文件头会停在旧版；中转服务鉴权一律 fail-closed。

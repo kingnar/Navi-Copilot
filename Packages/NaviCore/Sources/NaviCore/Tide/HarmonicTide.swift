@@ -63,7 +63,7 @@ public enum TideDatabase {
     }
 }
 
-/// 调和合成。算法与 weather-briefing 的 `HarmonicTideEngine` 一致（Schureman J2000.0 平衡相角 + 交点因子），
+/// 调和合成。算法与 weather-briefing 的 `HarmonicTideEngine` 一致（Schureman 平衡相角，历元取 2000-01-01 00:00 UTC（Unix 946684800，与数据自洽；并非天文学的 J2000.0 TT 12:00） + 交点因子），
 /// 仅移植连续函数 `predictAstronomicalTideCm`；不含其逐时线性插值。
 public enum HarmonicTide {
     private static let j2000Unix = 946_684_800.0
