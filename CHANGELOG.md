@@ -18,6 +18,10 @@
 - 已知缺口（P3b / P3c）：`CS(LIGHTS06)`（灯质符号与扇区）、`CS(OBSTRN04 / WRECKS02)`（危险物与孤立危险物）、SNDFRM 符号、点要素文字标注、显示类别过滤。仍显示圆点的是这些。
 - 修复：个别图集条目（如 ARPSIX01，枢轴缺失）会渲染成 0×0 图，`setImage` 抛 C++ 异常导致启动崩溃，现在跳过。
 
+### Added（P3b 危险物）
+- **水下危险物符号与孤立危险物（P3b）**：新增 `S57Hazard`（S57Kit），转述 OpenCPN `s52cnsy.cpp` 的 `OBSTRN04` / `WRECKS02` 点分支：按 VALSOU / WATLEV / CATWRK / CATOBS 选 DANGER01·51·52·53、OBSTRN01·03·11、UWTROC03·04、WRECKS01·04·05、LNDARE01，并算出比较深度 `dv`；沉船有 VALSOU 时按安全等深线在 DANGER51 / 52 间切换。孤立危险物（UDWHAZ）：候选（EXPSOU ≠ 1 且非干出）写 `iso`，并记录所在 DEPARE / DRGARE 的最大 DRVAL1（`hostD1`，内环用奇偶规则）；渲染时 `dv ≤ 安全等深线 且 hostD1 ≥ 安全等深线` 才画 ISODGR51，安全等深线调整即时生效。`cacheVersion` 7 → 8，S57Kit 测试 48 → 55。
+- 未做：QUAPNT01 低精度圈、水深值文字（SNDFRM02）、线 / 面危险物（DOTT / DASH 线型）、UDWHAZ 对线状深度对象 `DRVAL2 < 安全等深线` 的判定（OpenCPN 取法依赖空间查询）；EXPSOU=1 的危险物不会晋升孤立危险物。旧金山湾样例里候选点的 `hostD1` 都不到 10 m，故未在模拟器里直接看到 ISODGR51，只由单测与数据检查覆盖。
+
 ### Added
 - **M_COVR 数据覆盖（P1b-2）**：新增 `S57Coverage`（`CATCOV=1` 有数据面、`CATCOV=2` 无数据洞，射线法判点）；`ChartInfo` 记录覆盖范围，`cacheVersion` 4 → 5（旧图幅启动时自动用已保存的基础图幅与更新重建）；净空计算（UKC）门禁的 `activeChartDatumNote` 与图幅提示改按 M_COVR 判定本船 / 地图中心所在图幅，不再把外包框内的无数据区当成有图。
 - **海图更新文件导入与应用（P1b-1）**：导入 ZIP / 单文件里的 `.001+` 现在会保存到本地并应用（`ChartStore` 用 `S57Cell.applyAll` 按序号依次应用，遇到第一个失败即停）；支持只含更新文件的包并入已有图幅；失败或缺失的更新记入 `unappliedUpdates` 与 `updateNote`，图幅仍可用但继续被净空计算（UKC）门禁拦截；无新进展的更新包不会改动原图幅。DEBUG 新增启动参数 `-debugImportCharts "a.zip;b.001"` 供模拟器验收。

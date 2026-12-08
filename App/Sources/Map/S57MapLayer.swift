@@ -119,6 +119,13 @@ final class S57MapLayer {
                 sym.iconRotationAlignment = NSExpression(forConstantValue: "map")
                 sym.predicate = NSPredicate(format: "sym != nil")
                 add(sym)
+                // 孤立危险物（UDWHAZ）：深度 ≤ 安全等深线、且所在水深面 DRVAL1 ≥ 安全等深线的水下危险物，画 ISODGR51
+                let iso = MLNSymbolStyleLayer(identifier: "\(sid)-iso", source: src)
+                iso.minimumZoomLevel = 9
+                iso.iconImageName = NSExpression(forConstantValue: "ISODGR51")
+                iso.iconAllowsOverlap = NSExpression(forConstantValue: true)
+                iso.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+                add(iso)
 
                 let aton = MLNCircleStyleLayer(identifier: "\(sid)-aton", source: src)
                 aton.minimumZoomLevel = 10
@@ -215,13 +222,20 @@ final class S57MapLayer {
                 lbl.textHaloWidth = NSExpression(forConstantValue: 1.2)
                 lbl.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: -1.1)))
             }
+            let isoCond = "iso == 1 AND dv <= \(sd) AND hostD1 >= \(sd)"
+            if let sy = style.layer(withIdentifier: "\(sid)-sym") as? MLNSymbolStyleLayer {
+                sy.predicate = NSPredicate(format: "sym != nil AND NOT (\(isoCond))")
+                // 沉船有 VALSOU 时：浅于安全等深线用 DANGER51，否则 DANGER52（OpenCPN WRECKS02 的取法）
+                sy.iconImageName = NSExpression(format: "TERNARY(symS != nil AND VALSOU != nil AND VALSOU < %f, symS, sym)", sd)
+            }
+            (style.layer(withIdentifier: "\(sid)-iso") as? MLNSymbolStyleLayer)?.predicate = NSPredicate(format: isoCond)
             if let at = style.layer(withIdentifier: "\(sid)-aton") as? MLNCircleStyleLayer {
                 at.predicate = NSPredicate(format: "sym == nil AND class IN %@", ["LIGHTS", "BOYLAT", "BOYCAR", "BOYISD", "BOYSAW", "BOYSPP", "BCNLAT", "BCNCAR", "BCNISD", "BCNSAW", "BCNSPP", "MORFAC"])
                 at.circleColor = NSExpression(forConstantValue: c.aton)
                 at.circleStrokeColor = NSExpression(forConstantValue: pal("DEPDW"))
             }
             let dg = style.layer(withIdentifier: "\(sid)-danger") as? MLNCircleStyleLayer
-            dg?.predicate = NSPredicate(format: "sym == nil AND class IN %@", ["OBSTRN", "WRECKS", "UWTROC"])
+            dg?.predicate = NSPredicate(format: "sym == nil AND NOT (\(isoCond)) AND class IN %@", ["OBSTRN", "WRECKS", "UWTROC"])
             dg?.circleColor = NSExpression(forConstantValue: UIColor.clear)
             dg?.circleStrokeColor = NSExpression(forConstantValue: c.danger)
         }

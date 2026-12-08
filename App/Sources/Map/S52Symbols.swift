@@ -53,9 +53,22 @@ enum S52Symbols {
     }
 
     /// 点要素的符号名与旋转角（写进 GeoJSON 的 `sym` / `symRot`）。查不到符号时返回空，调用方保留圆点兜底。
-    static func properties(for f: S57Feature) -> [String: Any] {
-        guard let lookup, let m = lookup.match(acronym: f.acronym, attrs: f.attrs), let s = m.symbol, cells[s] != nil else { return [:] }
-        var x: [String: Any] = ["sym": s]
+    /// 水下危险物（`CS(OBSTRN04 / WRECKS02)`）另写 `dv`（比较深度）、`iso`（孤立危险物候选）与 `hostD1`（所在水深面最大 DRVAL1），
+    /// 最后与安全等深线的比较由图层谓词在渲染时完成（安全等深线可随时调整）。
+    static func properties(for f: S57Feature, depthAreas: [S57Hazard.DepthArea]) -> [String: Any] {
+        guard let lookup, let m = lookup.match(acronym: f.acronym, attrs: f.attrs) else { return [:] }
+        var x: [String: Any] = [:]
+        if let csp = m.csp, let r = S57Hazard.evaluate(acronym: f.acronym, csp: csp, attrs: f.attrs) {
+            if let s = r.symbol, cells[s] != nil { x["sym"] = s }
+            if let s = r.shallowSymbol, cells[s] != nil { x["symS"] = s }
+            if let dv = r.depthValue { x["dv"] = dv }
+            if r.isolatedCandidate, case .point(let c)? = f.geometry, let h = S57Hazard.hostDepth(at: c, in: depthAreas) {
+                x["iso"] = 1; x["hostD1"] = h
+            }
+            return x
+        }
+        guard let s = m.symbol, cells[s] != nil else { return [:] }
+        x["sym"] = s
         if let d = m.rotationDeg { x["symRot"] = d }
         else if let a = m.rotationAttr {
             switch f.attrs[a] { case .double(let d)?: x["symRot"] = d; case .int(let i)?: x["symRot"] = Double(i); default: break }
