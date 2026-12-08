@@ -30,6 +30,16 @@ class BadRequest(ValueError):
     pass
 
 
+def lon_span_deg(lons: list[float]) -> float:
+    """计算经度集合在 [-180, 180] 圆周上的最小覆盖弧度（支持跨 180° 日界线）。"""
+    if len(lons) <= 1:
+        return 0.0
+    s = sorted(lons)
+    max_gap = max(s[i + 1] - s[i] for i in range(len(s) - 1))
+    wrap_gap = (s[0] + 360.0) - s[-1]
+    return 360.0 - max(max_gap, wrap_gap)
+
+
 def parse_points(lat: str, lon: str, t: str, now: float | None = None) -> list[tuple[float, float, float]]:
     """把逗号分隔的查询参数解析为 [(lat, lon, unix秒)]。t 允许只给一个值（对所有点生效）。"""
     now = time.time() if now is None else now
@@ -54,7 +64,7 @@ def parse_points(lat: str, lon: str, t: str, now: float | None = None) -> list[t
         if not (now - MAX_BEHIND_S <= c <= now + MAX_AHEAD_S):
             raise BadRequest("时间超出可查范围（过去 1 天到未来 6 天）")
         out.append((a, b, c))
-    if max(a for a, _, _ in out) - min(a for a, _, _ in out) > MAX_SPAN_DEG or max(b for _, b, _ in out) - min(b for _, b, _ in out) > MAX_SPAN_DEG:
+    if max(a for a, _, _ in out) - min(a for a, _, _ in out) > MAX_SPAN_DEG or lon_span_deg([b for _, b, _ in out]) > MAX_SPAN_DEG:
         raise BadRequest(f"请求范围过大（经纬度跨度须 ≤ {MAX_SPAN_DEG}°）")
     if len({c for _, _, c in out}) > MAX_SLICES:
         raise BadRequest(f"时间片过多（≤ {MAX_SLICES}）")
@@ -111,6 +121,13 @@ class RateLimiter:
         self.max_keys = max_keys
         self.hits: dict[str, list[float]] = {}
         self._lock = threading.Lock()
+
+    def is_blocked(self, key: str = "", now: float | None = None) -> bool:
+        now = time.time() if now is None else now
+        with self._lock:
+            h = [x for x in self.hits.get(key, []) if now - x < 60]
+            self.hits[key] = h
+            return len(h) >= self.per_minute
 
     def allow(self, key: str = "", now: float | None = None) -> bool:
         now = time.time() if now is None else now

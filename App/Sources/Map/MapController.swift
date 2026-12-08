@@ -29,8 +29,9 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     private var tapRecognizer: UITapGestureRecognizer?
     private var tickCount = 0
     private var styleReady = false
-    private var pendingTiles: [(spec: TileSourceSpec, tiles: ResolvedTiles)] = []
+    private var pendingTiles: [(spec: TileSourceSpec, tiles: ResolvedTiles, isBase: Bool)] = []
     private var tileLayerIDs: [String] = []
+    private var savedCamera: (center: CLLocationCoordinate2D, zoom: Double, direction: Double)?
     private var thermalObserver: NSObjectProtocol?
     private var isThermalThrottled = false
 
@@ -84,6 +85,9 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         detach()   // 重建地图（如 iPad 分栏切换）时先作废旧的 Timer / DisplayLink / 手势，避免节拍翻倍（审核 N-58）
         mapView = map
         map.delegate = self
+        if let cam = savedCamera {
+            map.setCenter(cam.center, zoomLevel: cam.zoom, direction: cam.direction, animated: false)
+        }
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         map.addGestureRecognizer(tap)
         tapRecognizer = tap
@@ -99,6 +103,10 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     }
 
     func detach() {
+        if let m = mapView {
+            savedCamera = (m.centerCoordinate, m.zoomLevel, m.direction)
+        }
+        styleTask?.cancel(); styleTask = nil
         timer?.invalidate(); timer = nil
         link?.invalidate(); link = nil
         if let o = thermalObserver { NotificationCenter.default.removeObserver(o); thermalObserver = nil }
@@ -207,9 +215,12 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         #endif
         anchorID = style.layers.last?.identifier ?? "background"
         s57Layer.resetSignature()
+        let rba = MLNBackgroundStyleLayer(identifier: "raster-base-anchor")
+        rba.backgroundOpacity = NSExpression(forConstantValue: 0)
+        if let a = style.layer(withIdentifier: anchorID) { style.insertLayer(rba, above: a) } else { style.addLayer(rba) }
         let ca = MLNBackgroundStyleLayer(identifier: "s57-anchor")
         ca.backgroundOpacity = NSExpression(forConstantValue: 0)
-        if let a = style.layer(withIdentifier: anchorID) { style.insertLayer(ca, above: a) } else { style.addLayer(ca) }
+        style.insertLayer(ca, above: rba)
         anchorID = "s57-anchor"
 
         let wx = MLNShapeSource(identifier: "wx", shape: nil, options: nil)
@@ -246,6 +257,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     }
 
     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
+        savedCamera = (mapView.centerCoordinate, mapView.zoomLevel, mapView.direction)
         updateChartHint()
         onRegionChange?(mapView.visibleCoordinateBounds)
     }
@@ -267,7 +279,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         chartHint?(s57Layer.chartHint(for: m, store: chartStore))
     }
 
-    func setTileLayers(_ l: [(spec: TileSourceSpec, tiles: ResolvedTiles)]) { pendingTiles = l; applyTiles() }
+    func setTileLayers(_ l: [(spec: TileSourceSpec, tiles: ResolvedTiles, isBase: Bool)]) { pendingTiles = l; applyTiles() }
 
     private func applyTiles() {
         guard styleReady, let style = mapView?.style else { return }
@@ -276,8 +288,9 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
             if let src = style.source(withIdentifier: "tile-\(id)") { style.removeSource(src) }
         }
         tileLayerIDs = []
-        var below: MLNStyleLayer? = style.layer(withIdentifier: anchorID)
-        for (spec, resolved) in pendingTiles {
+        var baseAnchor: MLNStyleLayer? = style.layer(withIdentifier: "raster-base-anchor")
+        var overlayAnchor: MLNStyleLayer? = style.layer(withIdentifier: anchorID)
+        for (spec, resolved, isBase) in pendingTiles {
             var tiles = resolved
             if spec.projection != .webMercator {
                 TileInterceptor.register(id: spec.id, .init(urls: resolved.urls, tms: resolved.tms, projection: spec.projection,
@@ -292,8 +305,15 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
             style.addSource(src)
             let layer = MLNRasterStyleLayer(identifier: "tile-\(spec.id)", source: src)
             layer.rasterOpacity = NSExpression(forConstantValue: spec.opacity)
-            if let b = below { style.insertLayer(layer, above: b) } else { style.addLayer(layer) }
-            below = layer
+            if isBase {
+                if let b = baseAnchor { style.insertLayer(layer, above: b) }
+                else if let s57 = style.layer(withIdentifier: anchorID) { style.insertLayer(layer, below: s57) }
+                else { style.addLayer(layer) }
+                baseAnchor = layer
+            } else {
+                if let b = overlayAnchor { style.insertLayer(layer, above: b) } else { style.addLayer(layer) }
+                overlayAnchor = layer
+            }
             tileLayerIDs.append(spec.id)
         }
         applyTheme()

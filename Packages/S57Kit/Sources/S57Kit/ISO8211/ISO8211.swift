@@ -109,20 +109,31 @@ public struct ISOFieldDef: Sendable {
     public func decode(_ data: [UInt8], textLevel: Int = 0) -> [[ISOValue]] {
         var rows: [[ISOValue]] = []
         var pos = 0
+        var allowOneEmptyTrailingText = false
         guard !formats.isEmpty else { return rows }
         repeat {
             var row: [ISOValue] = []
             let rowStart = pos
             for f in formats {
-                guard pos < data.count || { if case .text(nil) = f { return true } else { return false } }() else { return rows + (row.isEmpty ? [] : [row]) }
+                let isTextNil: Bool = { if case .text(nil) = f { return true } else { return false } }()
+                guard pos < data.count || (isTextNil && allowOneEmptyTrailingText) else {
+                    return rows + (row.isEmpty ? [] : [row])
+                }
+                if pos >= data.count {
+                    allowOneEmptyTrailingText = false
+                    row.append(.bytes([]))
+                    continue
+                }
+                allowOneEmptyTrailingText = false
                 switch f {
                 case .text(let w):
                     if let w {
                         guard w >= 0, w <= data.count - pos else { return rows + (row.isEmpty ? [] : [row]) }
                         row.append(.bytes(Array(data[pos..<pos + w]))); pos += w
                     } else {
-                        let (s, next) = Self.readDelimited(data, from: pos, wide: textLevel == 2)
+                        let (s, next, hitDelimiter) = Self.readDelimited(data, from: pos, wide: textLevel == 2)
                         row.append(.bytes(s)); pos = next
+                        allowOneEmptyTrailingText = hitDelimiter && (pos == data.count)
                     }
                 case .bits(let n):
                     let w = n / 8
@@ -147,19 +158,19 @@ public struct ISOFieldDef: Sendable {
         return rows
     }
 
-    /// 读到单元分隔符 0x1F（UCS-2 时为偶数偏移上的 1F 00）；没有分隔符则读到末尾。返回内容与下一个位置。
-    static func readDelimited(_ d: [UInt8], from p: Int, wide: Bool) -> ([UInt8], Int) {
+    /// 读到单元分隔符 0x1F（UCS-2 时为偶数偏移上的 1F 00）；没有分隔符则读到末尾。返回内容、下一个位置及是否命中分隔符。
+    static func readDelimited(_ d: [UInt8], from p: Int, wide: Bool) -> ([UInt8], Int, Bool) {
         if wide {
             var i = p
             while i + 1 < d.count {
-                if d[i] == 0x1F && d[i + 1] == 0 { return (Array(d[p..<i]), i + 2) }
+                if d[i] == 0x1F && d[i + 1] == 0 { return (Array(d[p..<i]), i + 2, true) }
                 i += 2
             }
-            return (Array(d[p..<min(d.count, d.count - (d.count - p) % 2)]), d.count)
+            return (Array(d[p..<min(d.count, d.count - (d.count - p) % 2)]), d.count, false)
         }
         var i = p
-        while i < d.count { if d[i] == 0x1F { return (Array(d[p..<i]), i + 1) }; i += 1 }
-        return (Array(d[p...]), d.count)
+        while i < d.count { if d[i] == 0x1F { return (Array(d[p..<i]), i + 1, true) }; i += 1 }
+        return (Array(d[p...]), d.count, false)
     }
 }
 

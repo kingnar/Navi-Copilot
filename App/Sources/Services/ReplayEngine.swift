@@ -176,11 +176,24 @@ final class ReplayEngine {
                 return
             }
             owed += step.sleep
-            // 小于 4 ms 的间隔累积后再睡，避免数百行 / 秒的高倍速下每行都挂起一次
+            // 小于 4 ms 的间隔累积后再睡，避免数百行 / 秒的高倍速下每行都挂起一次；长间隔睡眠中同步推进仿真时钟以真实呈现过期
             if owed >= 0.004 {
                 let wait = owed; owed = 0
-                try? await Task.sleep(for: .seconds(wait))
-                if Task.isCancelled || gen != generation { return }
+                let targetSim = lines[step.index].monotonic
+                let startSim = simulatedTime
+                if wait > 0.12, targetSim > startSim + 0.2 {
+                    let steps = max(2, Int(ceil(wait / 0.1)))
+                    let dtWall = wait / Double(steps)
+                    let dtSim = (targetSim - startSim) / Double(steps)
+                    for k in 1...steps {
+                        try? await Task.sleep(for: .seconds(dtWall))
+                        if Task.isCancelled || gen != generation { return }
+                        simulatedTime = startSim + dtSim * Double(k)
+                    }
+                } else {
+                    try? await Task.sleep(for: .seconds(wait))
+                    if Task.isCancelled || gen != generation { return }
+                }
             }
             cursor.advance()
             deliver(step.index)

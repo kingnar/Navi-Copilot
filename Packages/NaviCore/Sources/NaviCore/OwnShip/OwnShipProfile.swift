@@ -94,6 +94,8 @@ public enum OwnShipProfile {
         if dimsMode == .manual {
             dims = manualDims
             dimsSource = .manual
+            let bad = sanity(dims: dims, draught: nil)
+            if !bad.isEmpty { issues += bad.map { "手填尺寸可疑：\($0)，未采用" } }
         } else {
             if !tryPickDims(live, .ais) {
                 _ = tryPickDims(record?.aisStatic, .cached)
@@ -132,17 +134,29 @@ public enum OwnShipProfile {
         }
 
         if draughtMode == .manual {
-            draught = manualDraught
-            draughtSource = .manual
+            let bad = sanity(dims: nil, draught: manualDraught)
+            if bad.isEmpty {
+                draught = manualDraught
+                draughtSource = .manual
+            } else {
+                draught = nil
+                draughtSource = .default
+            }
         } else {
             if !tryPickDraught(live?.draughtMetres, .ais) {
                 if !tryPickDraught(record?.manualDraughtOverride, .manual) {
-                    _ = tryPickDraught(record?.aisStatic.draughtMetres, .cached)
+                    if !tryPickDraught(record?.aisStatic.draughtMetres, .cached) {
+                        if !manualDraughtSet || sanity(dims: nil, draught: manualDraught).isEmpty == false {
+                            draught = nil
+                            draughtSource = .default
+                        }
+                    }
                 }
             }
         }
 
-        let effectiveDims: ShipDimensions? = (dimsSource == .default && !allowDemoDefault) ? nil : dims
+        let manualBad = (dimsSource == .manual && !sanity(dims: dims, draught: nil).isEmpty)
+        let effectiveDims: ShipDimensions? = ((dimsSource == .default && !allowDemoDefault) || manualBad || !dims.isValid) ? nil : dims
         return Resolved(
             dims: dims,
             effectiveDims: effectiveDims,

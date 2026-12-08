@@ -75,3 +75,20 @@ def test_token_check():
     assert oc.check_token(None, None, allow_anon=True) and oc.check_token("", "x", allow_anon=True)
     assert oc.check_token("s3cret", "s3cret")
     assert not oc.check_token("s3cret", None) and not oc.check_token("s3cret", "") and not oc.check_token("s3cret", "wrong")
+
+
+def test_parse_points_across_dateline():
+    p = oc.parse_points("30.0,30.0", "179.0,-179.0", str(NOW), now=NOW)
+    assert len(p) == 2 and abs(oc.lon_span_deg([179.0, -179.0]) - 2.0) < 1e-6
+
+
+def test_ratelimiter_is_blocked_and_xff_trust():
+    import app as relay_app
+    from types import SimpleNamespace
+    rl = oc.RateLimiter(2)
+    assert not rl.is_blocked("x", now=0)
+    assert rl.allow("x", now=0) and rl.allow("x", now=1) and rl.is_blocked("x", now=2)
+    untrusted_req = SimpleNamespace(client=SimpleNamespace(host="203.0.113.9"), headers={"x-forwarded-for": "1.2.3.4"})
+    trusted_req = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"), headers={"x-forwarded-for": "1.2.3.4, 5.6.7.8"})
+    assert relay_app._client_ip(untrusted_req) == "203.0.113.9"
+    assert relay_app._client_ip(trusted_req) == "5.6.7.8"

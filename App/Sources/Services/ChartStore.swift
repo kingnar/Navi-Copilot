@@ -61,15 +61,21 @@ final class ChartStore {
                 if f.schemaVersion > Self.schema { readOnly = true; note = "海图库来自更新版本，只读" }
             } catch { readOnly = true; note = "海图库无法读取，已保护为只读（原文件未改动）" }
         }
-        // 上次重建中途进程消失（崩溃 / 被杀）：标记 marker 里的图幅为隔离态，不再自动重建（审核 N-07，防崩溃循环）
+        // 清理异常中断遗留的临时目录
+        if let leftovers = try? FileManager.default.contentsOfDirectory(at: Self.dir, includingPropertiesForKeys: nil) {
+            for u in leftovers where u.lastPathComponent.hasPrefix(".import-") || u.lastPathComponent.hasPrefix(".rebuild-") {
+                try? FileManager.default.removeItem(at: u)
+            }
+        }
+        // 上次重建中途进程消失（崩溃 / 被杀）：仅当仍未升级到当前 cacheVersion 时隔离（避免已落盘后删 marker 前被杀误隔离，#15）
         if let id = (try? String(contentsOf: rebuildMarker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty {
-            if let i = charts.firstIndex(where: { $0.id == id }) {
+            if let i = charts.firstIndex(where: { $0.id == id }), charts[i].cacheVersion != Self.cacheVersion {
                 charts[i].quarantined = true; charts[i].enabled = false
                 charts[i].note = "上次重建该图幅时程序中断，已停用；请删除后重新导入"
                 note = "海图 \(id) 上次重建中断，已停用以避免反复崩溃"
+                if !readOnly { save() }
             }
             try? FileManager.default.removeItem(at: rebuildMarker)
-            if !readOnly { save() }
         }
         // 解析器升级后缓存过期：用保留的原始 .000 重建（串行，逐个写 marker）
         let stale = charts.filter { $0.cacheVersion != Self.cacheVersion && $0.quarantined != true }
@@ -171,9 +177,11 @@ final class ChartStore {
 
     /// 新版次是否低于已有版次（EDTN 优先，其次 UPDN）。无法解析为整数时不拦截。
     nonisolated static func isDowngrade(new: ChartInfo, old: ChartInfo) -> Bool {
-        guard let ne = Int(new.edition), let oe = Int(old.edition) else { return false }
+        guard let ne = Int(new.edition.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let oe = Int(old.edition.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
         if ne != oe { return ne < oe }
-        guard let nu = Int(new.update), let ou = Int(old.update) else { return false }
+        guard let nu = Int(new.update.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let ou = Int(old.update.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
         return nu < ou
     }
 
@@ -186,8 +194,23 @@ final class ChartStore {
         // 重建前写 marker：若解析中进程崩溃，下次启动据此隔离该图幅而不是反复崩溃
         try? FileManager.default.createDirectory(at: Self.dir, withIntermediateDirectories: true)
         try? old.id.write(to: rebuildMarker, atomically: true, encoding: .utf8)
-        if let n = try? await Self.build(name: old.id, data: data, updates: old.updateFiles, dir: Self.dir, enabled: old.enabled), let j = charts.firstIndex(where: { $0.id == id }) {
-            charts[j] = n; save()
+        let tmp = Self.dir.appending(path: ".rebuild-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        do {
+            let n = try await Self.build(name: old.id, data: data, updates: old.updateFiles, dir: tmp, enabled: old.enabled)
+            for ext in ["geojson", "000"] {
+                let dst = Self.dir.appending(path: "\(n.id).\(ext)")
+                try? FileManager.default.removeItem(at: dst)
+                try FileManager.default.moveItem(at: tmp.appending(path: "\(n.id).\(ext)"), to: dst)
+            }
+            if let j = charts.firstIndex(where: { $0.id == id }) { charts[j] = n; save() }
+        } catch {
+            // 非崩溃的解析失败也须标隔离，防止每次启动重复拉起后台重建（#15）
+            if let j = charts.firstIndex(where: { $0.id == id }) {
+                charts[j].quarantined = true; charts[j].enabled = false
+                charts[j].note = "重建失败（已停用）：\(error.localizedDescription)"
+                save()
+            }
         }
         try? FileManager.default.removeItem(at: rebuildMarker)
     }
@@ -224,7 +247,7 @@ final class ChartStore {
                 case .point(let c)?: grow(c)
                 case .soundings(let p)?: p.forEach { grow($0.0) }
                 case .lines(let ls)?: ls.forEach { $0.forEach(grow) }
-                case .polygon(let rs)?: rs.first?.forEach(grow)
+                case .polygon(let rs)?: rs.forEach { $0.forEach(grow) }
                 case nil: break
                 }
             }

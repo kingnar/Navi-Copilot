@@ -6,8 +6,8 @@ cd "$(dirname "$0")/.."
 VER="${1:-}"
 [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "[build_ipa] 用法：scripts/build_ipa.sh <X.Y.Z>（版本号必填）" >&2; exit 2; }
 # build 号取 project.yml 当前值（发版时与版本号一起改）
-BUILD_NO="$(awk '/CURRENT_PROJECT_VERSION:/{print $2; exit}' App/project.yml)"
-[[ -n "$BUILD_NO" ]] || { echo "[build_ipa] 读不到 CURRENT_PROJECT_VERSION" >&2; exit 2; }
+BUILD_NO="$(sed -n 's/^[[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*["'\'']*\([0-9][0-9]*\)["'\'']*.*/\1/p' App/project.yml | head -n1)"
+[[ "$BUILD_NO" =~ ^[0-9]+$ ]] || { echo "[build_ipa] 读不到有效的 CURRENT_PROJECT_VERSION" >&2; exit 2; }
 ARCHIVE=build/NaviCopilot.xcarchive
 STAGE=build/ipa
 OUT="build/NaviCopilot-${VER}.ipa"

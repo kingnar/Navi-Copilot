@@ -343,6 +343,7 @@ public struct OwnShipFusion: Sendable {
         vf.tauSeconds = config.velocitySmoothingTau
         let res = vf.update(sogKnots: sogKnots, cogDeg: cogTrue, at: t)
         velocityFilters[origin] = vf
+        guard res.sogKnots != nil else { return }
         put(&velocities, origin, Velocity(sogKnots: res.sogKnots, cogTrue: res.cogDeg), t, source)
     }
 

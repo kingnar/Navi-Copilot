@@ -159,9 +159,13 @@ struct ContentView: View {
                     .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                 }
                 if let n = model.anchorNote {
-                    Label(n, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption.bold()).foregroundStyle(.black)
-                        .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.yellow, in: RoundedRectangle(cornerRadius: 8))
+                    HStack {
+                        Label(n, systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption.bold())
+                        Spacer()
+                        Button { model.anchorNote = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
+                    }
+                    .foregroundStyle(.black).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.yellow, in: RoundedRectangle(cornerRadius: 8))
                 }
                 if model.anchorWatch.active {
                     HStack(spacing: 8) {
@@ -174,7 +178,7 @@ struct ContentView: View {
                     .buttonStyle(.bordered).controlSize(.mini)
                     .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                 }
-                if let aw = model.anchorStatus, aw.dragging {
+                if !model.replaying, let aw = model.anchorStatus, aw.dragging {
                     Button { alarm.acknowledgeAnchor() } label: {
                         Label(String(format: "走锚警告！距锚位 %.0f m（BRG %.0f°）%@", aw.distanceMeters, aw.bearingToAnchorDeg, alarm.anchorAcknowledged ? " · 已确认静音" : " · 点此确认静音"), systemImage: "exclamationmark.octagon.fill")
                             .font(.caption.bold()).frame(maxWidth: .infinity, alignment: .leading)
@@ -330,7 +334,8 @@ struct ContentView: View {
             if let w = model.stwKnots { line("STW", Fmt.speed(w, settings.speed)) }
             if let dep = model.bridgeDepthMeters { line("测深*", String(format: "%.1f m", dep)) }   // * 参考面取决于 DPT（含偏移）/ DBT（换能器下），见监视页
             if let sig = model.gnssSigmaMeters { line("σ", String(format: "%.1f m", sig)) }
-            if let c = coordinator.cursorCoord, let pos = s.position?.value {
+            if let c = coordinator.cursorCoord, let pr = s.position, pr.fresh {
+                let pos = pr.value
                 let res = ManoeuvringAids.eblVrm(fromLat: pos.latitude, fromLon: pos.longitude, toLat: c.lat, toLon: c.lon)
                 Text(String(format: "点 %03.0f° / %.2f nm", res.bearingDeg, res.distanceMeters / Units.metresPerNauticalMile))
                     .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
@@ -380,16 +385,17 @@ struct ContentView: View {
             }
             ctl(model.anchorWatch.active ? "pin.circle.fill" : "pin.circle") {
                 if model.anchorWatch.active {
-                    model.anchorWatch.active = false
+                    model.stopAnchorWatch()
+                    alarm.resetAnchor()
                 } else {
                     // 抛锚点必须由「新鲜位置 + 新鲜艏向 + 已知尺寸」推算，缺一不可；不再用 100 m / 150 m 之类凭空默认值（审核 N-01）
                     guard let pr = model.snapshot.position, pr.fresh else { model.anchorNote = "无法开启锚更：本船位置过期或缺失"; return }
                     guard let hr = model.snapshot.heading, hr.fresh else { model.anchorNote = "无法开启锚更：缺少有效艏向，无法推算抛锚点"; return }
                     guard let dims = model.ownDims else { model.anchorNote = "无法开启锚更：本船尺寸未知（请先取得 AIS 静态信息或手填）"; return }
                     guard let dp = AnchorWatch.dropPointIfHeadingKnown(lat: pr.value.latitude, lon: pr.value.longitude, headingDeg: hr.value, toBow: dims.toBow) else { return }
-                    // 警戒半径默认 = 船长 + 80 m（经验起点，可在锚更条上 ±10 m 调整，待实船标定）
+                    // 警戒半径默认 = toBow + 80 m 出链 + 35 m 裕度（按参考天线几何，经验起点待实船标定）
                     model.anchorNote = nil
-                    model.anchorWatch = AnchorWatchConfig(active: true, anchorLat: dp.lat, anchorLon: dp.lon, scopeMeters: 80, alarmRadiusMeters: dims.length + 80)
+                    model.anchorWatch = AnchorWatchConfig(active: true, anchorLat: dp.lat, anchorLon: dp.lon, scopeMeters: 80, alarmRadiusMeters: dims.toBow + 80 + 35)
                     coordinator.requestNotificationAuthIfNeeded()
                 }
             }

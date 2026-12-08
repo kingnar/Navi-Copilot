@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Fixed
+- **0.9.20 交叉审核全量加固（24 项：S0 3 / S1 13 / S2 8）**：
+  - **跨模式状态隔离（S0）**：演示船与日志回放不再写入实船 MMSI 档案库 `ownships.json` / `lastOwnMMSI`、不再污染历史航迹 `track.json`、回放不再推进实船航线或触发走锚/XTE 声音。
+  - **无效数据与告警闭环（S0）**：本船 `mapFrame` 缺 SOG 或在航缺 COG 时不再伪造 `0` / `000°` 参与 CPA 结算，空速度不再阻断 `posOLS` 兜底；STS 并靠目标船过期/丢失正式走 `BerthMonitor` `dataLost` 通道（不再静默复位）。
+  - **海图与解码安全（S1）**：`S57MapLayer` 与 `MapController` 拆出 `raster-base-anchor`，确保不透明栅格底图不再压盖 S-57 电子海图（N-68 确证修复）；修复 ISO 8211 末尾 `.text(nil)` 1024 倍放大漏洞、`S57Dataset` 越界 WGS-84 坐标与 MultiPolygon `bbox` 漏算、`ChartStore` 重建隔离误判与死循环。
+  - **导航与传输稳健性（S1/S2）**：修复 `LineFramer` 切碎 Tag Block、收紧 `THS` 模式与 NMEA 角度/速度有限性检查、`AISLongRange` 越界校验、`AISAssembler` 时基传入与淘汰策略、`AnchorWatch` 参照天线几何半径修正（`toBow + 80 + 35`）、`TideSection` 回退基准面自动复位与 12 kn 警示、`TCPSource` 握手里出站排队、`ReplayEngine` 长间隔物理时钟连续推进、`TileInterceptor` 禁用磁盘 `NSURLCache` 明文落盘密钥、`ocean-relay` 可信代理 `X-Forwarded-For` 与跨 180° 日界线支持。
+
 ## [0.9.19] - 2026-12-08
 
 

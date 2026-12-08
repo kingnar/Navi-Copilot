@@ -30,6 +30,7 @@ final class BLEPilotSource: NSObject {
     private var reconnectAttempt = 0
     /// 用户主动 disconnect 时置 true，避免触发自动重连
     private var userInitiatedDisconnect = false
+    private var scanRequested = false
     static let scanTimeoutSeconds: UInt64 = 30
     static let maxReconnectAttempts = 20
 
@@ -40,6 +41,7 @@ final class BLEPilotSource: NSObject {
     func startScan() {
         discovered = []
         onScanUpdate?([])
+        scanRequested = true
         if central == nil {
             central = CBCentralManager(delegate: self, queue: .main)
         }
@@ -54,6 +56,7 @@ final class BLEPilotSource: NSObject {
     }
 
     func stopScan() {
+        scanRequested = false
         scanStopTask?.cancel(); scanStopTask = nil
         central?.stopScan()
     }
@@ -64,6 +67,7 @@ final class BLEPilotSource: NSObject {
         scanStopTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.scanTimeoutSeconds * 1_000_000_000)
             guard !Task.isCancelled, let self else { return }
+            self.scanRequested = false
             self.central?.stopScan()
             self.onStateMessage?("扫描已自动停止（\(Self.scanTimeoutSeconds) s），可再次点击扫描")
         }
@@ -80,7 +84,9 @@ final class BLEPilotSource: NSObject {
         if central == nil {
             central = CBCentralManager(delegate: self, queue: .main)
         }
-        if let p = peripherals[id], central?.state == .poweredOn {
+        let target = peripherals[id] ?? central?.retrievePeripherals(withIdentifiers: [id]).first
+        if let p = target, central?.state == .poweredOn {
+            peripherals[id] = p
             activePeripheral = p
             p.delegate = self
             central?.connect(p, options: nil)
@@ -125,14 +131,15 @@ extension BLEPilotSource: @preconcurrency CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         onStateMessage?(stateDescription(central.state))
         if central.state == .poweredOn {
-            if let pid = pendingConnectID, let p = peripherals[pid] {
+            if let pid = pendingConnectID, let p = peripherals[pid] ?? central.retrievePeripherals(withIdentifiers: [pid]).first {
+                peripherals[pid] = p
                 pendingConnectID = nil
                 activePeripheral = p
                 p.delegate = self
                 central.connect(p, options: nil)
             } else {
-                // 仅在用户正在扫描（尚无连接目标）时才恢复扫描
-                if activePeripheral == nil { central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]); armScanTimeout() }
+                // 仅在用户主动发起扫描（尚无连接目标）时才恢复扫描
+                if scanRequested && activePeripheral == nil { central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]); armScanTimeout() }
             }
         } else if central.state == .unauthorized || central.state == .poweredOff {
             continuation?.yield(.disconnected(reason: stateDescription(central.state)))

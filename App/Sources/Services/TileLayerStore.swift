@@ -115,8 +115,8 @@ final class TileLayerStore {
     func setKey(_ k: String, for id: String) { Keychain.set(k, for: id) }
 
     /// 展开成 MapLibre 可用的描述；失败的记入 `errors` 并跳过。
-    func resolved() -> [(spec: TileSourceSpec, tiles: ResolvedTiles)] {
-        var out: [(TileSourceSpec, ResolvedTiles)] = []
+    func resolved() -> [(spec: TileSourceSpec, tiles: ResolvedTiles, isBase: Bool)] {
+        var out: [(TileSourceSpec, ResolvedTiles, Bool)] = []
         var errs: [String: String] = [:]
         for l in activeLayers.filter(\.isBase) + activeLayers.filter({ !$0.isBase }) {
             if l.spec.urlTemplate.hasPrefix(MBTilesLibrary.scheme) {
@@ -124,11 +124,11 @@ final class TileLayerStore {
                     let mb = try MBTilesLibrary.open(l.spec.urlTemplate)
                     TileInterceptor.register(id: l.id, .init(urls: [], tms: false, projection: .webMercator, tileSize: l.spec.tileSize,
                                                              userAgent: "", referer: nil, mbtiles: mb))
-                    out.append((l.spec, ResolvedTiles(urls: [TileInterceptor.template(id: l.id)], tms: false)))
+                    out.append((l.spec, ResolvedTiles(urls: [TileInterceptor.template(id: l.id)], tms: false), l.isBase))
                 } catch { errs[l.id] = "MBTiles 无法打开：文件缺失或已损坏" }
                 continue
             }
-            do { out.append((l.spec, try TileTemplate.resolve(l.spec, key: Keychain.get(l.id), subdomains: TileCatalog.subdomains(for: l.id)))) }
+            do { out.append((l.spec, try TileTemplate.resolve(l.spec, key: Keychain.get(l.id), subdomains: TileCatalog.subdomains(for: l.id)), l.isBase)) }
             catch { errs[l.id] = Self.describe(error) }
         }
         errors = errs

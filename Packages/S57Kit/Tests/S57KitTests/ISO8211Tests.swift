@@ -175,4 +175,44 @@ enum Fixture {
         #expect(!d.isEmpty)
         #expect((try? JSONSerialization.jsonObject(with: d)) != nil)
     }
+
+    @Test func trailingTextNilDoesNotAmplify1024x() throws {
+        let ddr = Fixture.record(id: "L", fields: [
+            ("0000", Array("0000;&   ".utf8)),
+            ("PNTS", Fixture.ddf(name: "p", desc: "*A", format: "(1024A)")),
+        ])
+        let drNoSep = Fixture.record(id: "D", fields: [("PNTS", [0x41])])
+        let f1 = try ISO8211File(data: Data(ddr + drNoSep))
+        let rows1 = f1.defs["PNTS"]!.decode(f1.records[0].field("PNTS")!)
+        #expect(rows1.count == 1 && rows1[0].count == 1)
+
+        let drWithSep = Fixture.record(id: "D", fields: [("PNTS", [0x41, 0x1F])])
+        let f2 = try ISO8211File(data: Data(ddr + drWithSep))
+        let rows2 = f2.defs["PNTS"]!.decode(f2.records[0].field("PNTS")!)
+        #expect(rows2.count == 1 && rows2[0].count == 2)
+    }
+
+    @Test func outOfRangeWGS84CoordsRejected() throws {
+        let ddr = Fixture.record(id: "L", fields: [
+            ("0000", Array("0000;&   ".utf8)),
+            ("DSID", Fixture.ddf(name: "d", desc: "RCNM!RCID!DSNM!EDTN!UPDN!ISDT!INTU", format: "(b11,b14,A,A,A,A,b11)")),
+            ("DSSI", Fixture.ddf(name: "s", desc: "DSTR!AALL!NALL", format: "(b11,b11,b11)")),
+            ("DSPM", Fixture.ddf(name: "m", desc: "HDAT!VDAT!SDAT!CSCL!DUNI!COUN!COMF!SOMF", format: "(b11,b11,b11,b14,b11,b11,b14,b14)")),
+            ("VRID", Fixture.ddf(name: "v", desc: "RCNM!RCID", format: "(b11,b14)")),
+            ("SG2D", Fixture.ddf(name: "g", desc: "*YCOO!XCOO", format: "(b24,b24)")),
+            ("FRID", Fixture.ddf(name: "f", desc: "RCID!OBJL!PRIM", format: "(b14,b12,b11)")),
+            ("FSPT", Fixture.ddf(name: "p", desc: "*NAME!ORNT!USAG!MASK", format: "(B(40),b11,b11,b11)")),
+        ])
+        func b4(_ v: Int32) -> [UInt8] { withUnsafeBytes(of: v.littleEndian) { Array($0) } }
+        func b2(_ v: UInt16) -> [UInt8] { withUnsafeBytes(of: v.littleEndian) { Array($0) } }
+        let dsid = [UInt8(10)] + b4(1) + Array("TEST\u{1F} 1 \u{1F}0\u{1F}20260101\u{1F}".utf8) + [5]
+        let dssi: [UInt8] = [2, 0, 0]
+        let dspm = [UInt8(2), 1, 1] + b4(1000) + [1, 1] + b4(1) + b4(1)
+        let drMeta = Fixture.record(id: "D", fields: [("DSID", dsid), ("DSSI", dssi), ("DSPM", dspm)])
+        let drNode = Fixture.record(id: "D", fields: [("VRID", [110] + b4(1)), ("SG2D", b4(200) + b4(300))])
+        let drFeat = Fixture.record(id: "D", fields: [("FRID", b4(1) + b2(1) + [1]), ("FSPT", [110] + b4(1) + [1, 1, 255])])
+        let ds = try S57Dataset(data: Data(ddr + drMeta + drNode + drFeat), catalogue: try Catalogue.bundled())
+        #expect(ds.metadata.edition == "1")
+        #expect(ds.features.first?.geometry == nil)
+    }
 }

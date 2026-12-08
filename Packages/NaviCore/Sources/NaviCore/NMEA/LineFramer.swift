@@ -16,7 +16,9 @@ public struct LineFramer: Sendable {
             case 0x0D, 0x0A:
                 emit(into: &out)
             case 0x24, 0x21: // $ !
-                emit(into: &out)
+                // 若当前缓冲是闭合的前导 Tag Block（\...\），不切行，保留完整语句给 NMEA.parse
+                let isClosedTagBlock = current.count >= 2 && current.first == 0x5C && current.last == 0x5C && !current.contains(0x24) && !current.contains(0x21)
+                if !isClosedTagBlock { emit(into: &out) }
                 current.append(b)
             default:
                 current.append(b)

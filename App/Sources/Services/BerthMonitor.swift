@@ -3,7 +3,7 @@ import NaviCore
 
 /// 一次靠泊评估的全部结果（原先私有于 `BerthGaugeView`）。
 struct BerthEval {
-    var input: BerthInput?, reason: String?
+    var input: BerthInput?, reason: String?, stsIssue: String?
     var line: BerthLine?, result: BerthResult?
     var endLine: BerthLine?, endResult: BerthResult?
     var centerLine: BerthLine?, centerResult: BerthResult?
@@ -36,7 +36,7 @@ enum BerthEvaluator {
         let centerLine = input.flatMap { store.centerline(near: $0.lat, lon: $0.lon) }
         let centerResult = (input != nil && centerLine != nil) ? Berthing.evaluate(input!, line: centerLine!, keyPointMode: kpMode) : nil
         let worst = ((result?.points ?? []) + (endResult?.points ?? [])).map { Berthing.pointAlert($0) }.max() ?? .ok
-        return BerthEval(input: input, reason: reason, line: line, result: result, endLine: endLine, endResult: endResult,
+        return BerthEval(input: input, reason: reason, stsIssue: stsIssue, line: line, result: result, endLine: endLine, endResult: endResult,
                          centerLine: centerLine, centerResult: centerResult, worst: worst)
     }
 }
@@ -71,6 +71,6 @@ final class BerthMonitor {
         // 回放时靠泊声音一律静音（回放的是历史数据，不应触发实时告警，审核 N-71）
         guard model.berthMode, !model.replaying else { alarm.update(worst: .ok, dataValid: true); return }
         let ev = BerthEvaluator.evaluate(model: model, store: store, display: display)
-        alarm.update(worst: ev.worst, dataValid: ev.input != nil)
+        alarm.update(worst: ev.worst, dataValid: ev.input != nil && ev.stsIssue == nil)
     }
 }

@@ -290,7 +290,7 @@ private struct OwnDataChecklist: View {
         case .ais: return .ok("自动 · AIS · \(value)")
         case .cached: return .warn("MMSI 档案 · \(value)（等待本次更新）")
         case .manual: return .manual("手填备选 · \(value)")
-        case .default: return model.isLive ? .waiting("等待 AIS 静态（已发查询）· 暂未套用假尺寸") : .waiting("未连接 · 无实船尺寸")
+        case .default: return model.isLive ? .waiting(SensorPrefs.allowActiveAISQuery ? "等待 AIS 静态（已发查询）· 暂未套用假尺寸" : "等待 AIS 广播（主动查询已关）· 暂未套用假尺寸") : .waiting("未连接 · 无实船尺寸")
         }
     }
 
@@ -307,7 +307,7 @@ private struct OwnDataChecklist: View {
             line("艏向", dynamic(s.heading, none: "无数据"))
             line("转首率 ROT", dynamic(s.rot, none: "无（靠泊降级为单一横移速度）"))
             line("船名 / MMSI", o.map { .ok("自动 · " + [$0.name, $0.mmsi > 0 ? "MMSI \($0.mmsi)" : nil].compactMap { $0 }.joined(separator: " · ")) }
-                 ?? (model.isLive ? .waiting("等待 AIS 静态（已发送 $ECAIQ 查询）") : .missing("未连接")))
+                 ?? (model.isLive ? .waiting(SensorPrefs.allowActiveAISQuery ? "等待 AIS 静态（已发送 $ECAIQ 查询）" : "等待 AIS 周期广播（主动查询已关）") : .missing("未连接")))
             line("船长 × 船宽", p.effectiveDims.map { stat(p.dimsSource, String(format: "%.0f × %.0f m", $0.length, $0.beam), hasLive: o != nil) }
                  ?? .waiting("等待实船尺寸（已安全拦截 190m 演示值）"))
             line("天线位置（距首 / 尾 / 左 / 右）", stat(p.antennaSource, String(format: "%.0f / %.0f / %.0f / %.0f m", d.toBow, d.toStern, d.toPort, d.toStarboard), hasLive: o != nil))

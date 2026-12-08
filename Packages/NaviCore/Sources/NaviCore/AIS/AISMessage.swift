@@ -112,8 +112,8 @@ public struct AISLongRange: Equatable, Sendable {
     public var latRaw: Int          // 1/10 分；91° = 54600
     public var sogKnots: Int        // 整节；63 = 不可用
     public var cog: Int             // 整度；511 = 不可用
-    public var longitude: Double? { lonRaw == 108_600 ? nil : Double(lonRaw) / 600 }
-    public var latitude: Double? { latRaw == 54_600 ? nil : Double(latRaw) / 600 }
+    public var longitude: Double? { lonRaw == 108_600 ? nil : AISPosition.inRange(Double(lonRaw) / 600, 180) }
+    public var latitude: Double? { latRaw == 54_600 ? nil : AISPosition.inRange(Double(latRaw) / 600, 90) }
 }
 
 /// AIS 类型 4：基站报告（岸台位置与 UTC 时间参考）。

@@ -45,7 +45,7 @@ struct OwnShipQuickSheet: View {
                     }
                     if let imo = st?.imo { LabeledContent("IMO") { Text("\(imo)").monospacedDigit() } }
                     if let q = model.snapshot.gnssQuality { LabeledContent("定位质量") { Text(q).foregroundStyle(.green) } }
-                    if model.isLive && !model.useUDP && !model.demoRunning {
+                    if model.isLive && model.transportKind == .tcp && !model.demoRunning {
                         Button { model.queryAISStaticNow() } label: {
                             Label("立即发送 IEC 静态查询（$ECAIQ）", systemImage: "arrow.clockwise")
                         }

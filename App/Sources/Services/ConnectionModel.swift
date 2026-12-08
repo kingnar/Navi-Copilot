@@ -32,10 +32,8 @@ final class ConnectionModel {
     var badCount = 0
     var snapshot = OwnShipSnapshot()
     var demoRunning = false
-    var useUDP = false
-    var transportKind: TransportKindSelection = .tcp {
-        didSet { useUDP = (transportKind == .udp) }
-    }
+    var useUDP: Bool { transportKind == .udp }
+    var transportKind: TransportKindSelection = .tcp
     /// 日志回放接管了数据源（含加载中 / 暂停 / 已结束）。此期间实时源全部暂停、录制暂停。
     var replaying = false
     var replayLoading = false
@@ -146,6 +144,7 @@ final class ConnectionModel {
     @ObservationIgnored private var lastDemoTargets = 0
     @ObservationIgnored private var cachedFusionConfig = SensorPrefs.buildFusionConfig()
     @ObservationIgnored private var configObserver: NSObjectProtocol?
+    private(set) var prefsRevision = 0
 
     private let maxRaw = 300
     @ObservationIgnored private var rawRing: [RawLine] = []
@@ -172,7 +171,11 @@ final class ConnectionModel {
     init() {
         cachedFusionConfig = SensorPrefs.buildFusionConfig()
         configObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.cachedFusionConfig = SensorPrefs.buildFusionConfig() }
+            Task { @MainActor in
+                self?.cachedFusionConfig = SensorPrefs.buildFusionConfig()
+                self?.profileCache = nil
+                self?.prefsRevision &+= 1
+            }
         }
         bleSource.onScanUpdate = { [weak self] list in self?.blePlugs = list }
         bleSource.onStateMessage = { [weak self] msg in self?.bleMessage = msg; self?.bleScanning = (msg.contains("正在扫描")) }
@@ -233,7 +236,7 @@ final class ConnectionModel {
     func resolveQueryConsent(allow: Bool) {
         SensorPrefs.allowActiveAISQuery = allow
         queryConsentNeeded = false
-        if allow, isLive { queryAISStaticNow() }
+        if allow, isLive { queryAISStaticNow(); scheduleStaticRetry() }
     }
 
     func startBLEScan() {
@@ -334,7 +337,7 @@ final class ConnectionModel {
         guard let rem = RememberedPlug.load(forLocalIPv4: ip) else { return }
         host = rem.host ?? host
         port = String(rem.port)
-        useUDP = (rem.transport == .udp)
+        transportKind = (rem.transport == .udp) ? .udp : .tcp
         sourceName = rem.name
         connect()
     }
@@ -342,7 +345,7 @@ final class ConnectionModel {
     func connect(to plug: DiscoveredPlug) {
         if let h = plug.host { host = h }
         port = String(plug.port)
-        useUDP = (plug.transport == .udp)
+        transportKind = (plug.transport == .udp) ? .udp : .tcp
         sourceName = plug.name
         connect()
     }
@@ -449,7 +452,10 @@ final class ConnectionModel {
                     self.stoppingEstimator.reset()
                 }
                 self.recorder.refreshStats()
-                if self.anchorWatch.active, let p = self.snapshot.position, p.fresh {
+                if self.replaying {
+                    self.anchorStatus = nil
+                    self.anchorNote = nil
+                } else if self.anchorWatch.active, let p = self.snapshot.position, p.fresh {
                     self.anchorStatus = AnchorWatch.evaluate(config: self.anchorWatch, lat: p.value.latitude, lon: p.value.longitude)
                     self.anchorNote = nil
                 } else {
@@ -664,7 +670,7 @@ final class ConnectionModel {
                     ppuStatusNote = "\(ps.vendor)：\(note)"
                 }
             }
-            else if let pkt = assembler.accept(s),
+            else if let pkt = assembler.accept(s, at: t),
                     let bits = AISBits(payload: pkt.payload, fillBits: pkt.fillBits),
                     let msg = AISDecoder.decode(bits) {
                 if pkt.isOwnShip {
@@ -706,34 +712,54 @@ final class ConnectionModel {
         let snap = fusion.snapshot(at: t)
         var rows: [TargetRow] = []
         var own: MotionState?
-        // 位置 / 速度任一过期则不做本船 CPA 评估，艏向过期按未知处理（FMEA #1，审 P01）
-        if let pos = snap.position?.value, snap.position?.fresh == true, snap.velocity?.fresh == true {
-            own = MotionState(lat: pos.latitude, lon: pos.longitude,
-                              sogKnots: snap.velocity?.value.sogKnots ?? 0, cogDeg: snap.velocity?.value.cogTrue ?? 0,
-                              headingDeg: snap.heading?.fresh == true ? snap.heading?.value : nil, dims: ownDims)
-            let list = includeTargets ? Array(store.targets.values) : []
+        // 位置 / 速度任一过期则不做本船 CPA 评估，艏向过期按未知处理；缺 SOG 或在航缺 COG 不得伪造 0 / 000°（FMEA #1，审 P01 / #2）
+        let ownHeading = snap.heading?.fresh == true ? snap.heading?.value : nil
+        let ownCOG: Double? = {
+            guard let v = snap.velocity, v.fresh, let sog = v.value.sogKnots else { return nil }
+            if let c = v.value.cogTrue { return c }
+            return sog < 0.5 ? (ownHeading ?? 0) : nil
+        }()
+        let vesselTargets = includeTargets ? store.targets.values.filter { $0.category == .vessel || $0.category == .sarAircraft } : []
+        func sortRows(_ a: TargetRow, _ b: TargetRow) -> Bool {
+            switch (a.assessment, b.assessment) {
+            case let (x?, y?):
+                if x.level != y.level { return x.level > y.level }
+                if x.cpa.cpaMeters != y.cpa.cpaMeters { return x.cpa.cpaMeters < y.cpa.cpaMeters }
+                return a.target.mmsi < b.target.mmsi
+            case (_?, nil): return true
+            case (nil, _?): return false
+            case (nil, nil): return a.target.mmsi < b.target.mmsi
+            }
+        }
+        if let pos = snap.position?.value, snap.position?.fresh == true,
+           let sog = snap.velocity?.value.sogKnots, snap.velocity?.fresh == true, let cog = ownCOG {
+            own = MotionState(lat: pos.latitude, lon: pos.longitude, sogKnots: sog, cogDeg: cog,
+                              headingDeg: ownHeading, dims: ownDims)
             let lines = berthMode ? berthLines() : []
             let berthDist: (AISTarget) -> Double? = { tg in
                 guard !lines.isEmpty, let la = tg.lat, let lo = tg.lon else { return nil }
                 let f = LocalFrame(lat0: la, lon0: lo)
                 return lines.compactMap { $0.signedDistance(from: Vec2(0, 0), in: f).map { abs($0.d) } }.min()
             }
-            let assess = Dictionary(uniqueKeysWithValues: RiskAssessor.assess(own: own!, targets: list, berthMode: berthMode, berthDistance: berthDist, now: t).map { ($0.mmsi, $0) })
-            rows = list.compactMap { tg in
+            let assess = Dictionary(uniqueKeysWithValues: RiskAssessor.assess(own: own!, targets: vesselTargets, berthMode: berthMode, berthDistance: berthDist, now: t).map { ($0.mmsi, $0) })
+            rows = vesselTargets.compactMap { tg in
                 // 运动未知或位置过期的目标不会出现在 assess 结果中：保留行但 assessment=nil，界面显示「未评估」而非「远离」
                 guard let la = tg.lat, let lo = tg.lon else { return nil }
                 return TargetRow(target: tg, lat: la, lon: lo, assessment: assess[tg.mmsi], ageSeconds: t - (tg.lastPositionAt ?? tg.lastSeen))
-            }.sorted { a, b in
-                guard let x = a.assessment, let y = b.assessment else { return a.assessment != nil && b.assessment == nil }
-                return x.level != y.level ? x.level > y.level : x.cpa.cpaMeters < y.cpa.cpaMeters
-            }
+            }.sorted(by: sortRows)
         } else if includeTargets {
-            rows = store.targets.values.compactMap { tg in
+            rows = vesselTargets.compactMap { tg in
                 guard let la = tg.lat, let lo = tg.lon else { return nil }
                 return TargetRow(target: tg, lat: la, lon: lo, assessment: nil, ageSeconds: t - (tg.lastPositionAt ?? tg.lastSeen))
-            }
+            }.sorted(by: sortRows)
         }
         return MapFrame(snapshot: snap, ownMotion: own, rows: rows)
+    }
+
+    func stopAnchorWatch() {
+        anchorWatch.active = false
+        anchorStatus = nil
+        anchorNote = nil
     }
 
     /// 预测校核喂数：位置 / 速度 / 艏向任一不新鲜即暂停（不拿旧值比）；ROT 须新鲜且时龄 ≤ 15 s。
@@ -850,7 +876,7 @@ final class ConnectionModel {
         guard let o = store.effectiveOwnStatic, o != ownStaticInfo else { return }
         let wasMissing = ownStaticInfo == nil
         ownStaticInfo = o
-        if o.mmsi > 0 { OwnShipStore.shared.upsertAIS(o) }
+        if o.mmsi > 0 && !demoRunning && !replaying { OwnShipStore.shared.upsertAIS(o) }
         if wasMissing && !demoRunning && o.mmsi > 0 {
             showBoardingBanner(mmsi: o.mmsi, staticInfo: o)
         }
@@ -880,6 +906,7 @@ final class ConnectionModel {
 
     /// 按指定位置源解析本船尺寸：`dims` 的参考点随位置源变化（VDO = AIS A/B/C/D；GNSS = PPU 偏移，无标定则沿用 AIS）。
     func profile(positionOrigin: Origin?) -> OwnShipProfile.Resolved {
+        _ = prefsRevision
         // 10 Hz 的 mapFrame 会反复调用且内部读多项 UserDefaults：同键 1 s 内复用（审核 N-18；手改尺寸最迟 1 s 生效）
         let key = "\(String(describing: positionOrigin))|\(ownStaticInfo?.updatedAt ?? 0)|\(demoRunning)|\(store.ownMMSI ?? 0)"
         let t = ProcessInfo.processInfo.systemUptime
@@ -913,7 +940,8 @@ final class ConnectionModel {
     /// 用户确认候选为本船：隐藏该目标，并把其 AIS 尺寸存入档案库（不覆盖手填底稿）。
     func adoptOwnCandidate() {
         guard let c = ownCandidate, let t = store.adoptAsOwn(mmsi: c.mmsi) else { return }
-        let st = OwnStatic(mmsi: c.mmsi, name: t.name, shipType: t.shipType, dims: t.dims, updatedAt: now)
+        let st = OwnStatic(mmsi: c.mmsi, name: t.name, callsign: t.callsign, imo: t.imo, shipType: t.shipType,
+                           dims: t.dims, draughtMetres: t.draughtMetres, destination: t.destination, updatedAt: now)
         OwnShipStore.shared.upsertAIS(st)
         ownStaticInfo = st
         ownMMSINote = "已认定 MMSI \(c.mmsi)\(t.name.map { "（\($0)）" } ?? "") 为本船" + (t.dims != nil ? "，尺寸来自其 AIS 静态报告，请核对" : "")

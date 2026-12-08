@@ -23,6 +23,8 @@ final class TileInterceptor: URLProtocol {
 
     private static let session: URLSession = {
         let c = URLSessionConfiguration.default
+        c.urlCache = nil
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
         c.protocolClasses = (c.protocolClasses ?? []).filter { $0 != TileInterceptor.self }
         return URLSession(configuration: c)
     }()
@@ -74,6 +76,7 @@ final class TileInterceptor: URLProtocol {
 
     private static func compose(_ target: TileMath.XYZ, _ e: Entry) async -> Data? {
         let size = e.tileSize
+        guard (64...1024).contains(size) else { return nil }
         let needed = Reproject.sourceTiles(target: target, size: size, projection: e.projection)
         var buffers: [TileMath.XYZ: [UInt8]] = [:]
         await withTaskGroup(of: (TileMath.XYZ, [UInt8]?).self) { g in
@@ -89,6 +92,7 @@ final class TileInterceptor: URLProtocol {
     }
 
     private static func fetch(_ t: TileMath.XYZ, _ e: Entry) async -> [UInt8]? {
+        guard !e.urls.isEmpty else { return nil }
         let template = e.urls[(t.x &+ t.y) % e.urls.count]
         guard let url = URL(string: TileMath.fill(template, t, tms: e.tms)) else { return nil }
         var r = URLRequest(url: url)

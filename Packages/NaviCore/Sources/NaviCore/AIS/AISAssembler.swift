@@ -20,7 +20,7 @@ public struct AISAssembler: Sendable {
     static let pendingTTL = 10.0, maxPending = 32, maxFragments = 5
 
     public mutating func accept(_ s: NMEASentence, at now: Double = ProcessInfo.processInfo.systemUptime) -> AISPacket? {
-        pending = pending.filter { now - $0.value.at <= Self.pendingTTL }
+        pending = pending.filter { now >= $0.value.at && now - $0.value.at <= Self.pendingTTL }
         guard s.start == "!", s.talker.count == 2, s.type == "VDM" || s.type == "VDO",
               s.fields.count >= 6,
               let total = Int(s.fields[0]), let num = Int(s.fields[1]), total >= 1, total <= Self.maxFragments, (1...total).contains(num),
@@ -34,7 +34,10 @@ public struct AISAssembler: Sendable {
         }
         if num == 1 {
             if pending[key] != nil { discarded += 1 }
-            if pending.count >= Self.maxPending { pending.removeAll(); discarded += 1 }
+            if pending.count >= Self.maxPending, let oldest = pending.min(by: { $0.value.at < $1.value.at })?.key {
+                pending.removeValue(forKey: oldest)
+                discarded += 1
+            }
             pending[key] = Pending(total: total, next: 2, payload: payload, channel: channel, own: own, at: now)
             return nil
         }

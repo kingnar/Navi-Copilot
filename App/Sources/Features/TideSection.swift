@@ -51,10 +51,18 @@ struct TideSectionView: View {
         if let p = ownPos { return TideDatabase.nearest(to: p.0, p.1, in: stations)?.0 }
         return nil
     }
-    /// 官方站名与 37 港中某站同名（含包含关系）时，官方不可用可回退到离线调和。
+    private static func normStationName(_ s: String) -> String {
+        var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        for suffix in ["潮位站", "海洋站", "验潮站", "港", "站"] where t.hasSuffix(suffix) && t.count > suffix.count {
+            t = String(t.dropLast(suffix.count))
+        }
+        return t
+    }
+    /// 官方站名与 37 港中某站归一化同名时，官方不可用可回退到离线调和。
     private var fallbackStation: TideStation? {
-        guard !officialName.isEmpty else { return nil }
-        return stations.first { officialName.contains($0.portName) || $0.portName.contains(officialName) }
+        let target = Self.normStationName(officialName)
+        guard !target.isEmpty else { return nil }
+        return stations.first { Self.normStationName($0.portName) == target }
     }
     private var isoDate: String {   // 官方平台按北京时间的日期
         var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(secondsFromGMT: 480 * 60)!
@@ -207,8 +215,13 @@ struct TideSectionView: View {
     private var nowHour: Double? { isToday ? (nowT - day0) / 3600 : nil }
 
     private var currentDatumSignature: String {
-        let station = mode == "harmonic" ? (harmonicStation?.portCode ?? "none") : (mode == "official" ? officialCode : manualName)
         let chartKey = activeChartDatumNote.map { "\($0.id):\($0.sdat)" } ?? "nochart"
+        if mode == "official" {
+            if officialDay != nil { return "official|\(officialCode)|\(chartKey)" }
+            if officialError != nil, let fb = fallbackStation { return "harmonic-fallback|\(fb.portCode)|\(chartKey)" }
+            return "official|\(officialCode)|\(chartKey)"
+        }
+        let station = mode == "harmonic" ? (harmonicStation?.portCode ?? "none") : manualName
         return "\(mode)|\(station)|\(chartKey)"
     }
     private var datumOK: Bool {
@@ -225,7 +238,7 @@ struct TideSectionView: View {
     /// 下沉量：优先对水航速（STW，逆流时 SOG 偏小），其次 SOG；两者都不新鲜时返回 nil——不得当作 0（审核 N-40）。
     private var squatSpeed: Double? {
         if let stw = model.stwKnots { return stw }
-        if model.snapshot.velocity?.fresh == true { return model.snapshot.velocity?.value.sogKnots ?? 0 }
+        if model.snapshot.velocity?.fresh == true { return model.snapshot.velocity?.value.sogKnots }
         return nil
     }
     private var squatNow: Double? { squatSpeed.map { UKC.squatM(speedKnots: $0, confined: confined) } }
@@ -311,6 +324,10 @@ struct TideSectionView: View {
             case .clearance(let m, let pct):
                 VStack(alignment: .leading, spacing: 2) {
                     Text(String(format: "UKC ≈ %.2f m（%.0f%% 吃水）", m, pct)).font(.title3.bold().monospacedDigit()).foregroundStyle(m < 0 ? Color.red : .primary)
+                    if let spd = squatSpeed, spd > UKC.squatAdvisorySpeedKnots {
+                        Text(String(format: "⚠︎ 当前航速 %.1f kn > %.0f kn，超出 Barrass 简式常规适用范围，下沉量仅供参考。", spd, UKC.squatAdvisorySpeedKnots))
+                            .font(.caption.bold()).foregroundStyle(.orange)
+                    }
                     Text(String(format: "= 水深 %.1f + 潮高 %.2f − 吃水 %.1f − 下沉量 %.2f − 波浪 %.1f − 潮高不确定度 %.2f", chartDepth, input.tideHeightM, effDraft, sq ?? 0, wave, input.tideRmseM))
                         .font(.caption).foregroundStyle(.secondary)
                     Text("估算值，不含气象增减水与潮流；不替代正规富余水深核算。").font(.caption).foregroundStyle(.secondary)

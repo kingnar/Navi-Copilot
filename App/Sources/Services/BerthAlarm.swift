@@ -72,10 +72,19 @@ final class BerthAlarm {
         scheduleDeactivate()
     }
 
-    func acknowledgeAnchor() { anchorAcknowledged = true; anchorSounding = false }
+    func acknowledgeAnchor() { anchorAcknowledged = true; anchorSounding = false; players[700]?.stop() }
+    func resetAnchor() { anchorAcknowledged = false; anchorSounding = false; players[700]?.stop() }
 
-    /// 走锚告警：每 2 s 一声 + 触觉；可确认静音，回到锚位半径内自动复位。
-    func anchorUpdate(dragging: Bool) {
+    /// 走锚告警：每 2 s 一声 + 触觉；可确认静音，回到锚位半径内自动复位；走锚途中位置过期保持告警不静默复位。
+    func anchorUpdate(dragging: Bool, active: Bool = true, positionValid: Bool = true) {
+        guard active else { resetAnchor(); return }
+        if !positionValid {
+            if anchorSounding, !anchorAcknowledged, enabled, Date().timeIntervalSince(lastAnchorBeep) >= 2.0 {
+                lastAnchorBeep = Date()
+                play(freq: 700); haptic()
+            }
+            return
+        }
         guard dragging else {
             anchorSounding = false; anchorAcknowledged = false
             return

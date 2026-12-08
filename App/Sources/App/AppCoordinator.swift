@@ -52,14 +52,20 @@ final class AppCoordinator {
         controller.chartStore = charts
         model.onTick = { [weak self] snap in
             guard let self else { return }
-            if self.routes.tick(snap, at: self.model.now, shipLengthMeters: self.model.ownDims?.length ?? 150) {
-                self.alarm.beepOnce()
-            }
-            self.track.tick(snap, mmsi: self.model.currentOwnMMSI)
-            // 回放中不响靠泊 / 走锚 / ROT 声音：回放数据不是当前态势（审核 N-71）
+            // 回放与演示中不污染实船航线、历史轨迹或发声告警（#1）
             if !self.model.replaying {
-                self.alarm.anchorUpdate(dragging: self.model.anchorStatus?.dragging == true)
+                if self.routes.tick(snap, at: self.model.now, shipLengthMeters: self.model.ownDims?.length ?? 150) {
+                    self.alarm.beepOnce()
+                }
+                self.alarm.anchorUpdate(
+                    dragging: self.model.anchorStatus?.dragging == true,
+                    active: self.model.anchorWatch.active,
+                    positionValid: snap.position?.fresh == true
+                )
                 self.alarm.rotUpdate(snap)
+            }
+            if !self.model.replaying && !self.model.demoRunning {
+                self.track.tick(snap, mmsi: self.model.currentOwnMMSI)
             }
         }
         controller.trackLog = track

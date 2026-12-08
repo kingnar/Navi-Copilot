@@ -83,7 +83,11 @@ public struct S57Dataset: Sendable {
                 return m
             }
         }
-        func str(_ v: ISOValue?) -> String { String(decoding: v?.bytesValue ?? [], as: UTF8.self).trimmingCharacters(in: .controlCharacters) }
+        func str(_ v: ISOValue?) -> String {
+            String(decoding: v?.bytesValue ?? [], as: UTF8.self)
+                .trimmingCharacters(in: .controlCharacters)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
 
         for rec in iso.records {
             guard iso.records.count <= Self.maxRecords else { throw S57Error.tooManyRecords }
@@ -135,11 +139,24 @@ public struct S57Dataset: Sendable {
         self.metadata = meta
 
         let comf = meta.coordMultiplier, somf = meta.soundingMultiplier
-        func coord(_ p: (Int, Int)) -> Coord { Coord(lon: Double(p.0) / comf, lat: Double(p.1) / comf) }
+        func validCoord(lon: Double, lat: Double) -> Coord? {
+            guard lon.isFinite, lat.isFinite, (-180...180).contains(lon), (-90...90).contains(lat) else { return nil }
+            return Coord(lon: lon, lat: lat)
+        }
+        func coord(_ p: (Int, Int)) -> Coord? {
+            validCoord(lon: Double(p.0) / comf, lat: Double(p.1) / comf)
+        }
 
         func edgeCoords(_ e: Edge) -> [Coord]? {
-            guard let b = e.begin, let en = e.end, let nb = nodes[b]?.xy.first, let ne = nodes[en]?.xy.first else { return nil }
-            return [coord(nb)] + e.xy.map(coord) + [coord(ne)]
+            guard let b = e.begin, let en = e.end, let nb = nodes[b]?.xy.first, let ne = nodes[en]?.xy.first,
+                  let cb = coord(nb), let ce = coord(ne) else { return nil }
+            var mids: [Coord] = []
+            mids.reserveCapacity(e.xy.count)
+            for p in e.xy {
+                guard let c = coord(p) else { return nil }
+                mids.append(c)
+            }
+            return [cb] + mids + [ce]
         }
 
         var out: [S57Feature] = []
@@ -177,8 +194,14 @@ public struct S57Dataset: Sendable {
             case 1:
                 // SOUNDG 可有多个指针 / 多个节点：全部收集（审 P13）
                 let sounds = ptrs.compactMap { nodes[$0.key] }.flatMap { $0.xyz }
-                if !sounds.isEmpty { f.geometry = .soundings(sounds.map { (Coord(lon: Double($0.0) / comf, lat: Double($0.1) / comf), Double($0.2) / somf) }) }
-                else if let p = ptrs.first, let n = nodes[p.key], let c = n.xy.first { f.geometry = .point(coord(c)) }
+                let validSounds = sounds.compactMap { pt -> (Coord, Double)? in
+                    guard let c = validCoord(lon: Double(pt.0) / comf, lat: Double(pt.1) / comf) else { return nil }
+                    let d = Double(pt.2) / somf
+                    guard d.isFinite else { return nil }
+                    return (c, d)
+                }
+                if !validSounds.isEmpty { f.geometry = .soundings(validSounds) }
+                else if let p = ptrs.first, let n = nodes[p.key], let c = n.xy.first, let vc = coord(c) { f.geometry = .point(vc) }
             case 2:
                 var parts: [[Coord]] = []
                 var cur: [Coord] = []

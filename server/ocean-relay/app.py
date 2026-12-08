@@ -23,8 +23,18 @@ _bad_auth = oc.RateLimiter(10)     # 令牌错误的尝试次数（每 IP 每分
 TOKEN = os.environ.get("RELAY_TOKEN") or None   # 共享令牌
 # fail-closed：未设令牌时默认拒绝所有取数请求；仅当运维显式设置 RELAY_ALLOW_ANON=1 才允许匿名（不建议，会被陌生人消耗上游额度）
 ALLOW_ANON = os.environ.get("RELAY_ALLOW_ANON") == "1"
+TRUSTED_PROXIES = {x.strip() for x in os.environ.get("RELAY_TRUSTED_PROXIES", "127.0.0.1,::1").split(",") if x.strip()}
 _lock = threading.Lock()   # 工具箱 / xarray 取数串行，避免并发打爆内存
 ATTRIBUTION = "Generated using E.U. Copernicus Marine Service Information"
+
+
+def _client_ip(request: Request) -> str:
+    peer = request.client.host if request.client else ""
+    if peer in TRUSTED_PROXIES:
+        xff = request.headers.get("x-forwarded-for", "")
+        if xff:
+            return xff.split(",")[-1].strip() or peer or "?"
+    return peer or "?"
 
 
 def _open(dataset_id: str, variables: list[str], bbox: tuple[float, float, float, float], t0: float, t1: float):
@@ -39,10 +49,9 @@ def _open(dataset_id: str, variables: list[str], bbox: tuple[float, float, float
     )
 
 
-def sample_dataset(dataset_id: str, variables: list[str], pts: list[tuple[float, float, float]]) -> list[dict[str, float | None]]:
+def _sample_box(dataset_id: str, variables: list[str], pts: list[tuple[float, float, float]]) -> list[dict[str, float | None]]:
     """逐点取值（双线性插值；陆地 / 近岸缺值时退回 0.1° 内最近格点）。"""
     import numpy as np
-    import xarray as xr
     pad = 0.3
     lats = [p[0] for p in pts]; lons = [p[1] for p in pts]; ts = [p[2] for p in pts]
     bbox = (min(lons) - pad, max(lons) + pad, min(lats) - pad, max(lats) + pad)
@@ -67,6 +76,23 @@ def sample_dataset(dataset_id: str, variables: list[str], pts: list[tuple[float,
             row[v] = val
         out.append(row)
     return out
+
+
+def sample_dataset(dataset_id: str, variables: list[str], pts: list[tuple[float, float, float]]) -> list[dict[str, float | None]]:
+    """跨 180° 日界线时拆分东/西半球子框，避免一次拉取 360° 全球网格。"""
+    lons = [p[1] for p in pts]
+    if max(lons) - min(lons) <= 180.0:
+        return _sample_box(dataset_id, variables, pts)
+    east_idx = [i for i, p in enumerate(pts) if p[1] >= 0]
+    west_idx = [i for i, p in enumerate(pts) if p[1] < 0]
+    out: list[dict[str, float | None] | None] = [None] * len(pts)
+    if east_idx:
+        for i, row in zip(east_idx, _sample_box(dataset_id, variables, [pts[i] for i in east_idx])):
+            out[i] = row
+    if west_idx:
+        for i, row in zip(west_idx, _sample_box(dataset_id, variables, [pts[i] for i in west_idx])):
+            out[i] = row
+    return [r or {} for r in out]
 
 
 def compute(pts: list[tuple[float, float, float]], sampler=sample_dataset) -> list[dict]:
@@ -102,14 +128,13 @@ def health():
 
 @app.get("/api/v1/ocean/points")
 def points(request: Request, lat: str = Query(...), lon: str = Query(...), t: str = Query(...)):
-    # 来源 IP：服务在 Caddy 之后，取 Caddy 追加的最后一段 X-Forwarded-For
-    xff = request.headers.get("x-forwarded-for", "")
-    ip = (xff.split(",")[-1].strip() if xff else (request.client.host if request.client else "")) or "?"
+    ip = _client_ip(request)
     if not TOKEN and not ALLOW_ANON:
         raise HTTPException(503, "中转未配置访问口令（服务端须设置 RELAY_TOKEN）")
+    if _bad_auth.is_blocked(ip):
+        raise HTTPException(429, "尝试过于频繁")
     if not oc.check_token(TOKEN, request.headers.get("x-relay-key"), ALLOW_ANON):
-        if not _bad_auth.allow(ip):
-            raise HTTPException(429, "尝试过于频繁")
+        _bad_auth.allow(ip)
         raise HTTPException(401, "未授权：请在 App 的天气页填写中转访问口令")
     if not _ip_limit.allow(ip):
         raise HTTPException(429, "请求过于频繁，请稍后再试")

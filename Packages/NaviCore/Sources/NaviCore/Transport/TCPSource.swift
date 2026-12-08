@@ -24,12 +24,17 @@ public enum TCPSource {
     public static func events(_ cfg: TCPSourceConfig, outbound: AsyncStream<Data>? = nil) -> AsyncStream<TransportEvent> {
         AsyncStream { cont in
             let activeConn = LockedBox<NWConnection?>(nil)
+            let pendingOutbound = LockedBox<[Data]>([])
             let outTask = outbound.map { stream in
                 Task {
                     for await payload in stream {
                         if Task.isCancelled { break }
                         if let c = activeConn.with({ $0 }) {
                             c.send(content: payload, completion: .contentProcessed { _ in })
+                        } else {
+                            pendingOutbound.with { q in
+                                if q.count < 16 { q.append(payload) }
+                            }
                         }
                     }
                 }
@@ -38,7 +43,7 @@ public enum TCPSource {
                 var backoff = cfg.backoffInitial
                 while !Task.isCancelled {
                     cont.yield(.connecting)
-                    let (reason, didConnect) = await runOnce(cfg, cont, activeConn: activeConn)
+                    let (reason, didConnect) = await runOnce(cfg, cont, activeConn: activeConn, pendingOutbound: pendingOutbound)
                     activeConn.with { $0 = nil }
                     if didConnect { backoff = cfg.backoffInitial }
                     if Task.isCancelled { break }
@@ -56,7 +61,8 @@ public enum TCPSource {
     /// 一次连接生命周期；返回要上报的断开事件及是否曾成功建连。
     private static func runOnce(_ cfg: TCPSourceConfig,
                                 _ cont: AsyncStream<TransportEvent>.Continuation,
-                                activeConn: LockedBox<NWConnection?>) async -> (TransportEvent?, Bool) {
+                                activeConn: LockedBox<NWConnection?>,
+                                pendingOutbound: LockedBox<[Data]>) async -> (TransportEvent?, Bool) {
         guard let port = NWEndpoint.Port(rawValue: cfg.port) else { return (.disconnected(reason: "端口无效"), false) }
         let params = NWParameters.tcp
         if cfg.requiresWiFi { params.requiredInterfaceType = .wifi }
@@ -84,7 +90,8 @@ public enum TCPSource {
                         everReady.with { $0 = true }
                         lastData.with { $0 = .now }
                         activeConn.with { $0 = conn }
-                        for payload in cfg.onReadyPayloads where !payload.isEmpty {
+                        let queued = pendingOutbound.with { let q = $0; $0.removeAll(); return q }
+                        for payload in (cfg.onReadyPayloads + queued) where !payload.isEmpty {
                             conn.send(content: payload, completion: .contentProcessed { _ in })
                         }
                         cont.yield(.connected)

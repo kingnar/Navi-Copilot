@@ -218,7 +218,7 @@ public enum NMEAData: Equatable, Sendable {
         public var headingTrue: Double?
         /// A 自主 / E 估算 / M 手动 / S 模拟 / V 无效
         public var mode: String?
-        public var valid: Bool { headingTrue != nil && mode != "V" }
+        public var valid: Bool { headingTrue != nil && (mode == nil || mode == "A") }
     }
 }
 
@@ -243,28 +243,29 @@ public enum NMEAStandardDecoder {
             return .rmc(.init(utc: f[0].nonEmpty, date: f[8].nonEmpty, statusA: f[1] == "A",
                               latitude: coord(f[2], f[3], degDigits: 2),
                               longitude: coord(f[4], f[5], degDigits: 3),
-                              sogKnots: Double(f[6]), cogTrue: Double(f[7]),
+                              sogKnots: nonNeg(f[6]), cogTrue: angle360(f[7]),
                               magneticVariation: magVar, mode: f.count >= 12 ? f[11].nonEmpty : nil))
         case "VTG":
             guard f.count >= 7 else { return nil }
             // 经典格式：cogT,T,cogM,M,sogKn,N,kmh,K[,mode]
-            return .vtg(.init(cogTrue: Double(f[0]), cogMagnetic: Double(f[2]), sogKnots: Double(f[4]),
+            return .vtg(.init(cogTrue: angle360(f[0]), cogMagnetic: angle360(f[2]), sogKnots: nonNeg(f[4]),
                               mode: f.count >= 9 ? f[8].nonEmpty : nil))
         case "HDT":
             guard f.count >= 1 else { return nil }
-            return .hdt(.init(headingTrue: Double(f[0])))
+            return .hdt(.init(headingTrue: angle360(f[0])))
         case "ROT":
             guard f.count >= 2 else { return nil }
-            return .rot(.init(degPerMin: Double(f[0]), valid: f[1] == "A" && Double(f[0]) != nil))
+            let rotVal = finite(f[0]).flatMap { abs($0) <= 720 ? $0 : nil }
+            return .rot(.init(degPerMin: rotVal, valid: f[1] == "A" && rotVal != nil))
         case "THS":
             guard f.count >= 2 else { return nil }
-            return .ths(.init(headingTrue: Double(f[0]), mode: f[1].nonEmpty))
+            return .ths(.init(headingTrue: angle360(f[0]), mode: f[1].nonEmpty))
         case "VHW":
             guard f.count >= 5 else { return nil }
-            return .vhw(.init(stwKnots: Double(f[4]), headingTrue: Double(f[0])))
+            return .vhw(.init(stwKnots: nonNeg(f[4]), headingTrue: angle360(f[0])))
         case "GST":
             guard f.count >= 8 else { return nil }
-            return .gst(.init(rmsMeters: Double(f[1]), latSigma: Double(f[5]), lonSigma: Double(f[6])))
+            return .gst(.init(rmsMeters: nonNeg(f[1]), latSigma: nonNeg(f[5]), lonSigma: nonNeg(f[6])))
         case "GLL":
             guard f.count >= 6 else { return nil }
             return .gll(.init(latitude: coord(f[0], f[1], degDigits: 2),
@@ -274,14 +275,14 @@ public enum NMEAStandardDecoder {
         case "HDG":
             guard f.count >= 5 else { return nil }
             let dev: Double? = {
-                guard let v = Double(f[1]) else { return nil }
+                guard let v = finite(f[1]), abs(v) <= 180 else { return nil }
                 return f[2] == "W" ? -v : (f[2] == "E" ? v : nil)
             }()
             let magVar: Double? = {
-                guard let v = Double(f[3]) else { return nil }
+                guard let v = finite(f[3]), abs(v) <= 180 else { return nil }
                 return f[4] == "W" ? -v : (f[4] == "E" ? v : nil)
             }()
-            return .hdg(.init(magneticHeading: Double(f[0]), deviation: dev, variation: magVar))
+            return .hdg(.init(magneticHeading: angle360(f[0]), deviation: dev, variation: magVar))
         case "SSD":
             guard f.count >= 6 else { return nil }
             return .ssd(.init(
@@ -319,15 +320,15 @@ public enum NMEAStandardDecoder {
             guard f.count >= 1 else { return nil }
             return .hdm(.init(magneticHeading: Double(f[0])))
         case "DPT":
-            guard f.count >= 1, let depth = Double(f[0]) else { return nil }
-            return .dpt(.init(depthMeters: depth, offsetMeters: f.count >= 2 ? Double(f[1]) : nil))
+            guard f.count >= 1, let depth = finite(f[0]) else { return nil }
+            return .dpt(.init(depthMeters: depth, offsetMeters: f.count >= 2 ? finite(f[1]) : nil))
         case "DBT":
             guard f.count >= 3 else { return nil }
-            return .dbt(.init(depthMeters: Double(f[2])))
+            return .dbt(.init(depthMeters: nonNeg(f[2])))
         case "MWV":
             guard f.count >= 5 else { return nil }
             let unit = f[3]
-            let rawSpeed = Double(f[2])
+            let rawSpeed = nonNeg(f[2])
             let knots: Double? = rawSpeed.map { v in
                 switch unit {
                 case "M": return v * 1.9438444924
@@ -335,11 +336,11 @@ public enum NMEAStandardDecoder {
                 default: return v
                 }
             }
-            return .mwv(.init(angleDeg: Double(f[0]), isTrue: f[1] == "T", speedKnots: knots, valid: f[4] == "A" && rawSpeed != nil))
+            return .mwv(.init(angleDeg: angle360(f[0]), isTrue: f[1] == "T", speedKnots: knots, valid: f[4] == "A" && rawSpeed != nil))
         case "RSA":
             guard f.count >= 2 else { return nil }
-            let stbd = (f[1] == "A") ? Double(f[0]) : nil
-            let port = (f.count >= 4 && f[3] == "A") ? Double(f[2]) : nil
+            let stbd = (f[1] == "A") ? finite(f[0]) : nil
+            let port = (f.count >= 4 && f[3] == "A") ? finite(f[2]) : nil
             guard stbd != nil || port != nil else { return nil }
             return .rsa(.init(starboardOrSingleDeg: stbd, portDeg: port))
         case "ZDA":
@@ -353,11 +354,11 @@ public enum NMEAStandardDecoder {
             let wValid = f[2] == "A"
             let gValid = f[5] == "A"
             return .vbw(.init(
-                waterLongKnots: wValid ? Double(f[0]) : nil,
-                waterTransKnots: wValid ? Double(f[1]) : nil,
+                waterLongKnots: wValid ? finite(f[0]) : nil,
+                waterTransKnots: wValid ? finite(f[1]) : nil,
                 waterValid: wValid,
-                groundLongKnots: gValid ? Double(f[3]) : nil,
-                groundTransKnots: gValid ? Double(f[4]) : nil,
+                groundLongKnots: gValid ? finite(f[3]) : nil,
+                groundTransKnots: gValid ? finite(f[4]) : nil,
                 groundValid: gValid
             ))
         default:
@@ -368,6 +369,21 @@ public enum NMEAStandardDecoder {
     private static func cleanAISText(_ raw: String) -> String? {
         let trimmed = raw.replacingOccurrences(of: "@", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private static func finite(_ s: String) -> Double? {
+        guard let v = Double(s), v.isFinite else { return nil }
+        return v
+    }
+
+    private static func nonNeg(_ s: String) -> Double? {
+        guard let v = finite(s), v >= 0 else { return nil }
+        return v
+    }
+
+    private static func angle360(_ s: String) -> Double? {
+        guard let v = finite(s), (0...360).contains(v) else { return nil }
+        return v == 360 ? 0 : v
     }
 
     private static func parseZDAUnix(utc: String?, day: Int?, month: Int?, year: Int?) -> Double? {

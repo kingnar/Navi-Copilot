@@ -152,6 +152,7 @@ struct CustomSourceForm: View {
     @State private var wms130 = true
     @State private var wmsNote: String?
     @State private var asBase: Bool
+    @State private var generatedID = "custom-" + UUID().uuidString.lowercased()
 
     init(store: TileLayerStore, probeFn: @escaping (TileSourceSpec) async -> TileProbeResult, editing: ActiveLayer? = nil) {
         self.store = store; self.probeFn = probeFn; self.editing = editing
@@ -165,8 +166,7 @@ struct CustomSourceForm: View {
 
     /// 编辑时沿用原 id（改名不会变成另一个源，密钥也跟着原 id）；其余字段（透明度、署名、UA、Referer）保留。
     private var spec: TileSourceSpec {
-        var sp = editing?.spec ?? TileSourceSpec(id: "custom-" + (name.isEmpty ? "x" : name), name: "", urlTemplate: "")
-        if editing == nil { sp.id = "custom-" + (name.isEmpty ? "x" : name) }
+        var sp = editing?.spec ?? TileSourceSpec(id: generatedID, name: "", urlTemplate: "")
         sp.name = name.isEmpty ? "自定义" : name
         sp.urlTemplate = url; sp.projection = proj; sp.minZoom = minZ; sp.maxZoom = maxZ
         return sp
