@@ -41,6 +41,8 @@ struct SpatialRec: Sendable {
     var sg3d: [(Int, Int, Int)] = []
     var hasSG2D = false, hasSG3D = false
     var sgcc: PtrCtl?
+    /// 空间记录属性（ATTV），如 QUAPOS；与要素属性同样保留原始字节。
+    var attv: [AttrRow] = []
     var key: UInt64 { S57Dataset.key(rcnm, rcid) }
 }
 
@@ -154,6 +156,12 @@ public struct S57Cell: Sendable {
                     guard let nb = p["NAME"]?.bytesValue, let k = S57Dataset.nameKey(nb) else { return nil }
                     return VPtr(key: k, ornt: p["ORNT"]?.intValue ?? 1, usag: p["USAG"]?.intValue ?? 1, topi: p["TOPI"]?.intValue ?? 0, mask: p["MASK"]?.intValue ?? 255)
                 }
+                for b in rec.fields("ATTV") {
+                    for r in rowDict("ATTV", b, level: meta.attrLevel) {
+                        guard let code = r["ATTL"]?.intValue, let raw = r["ATVL"]?.bytesValue else { continue }
+                        s.attv.append(AttrRow(code: code, raw: raw))
+                    }
+                }
                 s.vrpc = ctl(rec, "VRPC", "VPUI", "VPIX", "NVPT")
                 s.sgcc = ctl(rec, "SGCC", "CCUI", "CCIX", "CCNC")
                 spatial.append(s)
@@ -249,6 +257,7 @@ public struct S57Cell: Sendable {
             guard var cur = spatial[key] else { throw S57UpdateError.missingRecord(label) }
             guard s.rver == cur.rver + 1 else { throw S57UpdateError.versionMismatch("\(label) 版本应为 \(cur.rver + 1)，实为 \(s.rver)") }
             try Self.applyOps(&cur.vrpt, ctl: s.vrpc, items: s.vrpt, what: "\(label) VRPT")
+            Self.mergeAttrs(&cur.attv, s.attv)
             if s.sgcc != nil || s.hasSG2D || s.hasSG3D {
                 guard s.sgcc != nil else { throw S57UpdateError.badPointerOperation("\(label) 带坐标却缺 SGCC") }
                 let use3D = s.hasSG3D || (!s.hasSG2D && !cur.sg3d.isEmpty)

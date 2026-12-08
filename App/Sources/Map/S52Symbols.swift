@@ -76,6 +76,7 @@ enum S52Symbols {
             if let s = r.symbol, cells[s] != nil { x["sym"] = s }
             if let s = r.shallowSymbol, cells[s] != nil { x["symS"] = s }
             if let dv = r.depthValue { x["dv"] = dv }
+            if let q = S57Quality.pointSymbol(attrs: f.attrs), cells[q] != nil { x["qsym"] = q }   // QUAPNT01
             if r.isolatedCandidate, case .point(let c)? = f.geometry, let h = S57Hazard.hostDepth(at: c, in: depthAreas) {
                 x["iso"] = 1; x["hostD1"] = h
             }

@@ -114,7 +114,7 @@ public struct S57Dataset: Sendable {
         var nodes: [UInt64: Node] = [:], edges: [UInt64: Edge] = [:]
         for (key, r) in cell.spatial {
             if r.rcnm == 110 || r.rcnm == 120 {
-                nodes[key] = Node(xy: r.sg2d, xyz: r.sg3d)
+                nodes[key] = Node(xy: r.sg2d, xyz: r.sg3d, attv: r.attv)
             } else if r.rcnm == 130 {
                 var begin: UInt64?, end: UInt64?
                 for p in r.vrpt {
@@ -177,6 +177,12 @@ public struct S57Dataset: Sendable {
             guard cost <= coordBudget else { skipped += 1; continue }
             coordBudget -= cost
             var f = S57Feature(rcid: rcid, objl: objl, acronym: acr, prim: prim, geometry: nil, attrs: attrs)
+            // 点要素的定位质量 QUAPOS 在其节点（空间记录）上，要素记录本身没有；已有则不覆盖
+            if prim == 1, attrs["QUAPOS"] == nil, let n = ptrs.first.flatMap({ nodes[$0.key] }),
+               let r = n.attv.last(where: { catalogue.attributes[$0.code]?.acronym == "QUAPOS" }),
+               let def = catalogue.attributes[r.code], let v = Self.attr(r.raw, def.type, level: meta.attrLevel) {
+                f.attrs["QUAPOS"] = v
+            }
             switch prim {
             case 1:
                 // SOUNDG 可有多个指针 / 多个节点：全部收集（审 P13）
@@ -242,7 +248,7 @@ public struct S57Dataset: Sendable {
 
     // MARK: 内部
 
-    struct Node { var xy: [(Int, Int)]; var xyz: [(Int, Int, Int)] }
+    struct Node { var xy: [(Int, Int)]; var xyz: [(Int, Int, Int)]; var attv: [AttrRow] = [] }
     struct Edge { var begin: UInt64?; var end: UInt64?; var xy: [(Int, Int)] }
     struct Ptr { var key: UInt64; var rcnm: Int; var ornt: Int; var usag: Int; var mask: Int }
 

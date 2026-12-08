@@ -30,6 +30,11 @@
 - **点要素名称与水下危险物水深值（P3d）**：`S52PointLookup.Match.text`（`TextRule`）解析查找指令里的 `TE('格式','属性',…)` / `TX(属性,…)`，按格式渲染 OBJNAM 等属性（`%s`、`%4.1lf` 一类）；浮标、灯、立标等名称以及障碍物 / 礁石 / 沉船的 VALSOU 数值（按 SNDFRM04 的位数规则，深度 ≤ 安全水深用 SNDG2、否则 SNDG1）作为新增文字层显示，孤立危险物不另写水深值。`cacheVersion` 10 → 11，S57Kit 测试 59 → 61。
 - **未做 QUAPNT01 低精度圈**：QUAPOS 是空间记录（节点 / 边）上的属性，当前解析只合并要素记录的属性，须先在 `S57Cell` 读 VRID 的 ATTV 并随几何传到要素，另立一步。文字标注当前为统一右侧偏移、未按 S-52 文字组与显示类别过滤。
 
+### Added（P3e 空间记录属性与低精度圈）
+- **空间记录属性（P3e）**：`S57Cell` 现在解析节点 / 边的 `ATTV`（原始字节，更新时同要素属性一样合并），`S57Dataset` 把点要素所引用节点上的 `QUAPOS` 并入要素属性（要素记录里已有则不覆盖）。真实样例 11 幅里 9 幅有带 QUAPOS 的点（最多 77 个）；基础图幅与更新后输出的黄金摘要不变（黄金转储排除 `QUAPOS` 行，由新增 `QuaposTests` 单独断言「只并入点要素、取值在 1…11」）。
+- **低精度圈 QUAPNT01**：新增 `S57Quality`，QUAPOS 为 2…9 的水下危险物（OBSTRN / WRECKS / UWTROC 点）叠加 QUAPOS01（4，近似）/ QUAPOS02（5，不确定）/ QUAPOS03（7、8，报告）或低精度问号；OpenCPN 的 `LOWACC03` 图集里没有，改用同族 `LOWACC01`。模拟器里已看到 PA 标记。`cacheVersion` 11 → 12，S57Kit 测试 61 → 64。
+- 未做：QUALIN01（线要素边上的 QUAPOS 线型）、QUAPNT01 对灯 / 浮标等其他点要素的应用（OpenCPN 只在 OBSTRN04 / WRECKS02 里调用它）。
+
 ### Added
 - **M_COVR 数据覆盖（P1b-2）**：新增 `S57Coverage`（`CATCOV=1` 有数据面、`CATCOV=2` 无数据洞，射线法判点）；`ChartInfo` 记录覆盖范围，`cacheVersion` 4 → 5（旧图幅启动时自动用已保存的基础图幅与更新重建）；净空计算（UKC）门禁的 `activeChartDatumNote` 与图幅提示改按 M_COVR 判定本船 / 地图中心所在图幅，不再把外包框内的无数据区当成有图。
 - **海图更新文件导入与应用（P1b-1）**：导入 ZIP / 单文件里的 `.001+` 现在会保存到本地并应用（`ChartStore` 用 `S57Cell.applyAll` 按序号依次应用，遇到第一个失败即停）；支持只含更新文件的包并入已有图幅；失败或缺失的更新记入 `unappliedUpdates` 与 `updateNote`，图幅仍可用但继续被净空计算（UKC）门禁拦截；无新进展的更新包不会改动原图幅。DEBUG 新增启动参数 `-debugImportCharts "a.zip;b.001"` 供模拟器验收。

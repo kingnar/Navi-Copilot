@@ -23,7 +23,8 @@ enum Golden {
             case nil: s += "N\n"
             }
             for b in f.boundary { s += "B " + b.map(c).joined(separator: ";") + "\n" }
-            for k in f.attrs.keys.sorted() { s += "A \(k)=\(f.attrs[k]!)\n" }
+            // QUAPOS 来自节点（空间记录）的 ATTV（P3e 新增），不属于基线录制时的输出，单独由 `QuaposTests` 覆盖
+            for k in f.attrs.keys.sorted() where k != "QUAPOS" { s += "A \(k)=\(f.attrs[k]!)\n" }
         }
         return s
     }
@@ -52,5 +53,22 @@ enum Golden {
         guard let d = RealChartISO8211Tests.load(n + ".000") else { return }   // 样例不入库，缺失则跳过
         let ds = try S57Dataset(data: d, catalogue: try Catalogue.bundled())
         #expect(Golden.digest(ds) == Self.baseline[n], "\(n).000 输出与重构前基线不一致")
+    }
+}
+
+@Suite struct QuaposTests {
+    /// 空间记录里的 QUAPOS 应并入点要素；其余要素不受影响。真实样例里统计一遍，并要求取值在 S-57 枚举 1…11 内。
+    @Test(arguments: GoldenRegressionTests.baseline.keys.sorted())
+    func quaposFromNodes(_ n: String) throws {
+        guard let d = RealChartISO8211Tests.load(n + ".000") else { return }
+        let ds = try S57Dataset(data: d, catalogue: try Catalogue.bundled())
+        var withQ = 0
+        for f in ds.features {
+            guard let q = f.attrs["QUAPOS"] else { continue }
+            withQ += 1
+            #expect(f.prim == 1, "QUAPOS 只应并入点要素")
+            if case .int(let v) = q { #expect((1...11).contains(v)) } else { Issue.record("QUAPOS 类型异常 \(q)") }
+        }
+        print("\(n): \(withQ) 个点要素带 QUAPOS")
     }
 }

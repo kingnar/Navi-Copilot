@@ -129,6 +129,14 @@ final class S57MapLayer {
                 iso.iconIgnoresPlacement = NSExpression(forConstantValue: true)
                 add(iso)
 
+                // 定位质量低的水下危险物：叠加 QUAPOS01 / 02 / 03 或低精度问号（QUAPNT01）
+                let qual = MLNSymbolStyleLayer(identifier: "\(sid)-qual", source: src)
+                qual.minimumZoomLevel = 10
+                qual.iconImageName = NSExpression(forKeyPath: "qsym")
+                qual.iconAllowsOverlap = NSExpression(forConstantValue: true)
+                qual.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+                qual.predicate = NSPredicate(format: "qsym != nil")
+                add(qual)
                 // 点要素名称（TE / TX 的 OBJNAM 等）与水下危险物的水深值
                 let ptext = MLNSymbolStyleLayer(identifier: "\(sid)-ptext", source: src)
                 ptext.minimumZoomLevel = 12
