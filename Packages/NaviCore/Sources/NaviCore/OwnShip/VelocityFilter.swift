@@ -30,7 +30,8 @@ public struct VelocityFilter: Sendable {
     /// 喂入实测 (SOG, COG)，返回滤波后的 (SOG, COG)。
     public mutating func update(sogKnots: Double?, cogDeg: Double?, at t: Double) -> (sogKnots: Double?, cogDeg: Double?) {
         guard let sog = sogKnots else { return (nil, cogDeg ?? lastValidCogDeg) }
-        let cog = cogDeg ?? lastValidCogDeg ?? 0
+        // COG 缺失且从无有效历史：只回 SOG，不伪造 000°（审核 N-41）
+        guard let cog = cogDeg ?? lastValidCogDeg else { return (sog, nil) }
         let rad = cog * .pi / 180
         let rawVE = sog * sin(rad)
         let rawVN = sog * cos(rad)

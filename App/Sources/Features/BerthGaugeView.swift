@@ -32,48 +32,11 @@ struct BerthGaugeView: View {
         TimelineView(.periodic(from: .now, by: 0.1)) { _ in
             content
         }
-        // 告警状态更新放在 body 之外：View.body 内不得改 @Observable（审 P08）；与界面刷新同为 10 Hz
-        .task {
-            while !Task.isCancelled {
-                alarm.update(worst: evaluate().worst)
-                try? await Task.sleep(for: .milliseconds(100))
-            }
-        }
+        // 告警评估已移到 `BerthMonitor`（由 AppCoordinator 驱动）：视图消失 / 抽屉收起 / 切页不得让告警停摆（审核 N-53）
     }
 
-    private struct Eval {
-        var input: BerthInput?, reason: String?
-        var line: BerthLine?, result: BerthResult?
-        var endLine: BerthLine?, endResult: BerthResult?
-        var centerLine: BerthLine?, centerResult: BerthResult?
-        var worst: BerthAlert
-    }
-
-    private func evaluate() -> Eval {
-        let (input, inputReason) = model.berthInput()
-        let kpMode = display?.keyPointMode ?? .shoulder15
-        // 已绑定 STS 目标时只认 STS 线：目标不可用就明确报原因，不回退到普通泊位线（审核 S1-4）
-        func pickLine() -> (line: BerthLine?, stsIssue: String?) {
-            if let mmsi = store.stsTargetMMSI {
-                guard let inp = input else { return (nil, nil) }
-                switch model.stsLine(mmsi: mmsi, ownLat: inp.lat, ownLon: inp.lon) {
-                case .line(let l): return (l, nil)
-                case .issue(let i): return (nil, i.message)
-                }
-            }
-            return (input.flatMap { store.active(near: $0.lat, lon: $0.lon, headingDeg: $0.headingDeg) }
-                    ?? store.active(near: nil, lon: nil), nil)
-        }
-        let (line, stsIssue) = pickLine()
-        let reason = inputReason ?? stsIssue
-        let result = (input != nil && line != nil) ? Berthing.evaluate(input!, line: line!, keyPointMode: kpMode) : nil
-        let endLine = input.flatMap { store.endLine(near: $0.lat, lon: $0.lon) }
-        let endResult = (input != nil && endLine != nil) ? Berthing.evaluate(input!, line: endLine!, keyPointMode: kpMode) : nil
-        let centerLine = input.flatMap { store.centerline(near: $0.lat, lon: $0.lon) }
-        let centerResult = (input != nil && centerLine != nil) ? Berthing.evaluate(input!, line: centerLine!, keyPointMode: kpMode) : nil
-        let worst = ((result?.points ?? []) + (endResult?.points ?? [])).map { Berthing.pointAlert($0) }.max() ?? .ok
-        return Eval(input: input, reason: reason, line: line, result: result, endLine: endLine, endResult: endResult, centerLine: centerLine, centerResult: centerResult, worst: worst)
-    }
+    private typealias Eval = BerthEval
+    private func evaluate() -> Eval { BerthEvaluator.evaluate(model: model, store: store, display: display) }
 
     private static let names: [KeyPointID: String] = [
         .bow: "船首", .stern: "船尾", .bowPort: "首左肩", .bowStarboard: "首右肩", .sternPort: "尾左肩", .sternStarboard: "尾右肩"]

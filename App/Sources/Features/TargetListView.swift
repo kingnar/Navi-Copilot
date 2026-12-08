@@ -14,7 +14,8 @@ struct TargetListView: View {
 
     private var rows: [TargetRow] {
         model.rows.filter { r in
-            if onlyRisk, (r.assessment?.level ?? .receding) < .caution { return false }
+            // 未评估目标不能当作「安全」被「仅风险」过滤掉
+            if onlyRisk, let lv = r.assessment?.level, lv < .caution { return false }
             if maxRangeNm > 0, let dist = r.assessment?.cpa.rangeMeters, dist > maxRangeNm * Units.metresPerNauticalMile { return false }
             let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             if !q.isEmpty {
@@ -138,11 +139,12 @@ struct TargetListView: View {
     private func row(_ r: TargetRow) -> some View {
         let p = Palette.of(settings.theme)
         let lvl = r.assessment?.level ?? .receding
+        let unassessed = r.assessment == nil
         return HStack(spacing: 10) {
             VStack(spacing: 2) {
-                Image(systemName: Self.symbol(lvl)).foregroundStyle(Color(p.color(lvl)))
-                Text(Self.word(lvl)).font(.caption2.weight(.semibold)).foregroundStyle(Color(p.color(lvl)))
-            }.frame(width: 34)
+                Image(systemName: unassessed ? "questionmark.triangle" : Self.symbol(lvl)).foregroundStyle(unassessed ? Color.secondary : Color(p.color(lvl)))
+                Text(unassessed ? "未评估" : Self.word(lvl)).font(.caption2.weight(.semibold)).foregroundStyle(unassessed ? Color.secondary : Color(p.color(lvl)))
+            }.frame(width: 40)
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.target.name ?? String(r.target.mmsi)).font(.body.weight(.semibold))
                 Text("MMSI \(String(r.target.mmsi))\(r.target.isClassB ? " · B" : " · A")").font(.caption).foregroundStyle(.secondary)
@@ -154,7 +156,7 @@ struct TargetListView: View {
                     Text("TCPA \(Fmt.tcpa(a.cpa.tcpaSeconds))").font(.caption).monospacedDigit().foregroundStyle(.secondary)
                     if a.suppressedAsMoored { Text("系泊·已降级").font(.caption2).foregroundStyle(.secondary) }
                 }
-            } else { Text("无本船位置").font(.caption).foregroundStyle(.secondary) }
+            } else { Text("本船位置过期 / 目标运动未知 / 目标位置过期").font(.caption2).multilineTextAlignment(.trailing).foregroundStyle(.secondary) }
         }
     }
 }

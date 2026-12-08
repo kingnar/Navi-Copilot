@@ -79,7 +79,7 @@ public enum NMEAData: Equatable, Sendable {
         public var altitude: Double?
 
         public var valid: Bool {
-            latitude != nil && longitude != nil && modeIndicator.contains { $0 != "N" }
+            latitude != nil && longitude != nil && modeIndicator.contains { "ADPRF".contains($0) }
         }
         public var qualityText: String {
             if modeIndicator.contains("R") { return "RTK 固定" }
@@ -134,7 +134,7 @@ public enum NMEAData: Equatable, Sendable {
         public var utc: String?
         public var statusA: Bool
         public var mode: String?
-        public var valid: Bool { statusA && latitude != nil && longitude != nil && mode != "N" }
+        public var valid: Bool { statusA && latitude != nil && longitude != nil && NMEAFix.real(mode) }
     }
 
     public struct HDG: Equatable, Sendable {
@@ -179,7 +179,8 @@ public enum NMEAData: Equatable, Sendable {
         public var satellites: Int?
         public var hdop: Double?
         public var altitude: Double?
-        public var valid: Bool { quality > 0 && latitude != nil && longitude != nil }
+        /// 仅接受真实定位：1 单点 / 2 差分 / 4 RTK 固定 / 5 RTK 浮点；6 推算、7 手动、8 模拟等不进融合（审核 N-39）。
+        public var valid: Bool { [1, 2, 4, 5].contains(quality) && latitude != nil && longitude != nil }
         /// 定位质量文字（IEC 61162-1）。
         public var qualityText: String {
             switch quality { case 0: "无效"; case 1: "单点"; case 2: "差分"; case 4: "RTK 固定"; case 5: "RTK 浮点"; case 6: "推算"; default: "质量 \(quality)" }
@@ -196,14 +197,14 @@ public enum NMEAData: Equatable, Sendable {
         /// 磁偏角，东为正。
         public var magneticVariation: Double?
         public var mode: String?
-        public var valid: Bool { statusA && latitude != nil && longitude != nil && mode != "N" }
+        public var valid: Bool { statusA && latitude != nil && longitude != nil && NMEAFix.real(mode) }
     }
     public struct VTG: Equatable, Sendable {
         public var cogTrue: Double?
         public var cogMagnetic: Double?
         public var sogKnots: Double?
         public var mode: String?
-        public var valid: Bool { mode != "N" && sogKnots != nil }
+        public var valid: Bool { NMEAFix.real(mode) && sogKnots != nil }
     }
     public struct HDT: Equatable, Sendable {
         public var headingTrue: Double?
@@ -236,7 +237,7 @@ public enum NMEAStandardDecoder {
         case "RMC":
             guard f.count >= 9 else { return nil }
             let magVar: Double? = {
-                guard f.count >= 11, let v = Double(f[9]) else { return nil }
+                guard f.count >= 11, let v = Double(f[9]), v.isFinite, f[10] == "E" || f[10] == "W" else { return nil }   // 方向缺失不猜（审核 N-43）
                 return f[10] == "W" ? -v : v
             }()
             return .rmc(.init(utc: f[0].nonEmpty, date: f[8].nonEmpty, statusA: f[1] == "A",
@@ -386,8 +387,9 @@ public enum NMEAStandardDecoder {
     /// ddmm.mmmm / dddmm.mmmm → 十进制度；缺字段或半球非法返回 nil。
     static func coord(_ value: String, _ hemi: String, degDigits: Int) -> Double? {
         guard value.count > degDigits, let deg = Double(value.prefix(degDigits)),
-              let minutes = Double(value.dropFirst(degDigits)), minutes < 60 else { return nil }
+              let minutes = Double(value.dropFirst(degDigits)), deg.isFinite, minutes.isFinite, deg >= 0, minutes >= 0, minutes < 60 else { return nil }
         let v = deg + minutes / 60
+        guard v <= (degDigits == 2 ? 90 : 180) else { return nil }   // 越界纬经度拒收（审核 N-42）
         switch hemi {
         case "N", "E": return v
         case "S", "W": return -v
@@ -412,4 +414,13 @@ public enum NMEAQuery {
     public static let querySSD = sentence("ECAIQ,SSD")
     /// 请求船载 AIS 立即回复 `$--VSD`（船型、吃水、目的港、航行状态）。
     public static let queryVSD = sentence("ECAIQ,VSD")
+}
+
+/// 定位模式指示符白名单（审核 N-39）：A 自主 / D 差分 / P 精密 / R RTK 固定 / F RTK 浮点 视为真实定位；
+/// N 无效、E 推算、M 手动、S 模拟一律不进融合。字段缺省（旧版 NMEA 无模式字段）按有效处理，由 status 位把关。
+enum NMEAFix {
+    static func real(_ mode: String?) -> Bool {
+        guard let m = mode, !m.isEmpty else { return true }
+        return ["A", "D", "P", "R", "F"].contains(m)
+    }
 }

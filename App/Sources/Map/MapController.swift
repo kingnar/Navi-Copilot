@@ -26,6 +26,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     var onCursorTap: ((CLLocationCoordinate2D) -> Void)?
 
     private var timer: Timer?
+    private var tapRecognizer: UITapGestureRecognizer?
     private var tickCount = 0
     private var styleReady = false
     private var pendingTiles: [(spec: TileSourceSpec, tiles: ResolvedTiles)] = []
@@ -65,10 +66,14 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     var eblPickMode = false
 
     var ownPosition: GeoPoint? {
-        guard let p = model?.snapshot.position?.value else { return nil }
+        guard let pr = model?.snapshot.position, pr.fresh else { return nil }   // 过期位置不参与 EBL / 图幅门禁（审核 N-64）
+        let p = pr.value
         return GeoPoint(lat: p.latitude, lon: p.longitude)
     }
     var follow = true
+    /// 地图主动关闭跟随（定位到别处）时通知设置层，保证「跟随」只有 AppSettings.follow 一个状态源（审核 N-63）。
+    var onFollowDisabled: (() -> Void)?
+    private func disableFollow() { follow = false; onFollowDisabled?() }
     var frameLog: ((Double) -> Void)?
 
     private var link: CADisplayLink?
@@ -76,10 +81,12 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     private var fpsStart = CACurrentMediaTime()
 
     func attach(_ map: MLNMapView) {
+        detach()   // 重建地图（如 iPad 分栏切换）时先作废旧的 Timer / DisplayLink / 手势，避免节拍翻倍（审核 N-58）
         mapView = map
         map.delegate = self
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         map.addGestureRecognizer(tap)
+        tapRecognizer = tap
         if selection.base != .offline { loadStyle() }
         applyThermalBudget()
         thermalObserver = NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -92,8 +99,18 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     }
 
     func detach() {
-        timer?.invalidate(); link?.invalidate()
+        timer?.invalidate(); timer = nil
+        link?.invalidate(); link = nil
         if let o = thermalObserver { NotificationCenter.default.removeObserver(o); thermalObserver = nil }
+        if let t = tapRecognizer { t.view?.removeGestureRecognizer(t); tapRecognizer = nil }
+        mapView?.delegate = nil
+        mapView = nil
+        styleReady = false
+    }
+
+    /// 仅当被拆除的就是当前绑定的地图时才 detach（新地图先 attach、旧地图后 dismantle 时不能误拆新的）。
+    func detach(ifCurrent map: MLNMapView) {
+        if mapView === map { detach() }
     }
 
     private func applyThermalBudget() {
@@ -184,7 +201,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         }
         #if DEBUG
         if let c = UserDefaults.standard.string(forKey: "debugCamera")?.split(separator: ",").compactMap({ Double($0) }), c.count == 3 {
-            follow = false
+            disableFollow()
             mapView.setCenter(CLLocationCoordinate2D(latitude: c[0], longitude: c[1]), zoomLevel: c[2], animated: false)
         }
         #endif
@@ -294,7 +311,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     }
 
     func focus(lat: Double, lon: Double, zoom: Double? = nil) {
-        follow = false
+        disableFollow()
         let z = zoom ?? max(14, mapView?.zoomLevel ?? 14)
         mapView?.setCenter(CLLocationCoordinate2D(latitude: lat, longitude: lon), zoomLevel: z, animated: true)
     }
@@ -367,7 +384,9 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         guard follow else { return }
         let c = CLLocationCoordinate2D(latitude: lat, longitude: lon)
         if map.centerCoordinate.latitude != c.latitude || map.centerCoordinate.longitude != c.longitude { map.setCenter(c, animated: false) }
-        let dir = (orientation == .headUp ? (heading ?? 0) : 0)
+        // 艏向上模式下艏向缺失：保持当前朝向，不静默回北向上（ContentView 显示「艏向丢失」提示，审核 N-61）
+        let dir: Double
+        if orientation == .headUp { guard let h = heading else { return }; dir = h } else { dir = 0 }
         if abs(map.direction - dir) > 0.5 { map.setDirection(dir, animated: false) }
     }
 

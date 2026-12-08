@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 import Observation
 @preconcurrency import MapLibre
 import NaviCore
@@ -26,6 +27,8 @@ final class AppCoordinator {
     var cursorCoord: (lat: Double, lon: Double)?
     private var wired = false
     private var bgTask = UIBackgroundTaskIdentifier.invalid
+    /// 靠泊告警监视（10 Hz，与视图生命周期无关；审核 N-53）。
+    @ObservationIgnored private var monitor: BerthMonitor?
 
     func wireIfNeeded(systemDark: Bool) {
         guard !wired else { return }
@@ -33,13 +36,15 @@ final class AppCoordinator {
         ThemeVeil.shared.apply(mode: settings.theme, level: settings.dimLevel)
         pushWeather()
         settings.systemDark = systemDark
-        MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }
+        MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(max(0, settings.cacheMB)) * 1_048_576) { _ in }
         controller.model = model
         controller.display = display
         model.setCheckHorizon(display.checkHorizon)
         controller.onOwnInfo = { [weak self] in self?.ownInfo = $0 }
         controller.onPickS57 = { [weak self] in self?.pickedS57Features = $0 }
         controller.onCursorTap = { [weak self] c in self?.cursorCoord = (c.latitude, c.longitude) }
+        monitor = BerthMonitor(model: model, store: berths, alarm: alarm, display: display)
+        monitor?.start()
         model.berthLines = { [weak self] in self?.berths.lines ?? [] }
         controller.berthStore = berths
         controller.routeStore = routes
@@ -51,7 +56,9 @@ final class AppCoordinator {
                 self.alarm.beepOnce()
             }
             self.track.tick(snap, mmsi: self.model.currentOwnMMSI)
-            if !self.model.isNonRealTimeReplay {
+            // 回放中不响靠泊 / 走锚 / ROT 声音：回放数据不是当前态势（审核 N-71）
+            if !self.model.replaying {
+                self.alarm.anchorUpdate(dragging: self.model.anchorStatus?.dragging == true)
                 self.alarm.rotUpdate(snap)
             }
         }
@@ -75,6 +82,7 @@ final class AppCoordinator {
         controller.theme = settings.theme
         controller.orientation = settings.orientation
         controller.follow = settings.follow
+        controller.onFollowDisabled = { [weak self] in self?.settings.follow = false }
         controller.styleFailed = { [weak self] msg in
             guard let self else { return }
             var m = msg
@@ -90,19 +98,40 @@ final class AppCoordinator {
         switch phase {
         case .background:
             model.recorder.sync()      // 进后台先把缓冲落盘（即便后台宽限随后断线也不丢已收数据）
+            if model.isLive || model.anchorWatch.active || model.berthMode { postBackgroundNotice() }
             guard model.isLive, bgTask == .invalid else { return }
             bgTask = UIApplication.shared.beginBackgroundTask(withName: "navi-link") { [weak self] in
-                Task { @MainActor in
+                // 过期回调在主线程同步执行：异步 Task 可能晚于回调返回，系统会因超时终止 App（审核 N-15）
+                MainActor.assumeIsolated {
                     self?.model.suspendForBackground()
                     self?.endBG()
                 }
             }
         case .active:
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.bgNoticeID])
             endBG()
             model.resumeFromBackground()
         default:
             break
         }
+    }
+
+    static let bgNoticeID = "navi.background-notice"
+
+    /// 开启锚更 / 靠泊模式时调用：首次会弹出通知权限请求（只用于「后台不监视」提醒）。
+    func requestNotificationAuthIfNeeded() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    /// 进后台即提醒：App 在后台不监视，约 30 s 后断线，靠泊 / 走锚 / ROT 告警全部停止（审核 N-57）。
+    private func postBackgroundNotice() {
+        let c = UNMutableNotificationContent()
+        c.title = "领航助手已转入后台"
+        c.body = "后台不监视：靠泊、走锚、ROT 告警已暂停，约 30 秒后数据源断开。请回到前台。"
+        c.sound = .default
+        c.interruptionLevel = .timeSensitive
+        let req = UNNotificationRequest(identifier: Self.bgNoticeID, content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false))
+        UNUserNotificationCenter.current().add(req)
     }
 
     private func endBG() {

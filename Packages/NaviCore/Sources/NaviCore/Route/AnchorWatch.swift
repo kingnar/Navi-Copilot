@@ -23,6 +23,7 @@ public struct AnchorWatchStatus: Sendable, Equatable {
 
 public enum AnchorWatch {
     /// 自当前参考天线沿艏向 `toBow + forwardOffsetMeters` 推算入泥抛锚点（对标 SEAiq AnchorHelp）。
+    @available(*, deprecated, message: "艏向未知时会按 0° 推算；请用 dropPointIfHeadingKnown（审核 N-48）")
     public static func dropPoint(lat: Double, lon: Double, headingDeg: Double?, toBow: Double, forwardOffsetMeters: Double = 20) -> (lat: Double, lon: Double) {
         let h = (headingDeg ?? 0) * .pi / 180
         let dist = max(0, toBow) + max(0, forwardOffsetMeters)
@@ -31,10 +32,17 @@ public enum AnchorWatch {
         return (p.lat, p.lon)
     }
 
+    static func dropPointUnchecked(lat: Double, lon: Double, headingDeg: Double, toBow: Double, forwardOffsetMeters: Double) -> (lat: Double, lon: Double) {
+        let h = headingDeg * .pi / 180
+        let dist = max(0, toBow) + max(0, forwardOffsetMeters)
+        let p = LocalFrame(lat0: lat, lon0: lon).toLatLon(Vec2(dist * sin(h), dist * cos(h)))
+        return (p.lat, p.lon)
+    }
+
     /// 艏向未知时不推算抛锚点（按 0° 推算会把锚位放错方向）。
     public static func dropPointIfHeadingKnown(lat: Double, lon: Double, headingDeg: Double?, toBow: Double, forwardOffsetMeters: Double = 20) -> (lat: Double, lon: Double)? {
         guard let h = headingDeg else { return nil }
-        return dropPoint(lat: lat, lon: lon, headingDeg: h, toBow: toBow, forwardOffsetMeters: forwardOffsetMeters)
+        return dropPointUnchecked(lat: lat, lon: lon, headingDeg: h, toBow: toBow, forwardOffsetMeters: forwardOffsetMeters)
     }
 
     public static func evaluate(config: AnchorWatchConfig, lat: Double, lon: Double) -> AnchorWatchStatus? {

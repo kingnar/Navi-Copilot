@@ -708,12 +708,13 @@ final class ConnectionModel {
                 let f = LocalFrame(lat0: la, lon0: lo)
                 return lines.compactMap { $0.signedDistance(from: Vec2(0, 0), in: f).map { abs($0.d) } }.min()
             }
-            let assess = Dictionary(uniqueKeysWithValues: RiskAssessor.assess(own: own!, targets: list, berthMode: berthMode, berthDistance: berthDist).map { ($0.mmsi, $0) })
+            let assess = Dictionary(uniqueKeysWithValues: RiskAssessor.assess(own: own!, targets: list, berthMode: berthMode, berthDistance: berthDist, now: t).map { ($0.mmsi, $0) })
             rows = list.compactMap { tg in
-                guard let a = assess[tg.mmsi], let la = tg.lat, let lo = tg.lon else { return nil }
-                return TargetRow(target: tg, lat: la, lon: lo, assessment: a, ageSeconds: t - (tg.lastPositionAt ?? tg.lastSeen))
+                // 运动未知或位置过期的目标不会出现在 assess 结果中：保留行但 assessment=nil，界面显示「未评估」而非「远离」
+                guard let la = tg.lat, let lo = tg.lon else { return nil }
+                return TargetRow(target: tg, lat: la, lon: lo, assessment: assess[tg.mmsi], ageSeconds: t - (tg.lastPositionAt ?? tg.lastSeen))
             }.sorted { a, b in
-                guard let x = a.assessment, let y = b.assessment else { return a.assessment != nil }
+                guard let x = a.assessment, let y = b.assessment else { return a.assessment != nil && b.assessment == nil }
                 return x.level != y.level ? x.level > y.level : x.cpa.cpaMeters < y.cpa.cpaMeters
             }
         } else if includeTargets {

@@ -17,5 +17,9 @@ struct NaviMapView: UIViewRepresentable {
 
     func updateUIView(_ uiView: MLNMapView, context: Context) {}
 
-    static func dismantleUIView(_ uiView: MLNMapView, coordinator: ()) {}
+    func makeCoordinator() -> MapController { controller }
+
+    static func dismantleUIView(_ uiView: MLNMapView, coordinator: MapController) {
+        coordinator.detach(ifCurrent: uiView)
+    }
 }

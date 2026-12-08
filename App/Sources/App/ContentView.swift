@@ -157,10 +157,39 @@ struct ContentView: View {
                         .font(.caption.bold()).foregroundStyle(.black)
                         .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.yellow, in: RoundedRectangle(cornerRadius: 8))
                 }
+                if model.anchorWatch.active {
+                    HStack(spacing: 8) {
+                        Label(String(format: "锚更：警戒半径 %.0f m · 锁屏 / 后台不监视", model.anchorWatch.alarmRadiusMeters), systemImage: "pin.circle.fill")
+                            .font(.caption.bold())
+                        Spacer()
+                        Button { model.anchorWatch.alarmRadiusMeters = max(20, model.anchorWatch.alarmRadiusMeters - 10) } label: { Image(systemName: "minus") }
+                        Button { model.anchorWatch.alarmRadiusMeters = min(2000, model.anchorWatch.alarmRadiusMeters + 10) } label: { Image(systemName: "plus") }
+                    }
+                    .buttonStyle(.bordered).controlSize(.mini)
+                    .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                }
                 if let aw = model.anchorStatus, aw.dragging {
-                    Label(String(format: "走锚警告！距锚位 %.0f m（BRG %.0f°）", aw.distanceMeters, aw.bearingToAnchorDeg), systemImage: "exclamationmark.octagon.fill")
-                        .font(.caption.bold()).foregroundStyle(settings.theme == .day ? Color.white : Color.black)
-                        .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.red, in: RoundedRectangle(cornerRadius: 8))
+                    Button { alarm.acknowledgeAnchor() } label: {
+                        Label(String(format: "走锚警告！距锚位 %.0f m（BRG %.0f°）%@", aw.distanceMeters, aw.bearingToAnchorDeg, alarm.anchorAcknowledged ? " · 已确认静音" : " · 点此确认静音"), systemImage: "exclamationmark.octagon.fill")
+                            .font(.caption.bold()).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(settings.theme == .day ? Color.white : Color.black)
+                    .padding(8).background(Color.red, in: RoundedRectangle(cornerRadius: 8))
+                }
+                if settings.orientation == .headUp, model.snapshot.heading?.fresh != true {
+                    Label("艏向丢失：海图保持当前朝向，勿按艏向上读图", systemImage: "location.north.line.fill")
+                        .font(.caption.bold()).padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.orange.opacity(0.85), in: RoundedRectangle(cornerRadius: 8)).foregroundStyle(.black)
+                }
+                if alarm.dataLost {
+                    Button { alarm.acknowledge() } label: {
+                        Label(alarm.dataLostAcknowledged ? "靠泊数据丢失（已确认）：读数不可用" : "靠泊数据丢失！位置 / 航速 / 艏向已过期，勿依赖读数（点此确认静音）", systemImage: "wifi.exclamationmark")
+                            .font(.caption.bold()).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(settings.theme == .day ? Color.white : Color.black)
+                    .padding(8).background(Color.red, in: RoundedRectangle(cornerRadius: 8))
                 }
                 if display.aisRelativeVectors {
                     Text("⚠︎ 相对本船运动矢量（Relative Courses）").font(.caption2.bold())
@@ -346,13 +375,16 @@ struct ContentView: View {
             ctl(model.anchorWatch.active ? "pin.circle.fill" : "pin.circle") {
                 if model.anchorWatch.active {
                     model.anchorWatch.active = false
-                } else if let p = model.snapshot.position?.value {
-                    let h = model.snapshot.heading.flatMap { $0.fresh ? $0.value : nil }
-                    guard let dp = AnchorWatch.dropPointIfHeadingKnown(lat: p.latitude, lon: p.longitude, headingDeg: h, toBow: model.ownDims?.toBow ?? 100) else {
-                        model.anchorNote = "无法开启锚更：缺少有效艏向，无法推算抛锚点"
-                        return
-                    }
-                    model.anchorWatch = AnchorWatchConfig(active: true, anchorLat: dp.lat, anchorLon: dp.lon, scopeMeters: 80, alarmRadiusMeters: (model.ownDims?.length ?? 150) + 80)
+                } else {
+                    // 抛锚点必须由「新鲜位置 + 新鲜艏向 + 已知尺寸」推算，缺一不可；不再用 100 m / 150 m 之类凭空默认值（审核 N-01）
+                    guard let pr = model.snapshot.position, pr.fresh else { model.anchorNote = "无法开启锚更：本船位置过期或缺失"; return }
+                    guard let hr = model.snapshot.heading, hr.fresh else { model.anchorNote = "无法开启锚更：缺少有效艏向，无法推算抛锚点"; return }
+                    guard let dims = model.ownDims else { model.anchorNote = "无法开启锚更：本船尺寸未知（请先取得 AIS 静态信息或手填）"; return }
+                    guard let dp = AnchorWatch.dropPointIfHeadingKnown(lat: pr.value.latitude, lon: pr.value.longitude, headingDeg: hr.value, toBow: dims.toBow) else { return }
+                    // 警戒半径默认 = 船长 + 80 m（经验起点，可在锚更条上 ±10 m 调整，待实船标定）
+                    model.anchorNote = nil
+                    model.anchorWatch = AnchorWatchConfig(active: true, anchorLat: dp.lat, anchorLon: dp.lon, scopeMeters: 80, alarmRadiusMeters: dims.length + 80)
+                    coordinator.requestNotificationAuthIfNeeded()
                 }
             }
             ctl(weather.show ? "cloud.sun.fill" : "cloud.sun") { showWeather = true }

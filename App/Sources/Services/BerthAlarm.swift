@@ -1,4 +1,5 @@
 import AVFoundation
+import UIKit
 import Observation
 import NaviCore
 
@@ -49,21 +50,74 @@ final class BerthAlarm {
         play(freq: v > 0 ? 1000 : 600)
     }
 
-    func acknowledge() { acknowledged = true; sounding = false; players[880]?.stop(); scheduleDeactivate() }
+    /// 数据丢失告警：靠泊评估此前处于注意 / 危险，输入随后失效（位置 / 速度 / 艏向过期等）时，
+    /// 不得当作「一切正常」而静音复位，改用另一音调持续提示（审核 N-54）。
+    private(set) var dataLost = false
+    private(set) var dataLostAcknowledged = false
+    /// 走锚告警通道（审核 N-01）。
+    private(set) var anchorSounding = false
+    private(set) var anchorAcknowledged = false
+    @ObservationIgnored private var belowDangerSince: Date?
+    @ObservationIgnored private var lastBadAt: Date?
+    @ObservationIgnored private var lastLostBeep = Date.distantPast
+    @ObservationIgnored private var lastAnchorBeep = Date.distantPast
+    /// 降到危险以下须持续这么久才复位「已确认」，防止阈值附近抖动反复重响（审核 N-59）。默认值待实录标定。
+    static let resetHysteresisSeconds = 3.0
+    /// 此前多久内曾处于注意 / 危险，才把数据失效视为「数据丢失」。
+    static let lostWindowSeconds = 30.0
 
-    /// 每个仪表刷新周期调用：`worst` 为所有关键点中最严重的等级。
-    func update(worst: BerthAlert) {
-        guard worst == .danger else {
-            if acknowledged { acknowledged = false }
-            if sounding { sounding = false; scheduleDeactivate() }
+    func acknowledge() {
+        acknowledged = true; sounding = false; players[880]?.stop()
+        if dataLost { dataLostAcknowledged = true }
+        scheduleDeactivate()
+    }
+
+    func acknowledgeAnchor() { anchorAcknowledged = true; anchorSounding = false }
+
+    /// 走锚告警：每 2 s 一声 + 触觉；可确认静音，回到锚位半径内自动复位。
+    func anchorUpdate(dragging: Bool) {
+        guard dragging else {
+            anchorSounding = false; anchorAcknowledged = false
             return
         }
+        guard !anchorAcknowledged else { return }
+        anchorSounding = true
+        guard enabled, Date().timeIntervalSince(lastAnchorBeep) >= 2.0 else { return }
+        lastAnchorBeep = Date()
+        play(freq: 700); haptic()
+    }
+
+    /// 每个监视周期调用：`worst` 为所有关键点中最严重的等级；`dataValid=false` 表示输入已失效。
+    func update(worst: BerthAlert, dataValid: Bool = true) {
+        let now = Date()
+        guard dataValid else {
+            if let t = lastBadAt, now.timeIntervalSince(t) < Self.lostWindowSeconds { dataLost = true }
+            if sounding { sounding = false }
+            if dataLost, enabled, !dataLostAcknowledged, now.timeIntervalSince(lastLostBeep) >= 2.0 {
+                lastLostBeep = now
+                play(freq: 600); haptic()
+            }
+            return   // 不复位 acknowledged：数据回来时若仍危险不应重新炸响
+        }
+        dataLost = false; dataLostAcknowledged = false
+        if worst >= .caution { lastBadAt = now }
+        guard worst == .danger else {
+            if sounding { sounding = false; scheduleDeactivate() }
+            if acknowledged {
+                if belowDangerSince == nil { belowDangerSince = now }
+                if let t = belowDangerSince, now.timeIntervalSince(t) >= Self.resetHysteresisSeconds { acknowledged = false; belowDangerSince = nil }
+            }
+            return
+        }
+        belowDangerSince = nil
         guard enabled, !acknowledged else { return }
         sounding = true
-        guard Date().timeIntervalSince(lastBeep) >= 1.5 else { return }
-        lastBeep = Date()
-        beep()
+        guard now.timeIntervalSince(lastBeep) >= 1.5 else { return }
+        lastBeep = now
+        beep(); haptic()
     }
+
+    private func haptic() { UINotificationFeedbackGenerator().notificationOccurred(.error) }
 
     private func scheduleDeactivate() {
         deactivateTask?.cancel()

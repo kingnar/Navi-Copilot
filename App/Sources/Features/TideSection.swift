@@ -10,8 +10,9 @@ struct TideSectionView: View {
     @AppStorage("officialPortName") private var officialName = ""
     @AppStorage("manualTideName") private var manualName = ""
     @AppStorage("manualTideJSON") private var manualJSON = ""
-    @AppStorage("ukcChartDepth") private var chartDepth = 12.0
-    @AppStorage("ukcDraft") private var draft = 10.0
+    /// 0 = 未录入：不再用占位值（12 m / 10 m）参与 UKC（审核 N-60）。
+    @AppStorage("ukcChartDepth") private var chartDepth = 0.0
+    @AppStorage("ukcDraft") private var draft = 0.0
     @AppStorage("ownDraughtMode") private var draughtMode = FieldMode.auto.rawValue
     /// 吃水有效值：自动模式且已取到 AIS（或其档案）时用 AIS 值，否则用手填备选值。
     private var aisDraught: Double? {
@@ -221,12 +222,15 @@ struct TideSectionView: View {
         )
     }
 
-    private var squatNow: Double {
-        let sog = model.snapshot.velocity?.fresh == true ? (model.snapshot.velocity?.value.sogKnots ?? 0) : 0
-        return UKC.squatM(speedKnots: sog, confined: confined)
+    /// 下沉量：优先对水航速（STW，逆流时 SOG 偏小），其次 SOG；两者都不新鲜时返回 nil——不得当作 0（审核 N-40）。
+    private var squatSpeed: Double? {
+        if let stw = model.stwKnots { return stw }
+        if model.snapshot.velocity?.fresh == true { return model.snapshot.velocity?.value.sogKnots ?? 0 }
+        return nil
     }
+    private var squatNow: Double? { squatSpeed.map { UKC.squatM(speedKnots: $0, confined: confined) } }
     private func thresholdM(_ c: TideCurve) -> Double? {
-        datumOK ? ukcMin + effDraft + squatNow + wave + (c.uncertaintyM ?? 0) - chartDepth : nil
+        (datumOK && chartDepth > 0 && effDraft >= 0.5) ? squatNow.map { ukcMin + effDraft + $0 + wave + (c.uncertaintyM ?? 0) - chartDepth } : nil
     }
 
     @ViewBuilder private func curveBody(_ c: TideCurve) -> some View {
@@ -280,15 +284,15 @@ struct TideSectionView: View {
     @ViewBuilder private func ukcSection(_ c: TideCurve) -> some View {
         let lowH = c.extremes.filter { !$0.isHigh }.min(by: { $0.heightM < $1.heightM })?.hour ?? 12
         let hour = activeHour ?? nowHour ?? lowH
-        let input = UKC.Input(chartDepthM: chartDepth, tideHeightM: c.height(atHour: hour), draftM: effDraft, squatM: squatNow, waveAllowanceM: wave,
+        let input = UKC.Input(chartDepthM: chartDepth, tideHeightM: c.height(atHour: hour), draftM: effDraft, squatM: squatNow ?? 0, waveAllowanceM: wave,
                               tideRmseM: c.uncertaintyM ?? 0, datumConfirmed: datumOK)
         Section("富余水深（UKC）估算（\(activeHour == nil && nowHour == nil ? "当日最低潮 " : "")\(TideScrubChart.hhmm(hour))）") {
-            Stepper(value: $chartDepth, in: 0...60, step: 0.1) { Text(String(format: "海图水深 %.1f m", chartDepth)) }
+            Stepper(value: $chartDepth, in: 0...60, step: 0.1) { Text(chartDepth <= 0 ? "海图水深 未录入" : String(format: "海图水深 %.1f m", chartDepth)) }
             if let a = aisDraught {
                 LabeledContent("吃水（自动 · 本船 AIS）") { Text(String(format: "%.1f m", a)).monospacedDigit() }
                 Text("来自船上 AIS 静态报告，由船员手录、可能过期，请与引航卡核对；要手填请在 设置 → 本船 切到「手动」。").font(.caption).foregroundStyle(.orange)
             } else {
-                Stepper(value: $draft, in: 0...30, step: 0.1) { Text(String(format: "吃水 %.1f m（手填）", draft)) }
+                Stepper(value: $draft, in: 0...30, step: 0.1) { Text(draft < 0.5 ? "吃水 未录入（须 ≥ 0.5 m）" : String(format: "吃水 %.1f m（手填）", draft)) }
             }
             Stepper(value: $wave, in: 0...5, step: 0.1) { Text(String(format: "波浪等裕度 %.1f m（手动）", wave)) }
             Toggle("受限航道（下沉量分母 50）", isOn: $confined)
@@ -298,13 +302,16 @@ struct TideSectionView: View {
             } else {
                 Toggle("已核对：海图水深基准 = 本站潮高基准面", isOn: datumOKBinding)
             }
-            switch UKC.compute(input) {
+            let sq = squatNow
+            switch sq == nil ? UKC.Result.unavailable("航速（SOG / STW）过期，无法估算下沉量") : UKC.compute(input) {
+            case .unavailable(let why):
+                Text("UKC 不可用：\(why)。").font(.caption.bold()).foregroundStyle(.orange)
             case .datumUnconfirmed:
                 Text("水深基准与潮高基准未核对：只显示潮高，不给 UKC。海图水深基准（S-57 的 SDAT）常与潮高基准不同，须确认后再勾选。").font(.caption).foregroundStyle(.orange)
             case .clearance(let m, let pct):
                 VStack(alignment: .leading, spacing: 2) {
                     Text(String(format: "UKC ≈ %.2f m（%.0f%% 吃水）", m, pct)).font(.title3.bold().monospacedDigit()).foregroundStyle(m < 0 ? Color.red : .primary)
-                    Text(String(format: "= 水深 %.1f + 潮高 %.2f − 吃水 %.1f − 下沉量 %.2f − 波浪 %.1f − 潮高不确定度 %.2f", chartDepth, input.tideHeightM, effDraft, squatNow, wave, input.tideRmseM))
+                    Text(String(format: "= 水深 %.1f + 潮高 %.2f − 吃水 %.1f − 下沉量 %.2f − 波浪 %.1f − 潮高不确定度 %.2f", chartDepth, input.tideHeightM, effDraft, sq ?? 0, wave, input.tideRmseM))
                         .font(.caption).foregroundStyle(.secondary)
                     Text("估算值，不含气象增减水与潮流；不替代正规富余水深核算。").font(.caption).foregroundStyle(.secondary)
                 }

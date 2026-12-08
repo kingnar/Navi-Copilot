@@ -173,7 +173,8 @@ final class OwnShipLayer {
             C("own-kp-\(a)")?.circleStrokeColor = NSExpression(forConstantValue: p.water)
         }
         let dot = C("own-dot")
-        dot?.circleColor = NSExpression(forConstantValue: p.caution)
+        let dotStaleGrey = mode == .night ? p.receding : UIColor(red: 0.45, green: 0.52, blue: 0.58, alpha: 1)
+        dot?.circleColor = NSExpression(format: "TERNARY(stale == 1, %@, %@)", dotStaleGrey, p.caution)
         dot?.circleStrokeColor = NSExpression(forConstantValue: p.water)
     }
 
@@ -185,12 +186,14 @@ final class OwnShipLayer {
     func write(_ f: MapFrame, model: ConnectionModel, berthStore: BerthStore?, prefs: OwnShipDisplayPrefs,
                tickCount: Int, map: MLNMapView) -> (lat: Double, lon: Double, heading: Double?)? {
         guard let o = f.ownMotion else {
-            if let pos = f.snapshot.position?.value {
+            if let pr = f.snapshot.position {
+                let pos = pr.value
                 let pt = MLNPointFeature(); pt.coordinate = CLLocationCoordinate2D(latitude: pos.latitude, longitude: pos.longitude)
-                pt.attributes = ["kind": "pos"]
+                // 位置过期：船点变灰并不再驱动地图跟随（审核 N-56）；仅速度过期时位置仍可信，照常跟随
+                pt.attributes = ["kind": "pos", "stale": pr.fresh ? 0 : 1]
                 source?.shape = pt
                 publish(nil)
-                return (pos.latitude, pos.longitude, nil)
+                return pr.fresh ? (pos.latitude, pos.longitude, nil) : nil
             }
             source?.shape = nil
             publish(nil)

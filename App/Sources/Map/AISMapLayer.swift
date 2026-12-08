@@ -54,6 +54,7 @@ final class AISMapLayer {
         for l in [RiskLevel.danger, .caution, .safe, .receding] {
             style.setImage(Self.triangle(level: l, color: p.color(l), outline: p.water), forName: "tri-\(Self.name(l))")
         }
+        style.setImage(Self.unknownTriangle(color: p.ownLine, outline: p.water), forName: "tri-unknown")
         style.setImage(Self.atonIcon(virtual: false, offPos: false, color: p.safe, outline: p.water), forName: "aton-real")
         style.setImage(Self.atonIcon(virtual: true, offPos: false, color: p.caution, outline: p.water), forName: "aton-virt")
         style.setImage(Self.atonIcon(virtual: false, offPos: true, color: p.danger, outline: p.water), forName: "aton-offpos")
@@ -76,7 +77,16 @@ final class AISMapLayer {
         let ownM = f.ownMotion
 
         for r in f.rows where r.ageSeconds < 600 {
-            let lvl = r.assessment?.level ?? .receding
+            // 未评估（本船位置过期 / 目标运动未知 / 目标位置过期）用灰色虚边「未评估」图标，绝不画成「远离」（审核 N-55/N-62）
+            guard let assessment = r.assessment else {
+                let fu = MLNPointFeature()
+                fu.coordinate = CLLocationCoordinate2D(latitude: r.lat, longitude: r.lon)
+                let rotU = r.target.headingDeg ?? (((r.target.sogKnots ?? 0) >= 1) ? r.target.cogDeg : nil) ?? 0
+                fu.attributes = ["icon": "tri-unknown", "rot": rotU, "mmsi": r.target.mmsi]
+                pts.append(fu)
+                continue
+            }
+            let lvl = assessment.level
             let f1 = MLNPointFeature()
             f1.coordinate = CLLocationCoordinate2D(latitude: r.lat, longitude: r.lon)
             let rot = r.target.headingDeg ?? (((r.target.sogKnots ?? 0) >= 1) ? r.target.cogDeg : nil) ?? 0
@@ -143,6 +153,21 @@ final class AISMapLayer {
                 let dot = UIBezierPath(ovalIn: CGRect(x: 11, y: 11, width: 6, height: 6))
                 color.setFill(); dot.fill()
             }
+        }
+    }
+
+    /// 「未评估」图标：虚线空心三角 + 问号点，灰色，与「远离」（实线空心）区分。
+    static func unknownTriangle(color: UIColor, outline: UIColor) -> UIImage {
+        let size = CGSize(width: 40, height: 40)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            let c = CGPoint(x: 20, y: 20)
+            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: c.x + (x - 9) * 0.85, y: c.y + (y - 11) * 0.85) }
+            let path = UIBezierPath()
+            path.move(to: pt(9, 1)); path.addLine(to: pt(17, 21)); path.addLine(to: pt(9, 16.5)); path.addLine(to: pt(1, 21)); path.close()
+            outline.setStroke(); path.lineWidth = 4; path.stroke()
+            color.withAlphaComponent(0.7).setStroke(); path.lineWidth = 2; path.setLineDash([3, 3], count: 2, phase: 0); path.stroke()
+            let dot = UIBezierPath(ovalIn: CGRect(x: c.x - 2, y: c.y - 1, width: 4, height: 4))
+            color.withAlphaComponent(0.7).setFill(); dot.fill()
         }
     }
 

@@ -60,7 +60,7 @@ private func nm(_ x: Double) -> Double { x * 1852 }
         #expect(UKC.squatM(speedKnots: 0.2) == 0)
         #expect(abs(UKC.squatM(speedKnots: 10) - 0.81 * 100 / 50) < 1e-12)          // 受限航道
         #expect(abs(UKC.squatM(speedKnots: 10, confined: false) - 0.81) < 1e-12)
-        #expect(UKC.squatM(speedKnots: 60) == 2.5)                                    // 上限
+        #expect(abs(UKC.squatM(speedKnots: 60) - 0.81 * 3600 / 50) < 1e-9)           // 不再截顶（N-40）
     }
 }
 

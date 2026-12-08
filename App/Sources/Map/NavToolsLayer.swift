@@ -147,7 +147,7 @@ final class NavToolsLayer {
     func writeTools(model: ConnectionModel?) {
         guard let model else { toolsSource?.shape = nil; return }
         var feats: [MLNShape & MLNFeature] = []
-        if let pos = model.snapshot.position?.value, let tgt = model.eblTarget {
+        if let pr = model.snapshot.position, pr.fresh, case let pos = pr.value, let tgt = model.eblTarget {
             var c = [CLLocationCoordinate2D(latitude: pos.latitude, longitude: pos.longitude),
                      CLLocationCoordinate2D(latitude: tgt.lat, longitude: tgt.lon)]
             let l = MLNPolylineFeature(coordinates: &c, count: 2)

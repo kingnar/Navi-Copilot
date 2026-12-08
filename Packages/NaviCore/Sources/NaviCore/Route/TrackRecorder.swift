@@ -47,7 +47,7 @@ public struct TrackRecorder: Codable, Sendable, Equatable {
 
     @discardableResult
     public mutating func append(lat: Double, lon: Double, headingDeg: Double? = nil, mmsi: Int? = nil, at now: Double) -> Bool {
-        guard hours > 0 else { return false }
+        guard hours > 0, lat.isFinite, lon.isFinite, abs(lat) <= 90, abs(lon) <= 180 else { return false }   // 非有限值不入库（审核 N-49）
 
         var split = false
         if let m = mmsi {

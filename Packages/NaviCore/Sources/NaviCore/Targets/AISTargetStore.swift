@@ -42,9 +42,28 @@ public struct AISTarget: Sendable, Equatable, Identifiable {
     /// 最近 30 点短期尾迹（移动 ≥ 40 m 或 ≥ 60 s 才追加）。
     public var trail: [TargetTrailPoint] = []
 
+    /// 目标运动状态。SOG 不可用、或 SOG ≥ 0.5 kn 却无 COG 时返回 nil（运动未知，不得补 0 后照算 CPA；审核 N-35）。
     public var motion: MotionState? {
-        guard let lat, let lon else { return nil }
-        return MotionState(lat: lat, lon: lon, sogKnots: sogKnots ?? 0, cogDeg: cogDeg ?? 0, headingDeg: headingDeg, dims: dims)
+        guard let lat, let lon, let sog = sogKnots else { return nil }
+        let cog: Double
+        if let c = cogDeg { cog = c } else if sog < 0.5 { cog = 0 } else { return nil }
+        return MotionState(lat: lat, lon: lon, sogKnots: sog, cogDeg: cog, headingDeg: headingDeg, dims: dims)
+    }
+
+    /// 目标位置超过此时龄（秒）不再参与 CPA 评估（默认值，待实录标定；Class A 在航约 2–10 s、锚泊 3 min 一报）。
+    public static let staleAfterSeconds = 180.0
+
+    /// 外推到 `now` 的运动状态：按 SOG/COG 推算位置；位置时龄超过 `staleAfterSeconds` 或时龄为负（时基切换）返回 nil（审核 N-36）。
+    public func motion(at now: Double) -> MotionState? {
+        guard var m = motion else { return nil }
+        let age = now - (lastPositionAt ?? lastSeen)
+        guard age >= -1, age <= Self.staleAfterSeconds else { return nil }
+        if age > 1, m.sogKnots > 0 {
+            let d = Units.knotsToMps(m.sogKnots) * age, c = m.cogDeg * .pi / 180
+            let p = LocalFrame(lat0: m.lat, lon0: m.lon).toLatLon(Vec2(d * sin(c), d * cos(c)))
+            m.lat = p.lat; m.lon = p.lon
+        }
+        return m
     }
 }
 
@@ -315,7 +334,7 @@ public enum RiskAssessor {
     /// 靠泊模式的系泊判定：NavStatus = 5，或连续 3 次报告 SOG < 0.3 kn 且距任一泊位线 < 50 m。默认值待实录校准。
     public static func isMoored(_ t: AISTarget, distanceToNearestBerthLine: Double?) -> Bool {
         if let ty = t.shipType, neverSuppressTypes.contains(ty) { return false }
-        if t.navStatus == 5 { return true }
+        if t.navStatus == 5, (t.sogKnots ?? 0) < 1 { return true }   // 状态 5 但在航（SOG ≥ 1 kn）不得抑制（审核 N-37）
         if t.slowCount >= 3, let d = distanceToNearestBerthLine, d < 50 { return true }
         return false
     }
@@ -323,9 +342,10 @@ public enum RiskAssessor {
     /// 评估全部目标。`berthMode` 为真时对系泊目标只降等级（上限 `.safe`），不隐藏。
     public static func assess(own: MotionState, targets: [AISTarget], berthMode: Bool,
                               berthDistance: (AISTarget) -> Double? = { _ in nil },
-                              config: CPAConfig = .init()) -> [TargetAssessment] {
+                              config: CPAConfig = .init(), now: Double? = nil) -> [TargetAssessment] {
         targets.compactMap { t in
-            guard t.category == .vessel || t.category == .sarAircraft, let m = t.motion else { return nil }
+            // 给了 now：按时龄外推并剔除过期目标；运动未知 / 过期的目标不出评估（界面显示「未评估」）
+            guard t.category == .vessel || t.category == .sarAircraft, let m = now.map({ t.motion(at: $0) }) ?? t.motion else { return nil }
             let r = CPA.compute(own: own, target: m, config: config)
             let raw = CPA.level(r, config: config)
             let moored = berthMode && isMoored(t, distanceToNearestBerthLine: berthDistance(t))

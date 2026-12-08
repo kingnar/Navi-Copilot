@@ -41,11 +41,13 @@ public struct AISPosition: Equatable, Sendable {
     public var headingRaw: Int      // °；511 = 不可用
     public var second: Int          // 60 = 不可用
 
-    public var longitude: Double? { lonRaw == 108_600_000 ? nil : Double(lonRaw) / 600_000 }
-    public var latitude: Double? { latRaw == 54_600_000 ? nil : Double(latRaw) / 600_000 }
+    public var longitude: Double? { lonRaw == 108_600_000 ? nil : Self.inRange(Double(lonRaw) / 600_000, 180) }
+    public var latitude: Double? { latRaw == 54_600_000 ? nil : Self.inRange(Double(latRaw) / 600_000, 90) }
+    /// 越界值（标准哨兵之外的非法编码）一律视为不可用（审核 N-44）。
+    static func inRange(_ v: Double, _ lim: Double) -> Double? { abs(v) <= lim ? v : nil }
     public var sogKnots: Double? { sogRaw == 1023 ? nil : Double(sogRaw) / 10 }
     public var cog: Double? { cogRaw >= 3600 ? nil : Double(cogRaw) / 10 }
-    public var heading: Int? { headingRaw == 511 ? nil : headingRaw }
+    public var heading: Int? { (0...359).contains(headingRaw) ? headingRaw : nil }
 
     /// ROT_AIS → °/min（右转为正）。±127 = 快速转向无定量值，−128 = 无；这两种返回 nil，由调用方查 `rotState`。
     public var rotDegPerMin: Double? {
@@ -125,8 +127,10 @@ public struct AISBaseStation: Equatable, Sendable {
     public var second: Int
     public var lonRaw: Int
     public var latRaw: Int
-    public var longitude: Double? { lonRaw == 108_600_000 ? nil : Double(lonRaw) / 600_000 }
-    public var latitude: Double? { latRaw == 54_600_000 ? nil : Double(latRaw) / 600_000 }
+    public var longitude: Double? { lonRaw == 108_600_000 ? nil : Self.inRange(Double(lonRaw) / 600_000, 180) }
+    public var latitude: Double? { latRaw == 54_600_000 ? nil : Self.inRange(Double(latRaw) / 600_000, 90) }
+    /// 越界值（标准哨兵之外的非法编码）一律视为不可用（审核 N-44）。
+    static func inRange(_ v: Double, _ lim: Double) -> Double? { abs(v) <= lim ? v : nil }
 }
 
 /// AIS 类型 9：标准 SAR 搜救航空器位置报告（注意速度单位为整节 kn，非 0.1 kn）。
@@ -137,8 +141,10 @@ public struct AISSARAircraft: Equatable, Sendable {
     public var lonRaw: Int
     public var latRaw: Int
     public var cogRaw: Int            // 0.1°；3600 = 不可用
-    public var longitude: Double? { lonRaw == 108_600_000 ? nil : Double(lonRaw) / 600_000 }
-    public var latitude: Double? { latRaw == 54_600_000 ? nil : Double(latRaw) / 600_000 }
+    public var longitude: Double? { lonRaw == 108_600_000 ? nil : Self.inRange(Double(lonRaw) / 600_000, 180) }
+    public var latitude: Double? { latRaw == 54_600_000 ? nil : Self.inRange(Double(latRaw) / 600_000, 90) }
+    /// 越界值（标准哨兵之外的非法编码）一律视为不可用（审核 N-44）。
+    static func inRange(_ v: Double, _ lim: Double) -> Double? { abs(v) <= lim ? v : nil }
     public var cog: Double? { cogRaw >= 3600 ? nil : Double(cogRaw) / 10 }
 }
 
@@ -162,8 +168,10 @@ public struct AISAtoN: Equatable, Sendable {
     public var toStarboard: Int
     public var offPosition: Bool
     public var virtualAton: Bool
-    public var longitude: Double? { lonRaw == 108_600_000 ? nil : Double(lonRaw) / 600_000 }
-    public var latitude: Double? { latRaw == 54_600_000 ? nil : Double(latRaw) / 600_000 }
+    public var longitude: Double? { lonRaw == 108_600_000 ? nil : Self.inRange(Double(lonRaw) / 600_000, 180) }
+    public var latitude: Double? { latRaw == 54_600_000 ? nil : Self.inRange(Double(latRaw) / 600_000, 90) }
+    /// 越界值（标准哨兵之外的非法编码）一律视为不可用（审核 N-44）。
+    static func inRange(_ v: Double, _ lim: Double) -> Double? { abs(v) <= lim ? v : nil }
 }
 
 public enum AISDecoder {

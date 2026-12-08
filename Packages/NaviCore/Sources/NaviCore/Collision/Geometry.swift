@@ -21,7 +21,14 @@ public struct LocalFrame: Sendable {
         mPerDegLat = 111_132.954 - 559.822 * cos(2 * p) + 1.175 * cos(4 * p)
         mPerDegLon = 111_412.84 * cos(p) - 93.5 * cos(3 * p)
     }
-    public func toENU(lat: Double, lon: Double) -> Vec2 { Vec2((lon - lon0) * mPerDegLon, (lat - lat0) * mPerDegLat) }
+    public func toENU(lat: Double, lon: Double) -> Vec2 { Vec2(Self.wrap180(lon - lon0) * mPerDegLon, (lat - lat0) * mPerDegLat) }
+    /// 经差归一到 (−180, 180]：跨日界线不得算成相距数万公里（审核 N-38）。
+    static func wrap180(_ d: Double) -> Double {
+        guard d.isFinite else { return d }
+        var x = d.truncatingRemainder(dividingBy: 360)
+        if x > 180 { x -= 360 } else if x <= -180 { x += 360 }
+        return x
+    }
     public func toLatLon(_ v: Vec2) -> (lat: Double, lon: Double) { (lat0 + v.n / mPerDegLat, lon0 + v.e / mPerDegLon) }
 }
 
