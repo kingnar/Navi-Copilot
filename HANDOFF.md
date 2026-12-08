@@ -1,4 +1,4 @@
-# HANDOFF 交接快照（2026-12-08 · S-52 演进 P0 完成；P1a 完成待提交）
+# HANDOFF 交接快照（2026-12-08 · S-52 演进 P0 完成；P1a、P1b 完成）
 
 > 只保留当前快照（≤80 行）；历史见 `git log` 与 `CHANGELOG.md`；规则见 `AGENTS.md`。
 
@@ -19,7 +19,7 @@
 - 发现：旧样例 `US5CA13M` 已不在 NOAA 当日目录。基线 `scripts/check.sh` 全绿（NaviCore 263 / S57Kit 27）。
 
 ## 4. 下一步待办指令
-1. 提交 P1a（`Packages/S57Kit` 的 `Cell.swift`、`Dataset.swift`、`GoldenTests.swift`、`UpdaterTests.swift`，及 CHANGELOG / HANDOFF）。
-2. P1b：`ChartStore` 保存并应用 `.001+`（用 `S57Dataset(base:updates:)`）；**单个更新失败时保留已成功应用的部分并标注「更新未应用」，不要整幅拒绝**——实测 `US5CA16M.001` 是 402 字节、EDTN=0（基础为 46）的空更新，现被 `editionMismatch` 拒绝；`cacheVersion` 递增；`activeChartDatumNote` 改按 M_COVR；按使用带（INTU）合并图层 + M_COVR 遮罩；低带要素防吞字须覆盖点、面标注、沿线文字。
-3. 其后 P2（水深面 / 安全等深线，按 SPEC §9 的 SEABED01 / DEPARE03）、P3（点符号 / 水深点 / 孤立危险物）。颜色 / 查找表由 `scripts/gen_s52_tables.py` 生成，P2 前先定如何装进 App。
-4. 待核实：更新指针 / 坐标「插入」索引语义（现按首个新项落在 `ix`，真实数据下环全闭合，但 S-57 原文条款未核）；RVER 严格 +1 校验是否会误伤其他生产者的数据；MapLibre 环境缓存 `key=`、N-46、BLE #23、真机项。
+1. P2：水深面 / 安全等深线 / 水深点（SPEC §9：SEABED01、DEPARE03、DEPCNT03、SNDFRM04；用 `build/s52/colors.json`，先决定颜色表装进 App 资源还是运行时生成）。开工前先与 NOAA ENC Online 按 SPEC §5 锁定基准截图。
+2. P1b 已做：保存并应用 `.001+`（失败容错、更新包并入、`unappliedUpdates`）、M_COVR 覆盖（`ChartInfo.coverage`，`cacheVersion` 5）、`activeChartDatumNote` 按覆盖判定、同级图幅按比例尺叠放。
+3. **P1b 决定不做（2026-12-08 实测）**：①M_COVR 遮罩层——模拟器用 8 幅旧金山湾图幅验证，高优先级图幅自己的不透明水深面 / 陆地面已盖住下方低优先级内容，遮罩肉眼无差别；且遮罩会把「高优先级图幅无数据而低优先级有」处的信息（可能是危险物）也盖掉，不符合宁多勿漏。②按使用带合并图层 / 数据源——8 幅共 176 层仍 60 fps，暂无性能依据；需要时再做。③低带文字防吞字——MapLibre 自上而下放置符号，低带图层在下不会挤掉高带，无需处理。
+4. 待核实：更新指针 / 坐标「插入」索引语义（现按首个新项落在 `ix`，真实数据下环全闭合，S-57 原文条款未核）；RVER 严格 +1 校验是否误伤其他生产者；SPEC §9 中 CSP 与 S-52 4.0.x 的差异靠 NOAA 并排核对；MapLibre 环境缓存 `key=`、N-46、BLE #23、真机项。

@@ -8,7 +8,7 @@ public struct S57Coverage: Codable, Sendable, Equatable {
         public var rings: [[Double]]
         public init(rings: [[Double]]) { self.rings = rings }
 
-        func contains(lon: Double, lat: Double) -> Bool {
+        public func contains(lon: Double, lat: Double) -> Bool {
             guard let outer = rings.first, Self.inRing(outer, lon, lat) else { return false }
             return !rings.dropFirst().contains { Self.inRing($0, lon, lat) }
         }

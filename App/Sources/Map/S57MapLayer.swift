@@ -55,7 +55,13 @@ final class S57MapLayer {
 
     func apply(in style: MLNStyle, store: ChartStore?, theme: ThemeMode, baseStyle: BaseStyle) {
         guard let store else { return }
-        let on = store.charts.filter(\.enabled).sorted { ($0.intendedUsage, $0.id) < ($1.intendedUsage, $1.id) }
+        // 绘制顺序（自下而上）：用途级别升序；同级里编制比例尺分母大的（小比例尺）在下、分母小的（大比例尺、更详细）在上，
+        // 重叠处由更详细的图幅盖住（ECDIS 的覆盖优先规则）；其余按 id 稳定排序。
+        let on = store.charts.filter(\.enabled).sorted { a, b in
+            if a.intendedUsage != b.intendedUsage { return a.intendedUsage < b.intendedUsage }
+            if a.compilationScale != b.compilationScale { return a.compilationScale > b.compilationScale }
+            return a.id < b.id
+        }
         let sig = on.map { "\($0.id):\($0.cacheVersion):\($0.edition).\($0.update):\($0.featureCount):\($0.incompleteRings)" }.joined(separator: ",")   // 同名重导入换版次后必须重装图层（审核 N-09）
         if sig != chartSig {
             chartSig = sig
