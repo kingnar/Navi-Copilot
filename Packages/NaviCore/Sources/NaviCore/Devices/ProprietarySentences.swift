@@ -29,7 +29,7 @@ public enum ProprietaryDecoder {
         // 2. KSNTEK：$PKSNTEK,...（电量/状态字段随固件变化，确认百分比特征时提取）
         if s.type.hasPrefix("KSNTEK") {
             let pct = f.compactMap { Double($0) }.first { (1...100).contains($0) && $0.rounded() == $0 }
-            return ProprietaryStatus(vendor: "KSNTEK", batteryPercent: pct, note: pct.map { "状态/电量 \(Int($0))%" })
+            return ProprietaryStatus(vendor: "KSNTEK", batteryPercent: pct, note: pct.map { "疑似电量 \(Int($0))%（字段含义未经实测，勿作依据）" })
         }
         // 3. CENKIN：$PCOEP / $PCOET（横纵摇与加速度等状态，待实录定标）
         if s.type == "COEP" || s.type == "COET" {

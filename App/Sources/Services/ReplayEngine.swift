@@ -1,104 +1,215 @@
 import Foundation
 import NaviCore
 
-/// 回放引擎：严格使用日志内 `RecordLine.monotonic` 作为物理仿真时间戳，保证 1× / 2× / 4× / 10× 倍速下 OLS / Kalman / 速率统计与 1× 逐帧一致。
+enum ReplayError: LocalizedError {
+    case empty(skipped: Int)
+    case unreadable(String)
+    var errorDescription: String? {
+        switch self {
+        case .empty(let n): "记录文件为空或格式无法识别（跳过 \(n) 行）"
+        case .unreadable(let m): "无法读取记录文件：\(m)"
+        }
+    }
+}
+
+/// 日志回放引擎。严格以日志内 `RecordLine.monotonic` 作为仿真时钟（`simulatedTime`），倍速只改变「真实等待时间」，
+/// 不改变融合 / OLS / Kalman 看到的时间间隔，所以 1× 与 10× 的结算结果一致。
+///
+/// 生命周期：`idle → loading → playing ⇄ paused → ended → idle`。
+/// 解析在后台线程；seek 与循环重启前通过 `onReset` 请上层清空管线，再快速回灌 60 s 预滚数据（审核 S0-1 / S2-3 / S2-4）。
 @MainActor
 final class ReplayEngine {
-    private var task: Task<Void, Never>?
-    private var items: [ReplaySchedule.Item] = []
-    private var lines: [RecordLine] = []
-    private var cursor = 0
-    private(set) var speed: Double = 1.0
-    private(set) var isPlaying = false
-    private(set) var isPaused = false
+    enum Phase: Equatable { case idle, loading, playing, paused, ended }
+
+    private(set) var phase: Phase = .idle {
+        didSet { if phase != oldValue { onPhase?(phase) } }
+    }
+    /// 回放时基是否生效：`now` 取 `simulatedTime`。`ended` / `paused` 保持冻结，避免时基突然切回本机时钟。
+    var isTimebaseActive: Bool { phase == .playing || phase == .paused || phase == .ended }
     private(set) var simulatedTime: Double = 0
+    var speed: Double { cursor.speed }
+    var loop = false
+
+    private var lines: [RecordLine] = []
+    private var cursor = ReplayCursor(times: [])
+    private var task: Task<Void, Never>?
+    private var generation = 0
+    private var lastPublish = ContinuousClock.now
 
     var onLine: ((RecordLine) -> Void)?
-    var onProgress: ((_ index: Int, _ total: Int, _ progress: Double) -> Void)?
-    var onFinished: (() -> Void)?
+    /// seek / 循环重启前调用：上层应清空融合与目标库。
+    var onReset: (() -> Void)?
+    /// ≤ 4 Hz 的进度发布。
+    var onProgress: (() -> Void)?
+    var onPhase: ((Phase) -> Void)?
+
+    // MARK: 进度（只读）
 
     var totalCount: Int { lines.count }
-    var currentIndex: Int { cursor }
+    var elapsedSeconds: Double { cursor.elapsedSeconds }
+    var totalSeconds: Double { cursor.totalSeconds }
+    var progress: Double { phase == .ended ? 1 : cursor.progress }
+    /// 当前行的 UTC 文本（`RecordLine.utc`；纯文本日志无 UTC 时为 nil）。
+    var currentUTC: String? {
+        guard !lines.isEmpty else { return nil }
+        let u = lines[min(max(0, cursor.index - 1), lines.count - 1)].utc
+        return u.isEmpty ? nil : u
+    }
 
-    func start(url: URL, speed: Double) throws {
+    // MARK: 控制
+
+    /// 后台读取并解析（多分卷按顺序串接），成功后自动开始播放。
+    func start(urls: [URL], speed: Double, loop: Bool) async throws {
         stop()
-        let text = try String(contentsOf: url, encoding: .utf8)
-        let parsed = Recording.parse(text)
-        guard !parsed.lines.isEmpty else {
-            throw NSError(domain: "ReplayEngine", code: 1, userInfo: [NSLocalizedDescriptionKey: "记录文件为空或格式不对（跳过 \(parsed.skipped) 行）"])
+        generation += 1
+        let gen = generation
+        phase = .loading
+        self.loop = loop
+
+        let parsed: (lines: [RecordLine], skipped: Int, format: RecordingFormat)
+        do {
+            parsed = try await Task.detached(priority: .userInitiated) { () throws -> ([RecordLine], Int, RecordingFormat) in
+                var all: [RecordLine] = []
+                var skipped = 0
+                var format: RecordingFormat = .unknown
+                for u in urls {
+                    let data: Data
+                    do { data = try Data(contentsOf: u, options: .mappedIfSafe) } catch { throw ReplayError.unreadable(error.localizedDescription) }
+                    var p = Recording.parseAny(String(decoding: data, as: UTF8.self))
+                    skipped += p.skipped
+                    if format == .unknown { format = p.format }
+                    // 多卷串接：后一卷起点不得早于前一卷终点，否则整体平移（保证时间轴单调）
+                    if let last = all.last?.monotonic, let first = p.lines.first?.monotonic, first < last {
+                        let shift = last - first
+                        p.lines = p.lines.map { var l = $0; l.monotonic += shift; return l }
+                    }
+                    all.append(contentsOf: p.lines)
+                }
+                return (all, skipped, format)
+            }.value
+        } catch {
+            if gen == generation { phase = .idle }
+            throw error
         }
-        self.lines = parsed.lines
-        self.speed = max(0.25, speed)
-        self.cursor = 0
-        self.isPaused = false
-        self.isPlaying = true
-        self.simulatedTime = parsed.lines.first?.monotonic ?? 0
+        guard gen == generation else { throw CancellationError() }     // 加载期间用户已停止
+        guard !parsed.lines.isEmpty else { phase = .idle; throw ReplayError.empty(skipped: parsed.skipped) }
+
+        lines = parsed.lines
+        cursor = ReplayCursor(times: parsed.lines.map(\.monotonic), speed: speed)
+        simulatedTime = lines[0].monotonic
+        phase = .playing
+        publish(force: true)
         runLoop()
     }
 
     func setSpeed(_ newSpeed: Double) {
-        speed = max(0.25, newSpeed)
-        if isPlaying && !isPaused {
-            task?.cancel()
-            runLoop()
-        }
+        cursor.speed = newSpeed
+        if phase == .playing { task?.cancel(); runLoop() }
+        publish(force: true)
     }
 
     func togglePause() {
-        guard isPlaying else { return }
-        isPaused.toggle()
-        if isPaused {
-            task?.cancel()
-            task = nil
-        } else {
+        switch phase {
+        case .playing:
+            task?.cancel(); task = nil
+            phase = .paused
+        case .paused:
+            phase = .playing
             runLoop()
+        default: break
         }
+        publish(force: true)
     }
 
-    /// 跳转到指定比例位置 [0, 1]（重置后快进或从该点继续）。
+    /// 跳到日志时间轴 fraction∈[0,1]：清管线 → 快速回灌目标前 60 s → 继续（暂停状态保持暂停）。
     func seek(fraction: Double) {
-        guard !lines.isEmpty else { return }
-        let idx = max(0, min(lines.count - 1, Int((fraction * Double(lines.count - 1)).rounded())))
-        task?.cancel()
-        cursor = idx
-        simulatedTime = lines[idx].monotonic
-        onProgress?(cursor, lines.count, Double(cursor) / Double(max(1, lines.count - 1)))
-        if isPlaying && !isPaused { runLoop() }
+        guard isTimebaseActive, !lines.isEmpty else { return }
+        let wasPaused = phase == .paused
+        task?.cancel(); task = nil
+        let r = cursor.seek(fraction: fraction)
+        onReset?()
+        phase = wasPaused ? .paused : .playing
+        simulatedTime = lines[min(r.preRollStart, lines.count - 1)].monotonic
+        let gen = generation
+        task = Task { [weak self] in
+            guard let self else { return }
+            await self.injectFast(from: r.preRollStart, to: r.target, generation: gen)
+            guard !Task.isCancelled, gen == self.generation else { return }
+            self.cursor.jump(to: r.target)
+            self.publish(force: true)
+            if self.phase == .playing { await self.playLoop(generation: gen) }
+        }
     }
 
     func stop() {
-        task?.cancel()
-        task = nil
-        isPlaying = false
-        isPaused = false
+        task?.cancel(); task = nil
+        generation += 1
         lines = []
-        cursor = 0
+        cursor = ReplayCursor(times: [])
+        simulatedTime = 0
+        phase = .idle
     }
 
+    // MARK: 播放循环
+
     private func runLoop() {
-        let total = lines.count
-        let spd = speed
-        task = Task { [weak self] in
-            while let self, !Task.isCancelled, self.cursor < total {
-                let idx = self.cursor
-                let line = self.lines[idx]
-                if idx > 0 {
-                    let rawDt = max(0, line.monotonic - self.lines[idx - 1].monotonic)
-                    // 单步睡眠截断为 2.0 s，避免录制期间曾断流导致长时间卡死
-                    let sleepDt = min(2.0, rawDt / spd)
-                    if sleepDt > 0.001 {
-                        try? await Task.sleep(for: .seconds(sleepDt))
-                        if Task.isCancelled { return }
-                    }
+        task?.cancel()
+        let gen = generation
+        task = Task { [weak self] in await self?.playLoop(generation: gen) }
+    }
+
+    /// 在当前 Task 内持续播放，直到取消 / 结束。先 peek 取出下一行与应等待的秒数，睡完再 advance 并投递。
+    private func playLoop(generation gen: Int) async {
+        var owed = 0.0
+        while !Task.isCancelled, gen == generation {
+            guard let step = cursor.peek() else {
+                if loop, !lines.isEmpty {
+                    onReset?()
+                    cursor.jump(to: 0)
+                    simulatedTime = lines[0].monotonic
+                    owed = 0
+                    await Task.yield()
+                    continue
                 }
-                self.simulatedTime = line.monotonic
-                self.onLine?(line)
-                self.cursor = idx + 1
-                self.onProgress?(self.cursor, total, Double(self.cursor) / Double(max(1, total)))
+                phase = .ended
+                publish(force: true)
+                return
             }
-            guard let self, !Task.isCancelled else { return }
-            self.isPlaying = false
-            self.onFinished?()
+            owed += step.sleep
+            // 小于 4 ms 的间隔累积后再睡，避免数百行 / 秒的高倍速下每行都挂起一次
+            if owed >= 0.004 {
+                let wait = owed; owed = 0
+                try? await Task.sleep(for: .seconds(wait))
+                if Task.isCancelled || gen != generation { return }
+            }
+            cursor.advance()
+            deliver(step.index)
         }
+    }
+
+    private func deliver(_ i: Int) {
+        let line = lines[i]
+        simulatedTime = line.monotonic
+        onLine?(line)
+        publish(force: false)
+    }
+
+    /// 无睡眠回灌 [from, to)：每 200 行让出一次主线程。
+    private func injectFast(from: Int, to: Int, generation gen: Int) async {
+        var n = 0
+        var i = from
+        while i < to, i < lines.count {
+            if Task.isCancelled || gen != generation { return }
+            deliver(i)
+            i += 1; n += 1
+            if n % 200 == 0 { await Task.yield() }
+        }
+    }
+
+    private func publish(force: Bool) {
+        let now = ContinuousClock.now
+        guard force || now - lastPublish >= .milliseconds(250) else { return }
+        lastPublish = now
+        onProgress?()
     }
 }

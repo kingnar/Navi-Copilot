@@ -99,11 +99,48 @@ public struct BerthLine: Codable, Sendable, Equatable, Identifiable {
         }
     }
 
+    /// STS 动态泊位线不可用的原因（界面直接显示，不得悄悄回退到别的泊位线）。
+    public enum STSIssue: Sendable, Equatable {
+        case targetMissing
+        case noPosition
+        case positionStale(ageSeconds: Double)
+        case noHeading
+        case noDimensions
+
+        public var message: String {
+            switch self {
+            case .targetMissing: "STS 目标不在 AIS 列表"
+            case .noPosition: "STS 目标无位置"
+            case .positionStale(let a): String(format: "STS 目标 AIS 位置已过期 %.0f s", a)
+            case .noHeading: "STS 目标无可靠艏向（无真艏向且航速过低，COG 不可信）"
+            case .noDimensions: "STS 目标缺少船舶尺寸"
+            }
+        }
+    }
+
+    public enum STSResult: Sendable, Equatable {
+        case line(BerthLine)
+        case issue(STSIssue)
+    }
+
+    /// STS 目标 AIS 位置的最长时龄（秒）。超过即视为过期，不再据其画泊位线（审核 S1-4）。
+    public static let stsMaxPositionAgeSeconds = 30.0
+    /// 无真艏向时，COG 仅在目标航速不低于此值（节）时才可当艏向代用。
+    public static let stsMinCOGSpeedKnots = 2.0
+
     /// 根据选中 AIS 目标船生成 STS 动态并靠泊位线（沿着目标船邻接本船一侧从船尾延伸至船首，外延两端各 0.1 nm 方便对位）。
-    public static func fromSTS(target: AISTarget, ownLat: Double, ownLon: Double) -> BerthLine? {
-        guard let tLat = target.lat, let tLon = target.lon,
-              let hdg = target.headingDeg ?? target.cogDeg,
-              let dims = target.dims, dims.isValid else { return nil }
+    /// `now` 与 `AISTargetStore` 入库时刻同一时基。艏向只用目标自报的真艏向；缺失时仅当 SOG ≥ 2 kn 才以 COG 代用。
+    public static func sts(target: AISTarget, ownLat: Double, ownLon: Double, now: Double,
+                           maxPositionAgeSeconds: Double = stsMaxPositionAgeSeconds,
+                           minCOGSpeedKnots: Double = stsMinCOGSpeedKnots) -> STSResult {
+        guard let tLat = target.lat, let tLon = target.lon, let at = target.lastPositionAt else { return .issue(.noPosition) }
+        let age = now - at
+        guard age >= -Freshness.futureTolerance, age <= maxPositionAgeSeconds else { return .issue(.positionStale(ageSeconds: age)) }
+        let hdg: Double
+        if let h = target.headingDeg { hdg = h }
+        else if let c = target.cogDeg, (target.sogKnots ?? 0) >= minCOGSpeedKnots { hdg = c }
+        else { return .issue(.noHeading) }
+        guard let dims = target.dims, dims.isValid else { return .issue(.noDimensions) }
         let f = LocalFrame(lat0: tLat, lon0: tLon)
         let ownENU = f.toENU(lat: ownLat, lon: ownLon)
         let psi = hdg * .pi / 180
@@ -117,8 +154,14 @@ public struct BerthLine: Codable, Sendable, Equatable, Identifiable {
         let pBow = fwd * (dims.toBow + ext) + stbd * sideOffset
         let g1 = f.toLatLon(pStern), g2 = f.toLatLon(pBow)
         let label = "STS·\(target.name ?? String(target.mmsi))"
-        return BerthLine.make(name: label, kind: .side,
-                              points: [GeoPoint(lat: g1.lat, lon: g1.lon), GeoPoint(lat: g2.lat, lon: g2.lon)],
-                              waterPoint: GeoPoint(lat: ownLat, lon: ownLon))
+        guard let line = BerthLine.make(name: label, kind: .side,
+                                        points: [GeoPoint(lat: g1.lat, lon: g1.lon), GeoPoint(lat: g2.lat, lon: g2.lon)],
+                                        waterPoint: GeoPoint(lat: ownLat, lon: ownLon)) else { return .issue(.noDimensions) }
+        return .line(line)
+    }
+
+    public static func fromSTS(target: AISTarget, ownLat: Double, ownLon: Double, now: Double) -> BerthLine? {
+        if case .line(let l) = sts(target: target, ownLat: ownLat, ownLon: ownLon, now: now) { return l }
+        return nil
     }
 }

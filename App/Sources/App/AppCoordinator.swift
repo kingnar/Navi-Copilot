@@ -89,6 +89,7 @@ final class AppCoordinator {
     func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
         case .background:
+            model.recorder.sync()      // 进后台先把缓冲落盘（即便后台宽限随后断线也不丢已收数据）
             guard model.isLive, bgTask == .invalid else { return }
             bgTask = UIApplication.shared.beginBackgroundTask(withName: "navi-link") { [weak self] in
                 Task { @MainActor in

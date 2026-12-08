@@ -42,6 +42,15 @@ public enum Freshness {
         if isVDO { return min(35, max(10, 3 * (medianInterval ?? 10))) }
         return min(5, max(1, 3 * (medianInterval ?? 1)))
     }
+
+    /// 观测时刻晚于「现在」的容忍（秒）：跨源打戳 / 舍入误差。超过它说明时基被切换（回放 ↔ 实时、向后拖拽），观测不可信。
+    public static let futureTolerance = 1.0
+
+    /// 统一新鲜度判定：`age = now − 观测时刻`。
+    /// 负时龄（观测来自「未来」）一律不算新鲜——回放日志时基与本机时钟混用时，旧数据否则会被当成新数据（审核 S0-1）。
+    public static func isFresh(age: Double, isVDO: Bool, medianInterval: Double?) -> Bool {
+        age >= -futureTolerance && age <= threshold(isVDO: isVDO, medianInterval: medianInterval)
+    }
 }
 
 /// 某个量的当前取值。`fresh == false` 时仍给出最后一次的值，供界面灰显，但下游算法不得使用。
@@ -205,10 +214,10 @@ public struct OwnShipFusion: Sendable {
         s.latestMagneticHeading = lastMagHeading
         s.clockSkewSeconds = lastClockSkewSeconds
         if s.position?.origin == .gnss { s.gnssQuality = lastGNSSQuality }
-        if let gp = positions[.gnss], now - gp.t <= Freshness.threshold(isVDO: false, medianInterval: gp.median) {
+        if let gp = positions[.gnss], Freshness.isFresh(age: now - gp.t, isVDO: false, medianInterval: gp.median) {
             s.latestGNSSPosition = gp.value
         }
-        if let ap = positions[.ownAIS], now - ap.t <= Freshness.threshold(isVDO: true, medianInterval: ap.median) {
+        if let ap = positions[.ownAIS], Freshness.isFresh(age: now - ap.t, isVDO: true, medianInterval: ap.median) {
             s.latestAISPosition = ap.value
         }
 
@@ -223,7 +232,7 @@ public struct OwnShipFusion: Sendable {
 
         if let hOrigin = kalmanOrigin, kalman.initialized, let tr = headings[hOrigin] {
             let age = now - tr.t
-            let fresh = age <= Freshness.threshold(isVDO: hOrigin.isVDO, medianInterval: tr.median)
+            let fresh = Freshness.isFresh(age: age, isVDO: hOrigin.isVDO, medianInterval: tr.median)
             s.heading = Reading(value: kalman.headingExtrapolated(to: fresh ? now : tr.t), origin: hOrigin, source: tr.source,
                                 ageSeconds: age, fresh: fresh)
         }
@@ -255,7 +264,7 @@ public struct OwnShipFusion: Sendable {
         var out: [CrossCheckIssue] = []
         func fresh<V>(_ tr: Track<V>?, _ o: Origin) -> Bool {
             guard let tr else { return false }
-            return now - tr.t <= Freshness.threshold(isVDO: o.isVDO, medianInterval: tr.median)
+            return Freshness.isFresh(age: now - tr.t, isVDO: o.isVDO, medianInterval: tr.median)
         }
         if let g = positions[.gnss], let a = positions[.ownAIS], fresh(g, .gnss), fresh(a, .ownAIS) {
             let r = 6_371_000.0, rad = Double.pi / 180
@@ -343,7 +352,7 @@ public struct OwnShipFusion: Sendable {
         for o in priority(q) {
             guard let tr = dict[o] else { continue }
             let age = now - tr.t
-            let fresh = age <= Freshness.threshold(isVDO: o.isVDO, medianInterval: tr.median)
+            let fresh = Freshness.isFresh(age: age, isVDO: o.isVDO, medianInterval: tr.median)
             let r = Reading(value: tr.value, origin: o, source: tr.source, ageSeconds: age, fresh: fresh)
             if fresh { return r }
             if stale == nil || age < stale!.ageSeconds { stale = r }

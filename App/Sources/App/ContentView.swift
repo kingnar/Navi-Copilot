@@ -15,6 +15,7 @@ struct ContentView: View {
     @State private var showCharts = false
     @State private var showAbout = false
     @State private var showQuickOwn = false
+    @State private var showLogs = false
     @State private var showTrialROT = false
     @State private var eblPicking = false
     @Environment(\.scenePhase) private var scenePhase
@@ -75,6 +76,7 @@ struct ContentView: View {
         .sheet(isPresented: $showBerths) { BerthView(store: berths, controller: controller, startDraw: { berths.startDrawing() }) }
         .sheet(isPresented: $showSettings) { SettingsView(settings: settings, alarm: alarm, display: display, model: model).presentationDetents([.medium, .large]) }
         .sheet(isPresented: $showQuickOwn) { OwnShipQuickSheet(model: model) }
+        .sheet(isPresented: $showLogs) { LogsReplayView(model: model) }
         .sheet(isPresented: Binding(get: { !coordinator.pickedS57Features.isEmpty }, set: { if !$0 { coordinator.pickedS57Features = [] } })) {
             S57PickSheet(features: coordinator.pickedS57Features, berthStore: berths, ownPosition: controller.ownPosition)
         }
@@ -117,9 +119,18 @@ struct ContentView: View {
             NaviMapView(controller: controller).ignoresSafeArea()
             VStack(spacing: 6) {
                 HStack(alignment: .top) {
-                    readout
+                    VStack(alignment: .leading, spacing: 6) { readout; recordingCapsule }
                     Spacer()
                     controls
+                }
+                replayBanner
+                if let err = model.recorder.lastError {
+                    HStack {
+                        Label(err, systemImage: "exclamationmark.triangle.fill").font(.caption.weight(.semibold))
+                        Spacer()
+                        Button { model.recorder.lastError = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
+                    }
+                    .foregroundStyle(.white).padding(8).background(Color.red, in: RoundedRectangle(cornerRadius: 8))
                 }
                 if let banner = model.boardingBanner {
                     HStack {
@@ -342,6 +353,53 @@ struct ContentView: View {
             ctl("square.3.layers.3d") { showLayers = true }
             ctl("gearshape") { showSettings = true }
             ctl("info.circle") { showAbout = true }
+            recordButton
+            ctl(model.replaying ? "play.circle.fill" : "clock.arrow.circlepath") { model.library.reload(); showLogs = true }
+        }
+    }
+
+    /// 「录制数据」开关：录制中显示红色，写盘失败会自动关闭并在横幅提示。
+    private var recordButton: some View {
+        let on = model.recorder.enabled
+        return Button { model.recorder.enabled.toggle() } label: {
+            Image(systemName: on ? "record.circle.fill" : "record.circle")
+                .foregroundStyle(on ? Color.red : Color.primary)
+                .frame(width: 44, height: 44)
+        }
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityLabel(on ? "录制数据已开启，点按关闭" : "录制数据已关闭，点按开启")
+    }
+
+    @ViewBuilder private var recordingCapsule: some View {
+        if model.recorder.isWriting, let t = model.recorder.startedAt {
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                let sec = max(0, Int(ctx.date.timeIntervalSince(t)))
+                Label(String(format: "REC %02d:%02d:%02d", sec / 3600, (sec % 3600) / 60, sec % 60), systemImage: "circle.fill")
+                    .font(.caption.monospacedDigit().bold()).foregroundStyle(.white)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(Color.red, in: Capsule())
+            }
+        }
+    }
+
+    @ViewBuilder private var replayBanner: some View {
+        if model.replaying {
+            HStack(spacing: 8) {
+                Image(systemName: "play.circle.fill")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(model.replayLoading ? "回放 · 正在读取日志…" : (model.replayEnded ? "回放已结束" : "回放 \(String(format: "%g×", model.replaySpeed))\(model.replayPaused ? " · 已暂停" : "")") + (model.replayLoading ? "" : (model.replayUTC.map { " · " + LogsReplayView.clock($0) } ?? "")))
+                        .font(.caption.weight(.bold))
+                    Text(model.replayTitle + " ｜ 实时源已暂停，画面非实时").font(.caption2).lineLimit(1)
+                }
+                Spacer()
+                Button("日志") { showLogs = true }.buttonStyle(.bordered).controlSize(.mini)
+                Button("停止") { model.stopReplay() }.buttonStyle(.borderedProminent).controlSize(.mini)
+            }
+            .foregroundStyle(.black)
+            .padding(8).background(Color.orange, in: RoundedRectangle(cornerRadius: 8))
+        } else if let n = model.replayNotice {
+            Text(n).font(.caption.weight(.semibold)).padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
         }
     }
 

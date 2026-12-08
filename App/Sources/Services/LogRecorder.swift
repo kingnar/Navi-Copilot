@@ -1,102 +1,123 @@
 import Foundation
+import Observation
 import NaviCore
 
-/// 原始语句录制器：复用单调时间戳与共享 ISO8601 格式化器，支持 20 MB 自动分卷与 30 天过期清理（SPEC）。
+/// 「录制数据」：把收到的每一行原始语句写入 `.nmealog`。
+/// - 开关 `enabled` 持久化且**独立于连接**：断线、换源、后台重连期间保持开启，有新数据即续写（审核 S1-3）。
+/// - 文件 I/O 全在 `RecordingFileWriter` 的专用队列，主线程只入队（审核 S1-2）。
+/// - 日志回放期间暂停录制，回放结束后下一行实时数据会新开一个会话文件。
 @MainActor
+@Observable
 final class LogRecorder {
-    static let maxFileBytes: UInt64 = 20 * 1024 * 1024
     static let retentionDays: Double = 30
-
-    private(set) var recording = false
-    private(set) var currentFileName: String?
-    private var handle: FileHandle?
-    private var currentURL: URL?
-    private var writtenBytes: UInt64 = 0
-    private var partIndex = 1
-    private var baseStamp = ""
-    private var linesSinceFlush = 0
-
-    private let isoFormatter: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
+    private static let enabledKey = "recordData"
 
     static var directory: URL {
         URL.applicationSupportDirectory.appending(path: "NaviCopilot/recordings", directoryHint: .isDirectory)
     }
 
-    func start() {
-        stop()
+    /// 用户的「录制数据」开关。
+    var enabled: Bool {
+        didSet {
+            guard oldValue != enabled else { return }
+            UserDefaults.standard.set(enabled, forKey: Self.enabledKey)
+            if enabled { lastError = nil } else { closeFile() }
+        }
+    }
+    private(set) var isWriting = false
+    private(set) var fileName: String?
+    private(set) var startedAt: Date?
+    private(set) var bytes: UInt64 = 0
+    private(set) var lines = 0
+    private(set) var pausedForReplay = false
+    var lastError: String?
+
+    @ObservationIgnored private var writer: RecordingFileWriter?
+    @ObservationIgnored private var fileOpen = false
+
+    init() {
+        enabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
+    }
+
+    // MARK: 热路径
+
+    /// 每收到一行调用一次（主线程）。未开启 / 回放中 / 写盘失败时直接返回。
+    func record(monotonic: Double, source: String, raw: String) {
+        guard enabled, !pausedForReplay else { return }
+        if !fileOpen { openFile() }
+        guard fileOpen else { return }
+        writer?.write(monotonic: monotonic, source: source, raw: raw)
+    }
+
+    // MARK: 生命周期
+
+    /// 回放开始：关闭当前文件并暂停录制。
+    func pauseForReplay() {
+        pausedForReplay = true
+        closeFile()
+    }
+
+    /// 回放结束：允许继续录制（下一行实时数据新开会话）。
+    func resumeAfterReplay() { pausedForReplay = false }
+
+    /// 进后台 / 退出前：立即落盘并 fsync。
+    func sync() { writer?.sync() }
+
+    /// 2 Hz 与界面同步写入统计（只在值变化时才赋值，减少无谓的观察失效）。
+    func refreshStats() {
+        guard let st = writer?.status, fileOpen else { return }
+        if st.totalBytes != bytes { bytes = st.totalBytes }
+        if st.lines != lines { lines = st.lines }
+        if st.fileName != fileName { fileName = st.fileName }
+        if !isWriting { isWriting = true }
+    }
+
+    private func openFile() {
         purgeExpired()
-        baseStamp = ISO8601DateFormatter().string(from: .now).replacingOccurrences(of: ":", with: "")
-        partIndex = 1
-        openNewPart()
-    }
-
-    func stop() {
-        try? handle?.synchronize()
-        try? handle?.close()
-        handle = nil
-        currentURL = nil
-        recording = false
-        writtenBytes = 0
-        linesSinceFlush = 0
-    }
-
-    func write(monotonic: Double, source: String, raw: String) {
-        guard recording, let h = handle else { return }
-        let line = RecordLine(monotonic: monotonic, utc: isoFormatter.string(from: .now), source: source, raw: raw)
-        let data = Data((line.encoded() + "\n").utf8)
+        let w = RecordingFileWriter(config: .init(
+            directory: Self.directory,
+            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
+        w.onError = { [weak self] msg in
+            Task { @MainActor in self?.handleFailure(msg) }
+        }
         do {
-            try h.write(contentsOf: data)
-            writtenBytes += UInt64(data.count)
-            linesSinceFlush += 1
-            if linesSinceFlush >= 20 {
-                try? h.synchronize()
-                linesSinceFlush = 0
-            }
-            if writtenBytes >= Self.maxFileBytes {
-                rotate()
-            }
+            _ = try w.start(baseName: RecordingFileName.baseName(for: .now))
+            writer = w; fileOpen = true
+            startedAt = w.status.startedAt; fileName = w.status.fileName
+            bytes = w.status.totalBytes; lines = 0
+            isWriting = true; lastError = nil
         } catch {
-            stop()
+            handleFailure((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
         }
     }
 
-    func listFiles() -> [URL] {
-        let urls = (try? FileManager.default.contentsOfDirectory(at: Self.directory, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey])) ?? []
-        return urls.filter { $0.pathExtension == "nmealog" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+    private func closeFile() {
+        writer?.stop()
+        writer = nil; fileOpen = false
+        isWriting = false; fileName = nil; startedAt = nil; bytes = 0; lines = 0
     }
 
+    /// 写盘失败（空间不足 / I/O 错误）：关闭并把开关置回关闭，界面显示错误（审核 S2-2：不再出现「界面显示录制中、实际已停」）。
+    private func handleFailure(_ message: String) {
+        closeFile()
+        lastError = message
+        if enabled {
+            UserDefaults.standard.set(false, forKey: Self.enabledKey)
+            enabled = false   // didSet 因 oldValue 不同再次执行 closeFile，无副作用
+            lastError = message
+        }
+    }
+
+    // MARK: 清理
+
+    /// 删除超过 30 天的**自动录制**文件；用户导入的文件（`Imported_` 前缀）永不自动清理。
     func purgeExpired(days: Double = retentionDays) {
         let cutoff = Date().addingTimeInterval(-days * 86400)
-        for u in listFiles() {
+        let urls = (try? FileManager.default.contentsOfDirectory(at: Self.directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for u in urls where u.lastPathComponent.hasPrefix(RecordingFileName.recordedPrefix) {
             if let mod = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate, mod < cutoff {
                 try? FileManager.default.removeItem(at: u)
             }
         }
-    }
-
-    private func rotate() {
-        try? handle?.synchronize()
-        try? handle?.close()
-        handle = nil
-        partIndex += 1
-        openNewPart()
-    }
-
-    private func openNewPart() {
-        try? FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
-        let suffix = partIndex > 1 ? "_p\(partIndex)" : ""
-        let url = Self.directory.appending(path: "\(baseStamp)\(suffix).nmealog")
-        FileManager.default.createFile(atPath: url.path, contents: Data("# NaviCopilot 记录：单调秒\tUTC\t来源\t原始语句\n".utf8))
-        handle = try? FileHandle(forWritingTo: url)
-        _ = try? handle?.seekToEnd()
-        currentURL = url
-        writtenBytes = 0
-        linesSinceFlush = 0
-        recording = handle != nil
-        currentFileName = recording ? url.lastPathComponent : nil
     }
 }

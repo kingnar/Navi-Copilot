@@ -31,19 +31,32 @@ final class ConnectionModel {
     var okCount = 0
     var badCount = 0
     var snapshot = OwnShipSnapshot()
-    var recording = false
-    var recordingPath: String?
     var demoRunning = false
     var useUDP = false
     var transportKind: TransportKindSelection = .tcp {
         didSet { useUDP = (transportKind == .udp) }
     }
-    var replayFiles: [URL] = []
+    /// 日志回放接管了数据源（含加载中 / 暂停 / 已结束）。此期间实时源全部暂停、录制暂停。
     var replaying = false
+    var replayLoading = false
     var replayPaused = false
+    var replayEnded = false
     var replaySpeed: Double = 1.0
+    var replayLoop = false {
+        didSet { replayEngine.loop = replayLoop }
+    }
     var replayProgressFraction: Double = 0
-    var replayProgress = ""
+    var replayElapsed: Double = 0
+    var replayTotal: Double = 0
+    var replayUTC: String?
+    var replayTitle = ""
+    /// 一次性提示（「回放已停止 · 实时源已恢复」等），数秒后自动消失。
+    var replayNotice: String?
+    /// 引航终端专有状态（电量 / 心跳等），与「本船识别」提示分开显示。
+    var ppuStatusNote: String?
+    /// 「录制数据」与日志库（界面直接观察这两个对象）。
+    let recorder = LogRecorder()
+    let library = LogLibrary()
     /// 2 Hz 节流后的目标评估（列表用）；地图用 `mapFrame()` 自取最新值。
     var rows: [TargetRow] = []
     var atonTargets: [AISTarget] = []
@@ -121,10 +134,12 @@ final class ConnectionModel {
     }
     /// 每 0.5 s 与快照一起调用（航线导航等外部模块挂接）。
     @ObservationIgnored var onTick: ((OwnShipSnapshot) -> Void)?
-    private var health = SourceHealth()
-    private var rotCheck = RotBiasCheck()
-    @ObservationIgnored private let recorder = LogRecorder()
+    @ObservationIgnored private var health = SourceHealth()
+    @ObservationIgnored private var rotCheck = RotBiasCheck()
     @ObservationIgnored private let replayEngine = ReplayEngine()
+    @ObservationIgnored private var replayNoticeTask: Task<Void, Never>?
+    @ObservationIgnored private var liveBeforeReplay: LiveSnapshot?
+    @ObservationIgnored private var lastDemoTargets = 0
     @ObservationIgnored private var cachedFusionConfig = SensorPrefs.buildFusionConfig()
     @ObservationIgnored private var configObserver: NSObjectProtocol?
 
@@ -133,20 +148,21 @@ final class ConnectionModel {
     @ObservationIgnored private var liveOKCount = 0
     @ObservationIgnored private var liveBadCount = 0
     @ObservationIgnored private var rawDirty = false
-    private var nextID = 0
-    private var framer = LineFramer()
-    private var assembler = AISAssembler()
-    private var fusion = OwnShipFusion()
-    private var store = AISTargetStore()
-    private var streamTask: Task<Void, Never>?
-    private var uiTask: Task<Void, Never>?
-    private var demoServer: EmitterServer?
-    private let clockStart = ContinuousClock.now
-    private var sourceName = "plug"
+    // 以下均为每句 NMEA 都会改写的内部状态：不入 Observation（审核 S2-5），界面只读 2 Hz 同步出来的快照。
+    @ObservationIgnored private var nextID = 0
+    @ObservationIgnored private var framer = LineFramer()
+    @ObservationIgnored private var assembler = AISAssembler()
+    @ObservationIgnored private var fusion = OwnShipFusion()
+    @ObservationIgnored private var store = AISTargetStore()
+    @ObservationIgnored private var streamTask: Task<Void, Never>?
+    @ObservationIgnored private var uiTask: Task<Void, Never>?
+    @ObservationIgnored private var demoServer: EmitterServer?
+    @ObservationIgnored private let clockStart = ContinuousClock.now
+    @ObservationIgnored private var sourceName = "plug"
 
     /// 全系统统一单调时间（回放时返回日志内物理时钟，确保倍速物理保真）。
     var now: Double {
-        replayEngine.isPlaying ? replayEngine.simulatedTime : clockStart.duration(to: .now).inSeconds
+        replayEngine.isTimebaseActive ? replayEngine.simulatedTime : clockStart.duration(to: .now).inSeconds
     }
 
     init() {
@@ -161,16 +177,17 @@ final class ConnectionModel {
             self.sourceName = rec.source
             self.ingest(rec.raw, at: rec.monotonic)
         }
-        replayEngine.onProgress = { [weak self] idx, total, frac in
+        // seek / 循环重启：回放时基的观测一条不留
+        replayEngine.onReset = { [weak self] in
             guard let self else { return }
-            self.replayProgressFraction = frac
-            self.replayProgress = "\(idx)/\(total)"
+            self.resetPipeline(); self.clear()
         }
-        replayEngine.onFinished = { [weak self] in
+        replayEngine.onProgress = { [weak self] in self?.syncReplayProgress() }
+        replayEngine.onPhase = { [weak self] phase in
             guard let self else { return }
-            self.replaying = false
-            self.replayPaused = false
-            self.link = .idle
+            self.replayPaused = (phase == .paused)
+            self.replayEnded = (phase == .ended)
+            self.syncReplayProgress()
         }
     }
 
@@ -221,6 +238,7 @@ final class ConnectionModel {
     }
 
     func connectExtra() {
+        guard !replaying else { extraLink = .disconnected("回放中不可连接辅助源"); return }
         guard let p = UInt16(extraPort), !extraHost.isEmpty else { extraLink = .disconnected("辅助源地址或端口无效"); return }
         extraTask?.cancel()
         extraFramer = LineFramer()
@@ -237,6 +255,7 @@ final class ConnectionModel {
                 case .disconnected(let r): self.extraLink = .disconnected(r)
                 case .localNetworkDenied: self.extraLink = .localNetworkDenied
                 case .data(let bytes):
+                    if self.replaying { continue }      // 回放期间绝不让实时辅助源混入回放管线（审核 S1-1）
                     if case .silent = self.extraLink { self.extraLink = .connected }
                     let ts = self.now
                     for line in self.extraFramer.feed(bytes) {
@@ -319,6 +338,7 @@ final class ConnectionModel {
     }
 
     func startDemo(targets: Int = 0) {
+        lastDemoTargets = targets
         Task {
             do {
                 let server = try EmitterServer(scenario: .berthing, timeScale: 1, targetCount: targets)
@@ -372,27 +392,15 @@ final class ConnectionModel {
         streamTask?.cancel(); streamTask = nil
         extraTask?.cancel(); extraTask = nil; extraLink = .idle
         bleSource.disconnect()
+        // 用户主动断开时若在回放：结束回放并清管线，但不恢复实时源
+        if replaying { stopReplay(restoreLive: false) }
         // uiTask 保持运行：断开后读数的时龄继续增长并标「过期」，不能冻结成看似新鲜的数字。
-        replayEngine.stop(); replaying = false; replayPaused = false; replayProgress = ""; replayProgressFraction = 0
         demoServer?.stop(); demoServer = nil; demoRunning = false
-        stopRecording()
+        // 注意：不在此处停止录制——「录制数据」开关独立于连接，断线 / 后台重连后自动续写（审核 S1-3）
         link = .idle
     }
 
     func clear() { rawRing.removeAll(); rawLines.removeAll(); liveOKCount = 0; liveBadCount = 0; okCount = 0; badCount = 0 }
-
-    // MARK: 记录
-
-    func startRecording() {
-        recorder.start()
-        recording = recorder.recording
-        recordingPath = recorder.currentFileName
-    }
-
-    func stopRecording() {
-        recorder.stop()
-        recording = false
-    }
 
     // MARK: 内部
 
@@ -402,7 +410,7 @@ final class ConnectionModel {
         fusion = OwnShipFusion(config: cachedFusionConfig)
         store = AISTargetStore(); rows = []; atonTargets = []; safetyBroadcasts = []
         health = SourceHealth(); rotCheck = RotBiasCheck(); predCheck = PredictionCheck(horizon: predCheck.horizon)
-        predictionSummary = nil; ownCandidate = nil; ownMMSINote = nil; ownStaticInfo = nil
+        predictionSummary = nil; ownCandidate = nil; ownMMSINote = nil; ownStaticInfo = nil; ppuStatusNote = nil
         dualEstimator.reset(); dualAntennaEstimate = nil; lastObservedMMSI = nil
         stoppingEstimator.reset(); stoppingEstimate = nil; anchorStatus = nil
         rememberedSavedForLink = false
@@ -423,7 +431,12 @@ final class ConnectionModel {
                 self.gnssSigmaMeters = self.gstLast.flatMap { curNow - $0.t < 10 ? $0.v : nil }
                 if let v = self.snapshot.velocity, v.fresh, let sog = v.value.sogKnots {
                     self.stoppingEstimate = self.stoppingEstimator.update(sogKnots: sog, at: curNow)
+                } else {
+                    // 速度不新鲜：不得继续显示旧的停船距离（审核 S2-6）
+                    self.stoppingEstimate = nil
+                    self.stoppingEstimator.reset()
                 }
+                self.recorder.refreshStats()
                 if self.anchorWatch.active, let p = self.snapshot.position, p.fresh {
                     self.anchorStatus = AnchorWatch.evaluate(config: self.anchorWatch, lat: p.value.latitude, lon: p.value.longitude)
                 } else {
@@ -446,42 +459,136 @@ final class ConnectionModel {
         }
     }
 
-    // MARK: 回放
+    // MARK: 日志回放
 
-    func refreshReplayFiles() {
-        replayFiles = recorder.listFiles()
+    /// 回放前的实时源状态：回放结束后据此恢复。
+    private struct LiveSnapshot {
+        var transport: TransportKindSelection
+        var host: String
+        var port: String
+        var bleID: UUID?
+        var wasConnected: Bool
+        var wasDemo: Bool
+        var demoTargets: Int
+        var extraWasOn: Bool
+        var hadAnything: Bool { wasConnected || wasDemo || extraWasOn }
     }
 
-    func startReplay(_ url: URL, speed: Double) {
-        streamTask?.cancel(); replayEngine.stop()
+    func startReplay(_ session: LogSession, speed: Double) {
+        startReplay(urls: session.files, title: session.title, speed: speed)
+    }
+
+    func startReplay(urls: [URL], title: String, speed: Double) {
+        // 记住回放前的实时源（只在首次进入回放时记；回放中切换文件沿用最早的记录）
+        if !replaying, liveBeforeReplay == nil {
+            liveBeforeReplay = LiveSnapshot(transport: transportKind, host: host, port: port, bleID: selectedBLEID,
+                                            wasConnected: isLive && !demoRunning, wasDemo: demoRunning, demoTargets: lastDemoTargets,
+                                            extraWasOn: extraLink != .idle)
+        }
+        pauseLiveSources()
+        recorder.pauseForReplay()
+        replayEngine.stop()
         resetPipeline(); clear()
-        do {
-            try replayEngine.start(url: url, speed: speed)
-            replaySpeed = speed
-            replaying = true
-            replayPaused = false
-            link = .connected
-        } catch {
-            link = .disconnected(error.localizedDescription)
+        replaying = true; replayLoading = true; replayEnded = false; replayPaused = false
+        replaySpeed = speed; replayTitle = title
+        replayProgressFraction = 0; replayElapsed = 0; replayTotal = 0; replayUTC = nil
+        link = .connected
+        let loop = replayLoop
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.replayEngine.start(urls: urls, speed: speed, loop: loop)
+                self.replayLoading = false
+                self.syncReplayProgress()
+            } catch is CancellationError {
+                return                          // 加载期间用户已停止
+            } catch {
+                self.replayLoading = false
+                self.stopReplay(restoreLive: true)
+                self.showReplayNotice("回放失败：\(error.localizedDescription)", seconds: 10)
+            }
+        }
+    }
+
+    /// 结束回放。无论是否恢复实时源，都**清空融合与目标库**：回放时基（日志单调秒）的观测不得留到本机时钟下被当成新鲜数据（审核 S0-1）。
+    func stopReplay(restoreLive: Bool = true) {
+        guard replaying else { return }
+        replayEngine.stop()
+        endReplayState()
+        resetPipeline(); clear()
+        link = .idle
+        recorder.resumeAfterReplay()
+        let snap = liveBeforeReplay
+        liveBeforeReplay = nil
+        if restoreLive, let snap, snap.hadAnything {
+            restoreLiveSources(snap)
+            showReplayNotice("回放已停止 · 实时源已恢复")
+        } else {
+            showReplayNotice("回放已停止")
         }
     }
 
     func setReplaySpeed(_ speed: Double) {
-        replaySpeed = speed
-        replayEngine.setSpeed(speed)
+        replaySpeed = ReplayCursor.clampSpeed(speed)
+        replayEngine.setSpeed(replaySpeed)
     }
 
-    func toggleReplayPause() {
-        replayEngine.togglePause()
-        replayPaused = replayEngine.isPaused
+    func toggleReplayPause() { replayEngine.togglePause() }
+
+    func seekReplay(fraction: Double) { replayEngine.seek(fraction: fraction) }
+
+    /// 「回放已结束」后重播：回到开头。
+    func restartReplay() { replayEngine.seek(fraction: 0) }
+
+    private func endReplayState() {
+        replaying = false; replayLoading = false; replayPaused = false; replayEnded = false
+        replayProgressFraction = 0; replayElapsed = 0; replayTotal = 0; replayUTC = nil; replayTitle = ""
     }
 
-    func seekReplay(fraction: Double) {
-        replayEngine.seek(fraction: fraction)
+    private func syncReplayProgress() {
+        guard replaying else { return }
+        replayProgressFraction = replayEngine.progress
+        replayElapsed = replayEngine.elapsedSeconds
+        replayTotal = replayEngine.totalSeconds
+        replayUTC = replayEngine.currentUTC
+        replaySpeed = replayEngine.speed
+    }
+
+    /// 暂停全部实时源（主源 / BLE / 演示船 / 辅助源）。
+    private func pauseLiveSources() {
+        staticRetryTask?.cancel(); staticRetryTask = nil
+        activeOutbound?.finish(); activeOutbound = nil
+        streamTask?.cancel(); streamTask = nil
+        extraTask?.cancel(); extraTask = nil; extraLink = .idle
+        bleSource.disconnect()
+        demoServer?.stop(); demoServer = nil; demoRunning = false
+    }
+
+    private func restoreLiveSources(_ snap: LiveSnapshot) {
+        if snap.wasDemo {
+            startDemo(targets: snap.demoTargets)
+        } else if snap.wasConnected {
+            transportKind = snap.transport
+            host = snap.host; port = snap.port
+            selectedBLEID = snap.bleID
+            connect()
+        }
+        if snap.extraWasOn { connectExtra() }
+    }
+
+    private func showReplayNotice(_ text: String, seconds: Double = 6) {
+        replayNotice = text
+        replayNoticeTask?.cancel()
+        replayNoticeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { self?.replayNotice = nil }
+        }
     }
 
     private func start(_ events: AsyncStream<TransportEvent>) {
-        streamTask?.cancel(); replayEngine.stop(); replaying = false; replayPaused = false
+        streamTask?.cancel()
+        // 在回放中又连接实时源：结束回放（清空回放时基数据），实时管线从空白开始
+        if replaying { replayEngine.stop(); endReplayState(); recorder.resumeAfterReplay(); liveBeforeReplay = nil }
         resetPipeline()
         streamTask = Task { [weak self] in
             for await ev in events {
@@ -539,7 +646,7 @@ final class ConnectionModel {
                 }
             } else if s.isProprietary, let ps = ProprietaryDecoder.decode(s) {
                 if let note = ps.note {
-                    ownMMSINote = "\(ps.vendor)：\(note)"
+                    ppuStatusNote = "\(ps.vendor)：\(note)"
                 }
             }
             else if let pkt = assembler.accept(s),
@@ -572,7 +679,7 @@ final class ConnectionModel {
         rawRing.append(RawLine(id: nextID, text: line, valid: valid)); nextID += 1
         if rawRing.count > maxRaw { rawRing.removeFirst(rawRing.count - maxRaw) }
         rawDirty = true
-        recorder.write(monotonic: t, source: src, raw: line)
+        if !replaying { recorder.record(monotonic: t, source: src, raw: line) }
     }
 
     // MARK: 地图帧
@@ -786,6 +893,11 @@ final class ConnectionModel {
     var currentOwnMMSI: Int? { (ownStaticInfo?.mmsi.nilIfZero) ?? store.ownMMSI }
     /// 查找指定 MMSI 的 AIS 目标（供 STS 并靠生成虚拟泊位线）。
     func target(mmsi: Int) -> AISTarget? { store.targets[mmsi] }
+    /// STS 动态泊位线：目标 AIS 位置 ≤ 30 s、有真艏向（或 SOG ≥ 2 kn 的 COG）才给线；否则返回原因，调用方不得悄悄回退到别的泊位线（审核 S1-4）。
+    func stsLine(mmsi: Int, ownLat: Double, ownLon: Double) -> BerthLine.STSResult {
+        guard let tg = store.targets[mmsi] else { return .issue(.targetMissing) }
+        return BerthLine.sts(target: tg, ownLat: ownLat, ownLon: ownLon, now: now)
+    }
     /// 从 AIS 缓存获取（含未进目标列表的辅助查询）。
     var isNonRealTimeReplay: Bool { replaying && abs(replaySpeed - 1.0) > 0.05 }
 }

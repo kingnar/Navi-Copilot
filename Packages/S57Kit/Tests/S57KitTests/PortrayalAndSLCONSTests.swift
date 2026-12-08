@@ -32,3 +32,48 @@ struct PortrayalAndSLCONSTests {
         #expect(!hits.isEmpty)
     }
 }
+
+@Suite("SLCONS 抽稀（Douglas–Peucker）误差上界")
+struct SimplifyErrorBoundTests {
+    private func toXY(_ c: Coord, lat0: Double, lon0: Double) -> (Double, Double) {
+        let r = 6_371_000.0, rad = Double.pi / 180
+        return ((c.lon - lon0) * rad * r * cos(lat0 * rad), (c.lat - lat0) * rad * r)
+    }
+
+    /// 审核 S1-5 算例：R=2000 m、点距 10 m 的 400 m 弧形码头。贪心法会把它删成一条直线（中点偏离 ≈10 m）。
+    @Test("缓弯码头（R=2000 m / 400 m）抽稀后最大偏差仍 ≤ 2.5 m")
+    func gentleArcStaysWithinTolerance() {
+        let lat0 = 31.0, lon0 = 121.0, radius = 2000.0, step = 10.0
+        let r = 6_371_000.0, rad = Double.pi / 180
+        var arc: [Coord] = []
+        for i in 0...40 {
+            let theta = Double(i) * step / radius
+            let x = radius * sin(theta), y = radius * (1 - cos(theta))
+            arc.append(Coord(lon: lon0 + x / (r * cos(lat0 * rad)) / rad, lat: lat0 + y / r / rad))
+        }
+        let out = S57BerthExtractor.simplifyCollinear(arc, toleranceMeters: 2.5)
+        #expect(out.count > 2 && out.count < arc.count)
+        #expect(out.first == arc.first && out.last == arc.last)
+        // 每个原始点到结果折线的最短距离 ≤ 容差（+ 平面近似余量）
+        let poly = out.map { toXY($0, lat0: lat0, lon0: lon0) }
+        for c in arc {
+            let p = toXY(c, lat0: lat0, lon0: lon0)
+            var best = Double.infinity
+            for k in 0..<(poly.count - 1) {
+                let a = poly[k], b = poly[k + 1]
+                let dx = b.0 - a.0, dy = b.1 - a.1, len2 = dx * dx + dy * dy
+                let t = len2 < 1e-12 ? 0 : max(0, min(1, ((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2))
+                best = min(best, hypot(p.0 - (a.0 + t * dx), p.1 - (a.1 + t * dy)))
+            }
+            #expect(best <= 2.5 + 1e-6, "偏差 \(best) m 超限")
+        }
+    }
+
+    @Test("闭合环（首尾同点）与两点折线不崩溃")
+    func degenerateInputs() {
+        let a = Coord(lon: 121, lat: 31), b = Coord(lon: 121.001, lat: 31)
+        #expect(S57BerthExtractor.simplifyCollinear([a, b]) == [a, b])
+        let ring = [a, b, Coord(lon: 121.001, lat: 31.001), a]
+        #expect(S57BerthExtractor.simplifyCollinear(ring).count == 4)
+    }
+}

@@ -140,6 +140,8 @@ public enum ManoeuvringAids {
 
 /// 滑动窗口加减速与停船距离估算器（B 组：默认 60 s 窗口，支持 30/60/120 s）。
 public struct StoppingEstimator: Sendable {
+    /// 可信的最大纵向加减速度（kn/min）。超过它多半是 SOG 跳变 / GNSS 毛刺，不据此估停船距离（审核 S2-6）。
+    public static let maxCredibleAccelKnPerMin = 15.0
     public var windowSeconds: Double
     private var samples: [(t: Double, sogKnots: Double)] = []
 
@@ -166,6 +168,9 @@ public struct StoppingEstimator: Sendable {
         }
         guard den > 1e-6 else { return nil }
         let accelKnPerMin = (num / den) * 60.0
+        guard abs(accelKnPerMin) <= Self.maxCredibleAccelKnPerMin else {
+            return StoppingEstimate(accelKnotsPerMin: accelKnPerMin, timeToStopSeconds: nil, distanceToStopMeters: nil)
+        }
         // 仅当显著减速 (|a| >= 0.25 kn/min 且为负) 且当前 SOG >= 0.5 kn 时估算停船时间与滑行距离
         guard accelKnPerMin <= -0.25, sogKnots >= 0.5 else {
             return StoppingEstimate(accelKnotsPerMin: accelKnPerMin, timeToStopSeconds: nil, distanceToStopMeters: nil)

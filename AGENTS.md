@@ -53,3 +53,5 @@
 - 磁航向、时基与回放红线（2026-12-08）：`HDM` 严禁进 `OwnShipFusion` 真艏向融合（仅监视页展示），`HDG` 仅在本句自带有效磁差时换算（禁复用陈旧磁差）；`ZDA` 与本机 UTC 偏差 >10 s 时停用 VDO 秒戳扣减；跨源位置/速度天线须经 `ShipKinematics.translateVelocity` 刚体折算；倍速回放须以 `RecordLine.monotonic` 物理时钟驱动，禁混用 `ContinuousClock` 与 `systemUptime`。
 - 高频节流与 S-57 `DRGARE`（2026-12-08）：`ConnectionModel` 实时 NMEA 计数与原始语句须放 `@ObservationIgnored` 环形缓冲并 2 Hz 同步 UI，缓存 `FusionConfig` 与 UTC 格式化器，禁每句读 `UserDefaults`；S-57 水深着色须同时匹配 `DEPARE` 与 `DRGARE`（港区航道/港池为 `DRGARE`，漏配会空白），新增 GeoJSON 属性须递增 `ChartStore.cacheVersion`（当前 v4）。
 - 脚本与模拟器验收避坑（2026-12-08）：macOS 默认 Bash 3.2 中 `$VAR（` 紧跟中文全角括号会被解析为未定义变量，须写 `${VAR}（`；iOS 27 SF Symbols 无 `anchor.circle`（显示空白），须改用通用符号（如 `pin.circle`）；启动新模拟器截屏前须先 `xcrun simctl bootstatus <UDID> -b` 等待开机就绪。
+
+- 回放生命周期（2026-12-08）：回放停止 / 结束 / 断开必须 `resetPipeline()` 清融合与目标库，且融合新鲜度须拒绝负时龄（>1 s 的「未来」时间戳）；否则时基切回本机时钟后，日志时基数据会被当作新鲜。

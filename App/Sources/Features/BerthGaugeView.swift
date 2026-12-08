@@ -50,16 +50,22 @@ struct BerthGaugeView: View {
     }
 
     private func evaluate() -> Eval {
-        let (input, reason) = model.berthInput()
+        let (input, inputReason) = model.berthInput()
         let kpMode = display?.keyPointMode ?? .shoulder15
-        let line: BerthLine? = {
-            if let inp = input, let mmsi = store.stsTargetMMSI, let tg = model.target(mmsi: mmsi),
-               let sts = BerthLine.fromSTS(target: tg, ownLat: inp.lat, ownLon: inp.lon) {
-                return sts
+        // 已绑定 STS 目标时只认 STS 线：目标不可用就明确报原因，不回退到普通泊位线（审核 S1-4）
+        func pickLine() -> (line: BerthLine?, stsIssue: String?) {
+            if let mmsi = store.stsTargetMMSI {
+                guard let inp = input else { return (nil, nil) }
+                switch model.stsLine(mmsi: mmsi, ownLat: inp.lat, ownLon: inp.lon) {
+                case .line(let l): return (l, nil)
+                case .issue(let i): return (nil, i.message)
+                }
             }
-            return input.flatMap { store.active(near: $0.lat, lon: $0.lon, headingDeg: $0.headingDeg) }
-                ?? store.active(near: nil, lon: nil)
-        }()
+            return (input.flatMap { store.active(near: $0.lat, lon: $0.lon, headingDeg: $0.headingDeg) }
+                    ?? store.active(near: nil, lon: nil), nil)
+        }
+        let (line, stsIssue) = pickLine()
+        let reason = inputReason ?? stsIssue
         let result = (input != nil && line != nil) ? Berthing.evaluate(input!, line: line!, keyPointMode: kpMode) : nil
         let endLine = input.flatMap { store.endLine(near: $0.lat, lon: $0.lon) }
         let endResult = (input != nil && endLine != nil) ? Berthing.evaluate(input!, line: endLine!, keyPointMode: kpMode) : nil

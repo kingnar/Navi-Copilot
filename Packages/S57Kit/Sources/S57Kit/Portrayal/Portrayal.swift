@@ -72,32 +72,43 @@ public enum S57Portrayal {
     }
 }
 
-/// 从 S-57 `SLCONS` / `BERTHS` 要素提取泊位折线（共线误差 ≤ 2.5 m 自动简化，对标 SEAiq `DockHelp`）。
+/// 从 S-57 `SLCONS` / `BERTHS` 要素提取泊位折线（Douglas–Peucker 抽稀，最大偏差 ≤ 容差，对标 SEAiq `DockHelp`）。
 public enum S57BerthExtractor {
+    /// 折线抽稀：保证被删除的每个原始点到结果折线的距离 ≤ `toleranceMeters`（默认 2.5 m）。
+    /// 旧实现是「只比上一保留点与下一点」的贪心法，缓弯码头的误差会逐点累积（审核 S1-5）。
     public static func simplifyCollinear(_ coords: [Coord], toleranceMeters: Double = 2.5) -> [Coord] {
         guard coords.count > 2 else { return coords }
         let lat0 = coords[0].lat, lon0 = coords[0].lon
         let r = 6_371_000.0, rad = Double.pi / 180, cosLat = cos(lat0 * rad)
-        func toXY(_ c: Coord) -> (x: Double, y: Double) {
-            ((c.lon - lon0) * rad * r * cosLat, (c.lat - lat0) * rad * r)
-        }
-        var kept: [Coord] = [coords[0]]
-        for i in 1..<(coords.count - 1) {
-            let a = toXY(kept.last!), b = toXY(coords[i + 1]), p = toXY(coords[i])
+        let xy: [(x: Double, y: Double)] = coords.map { ((($0.lon - lon0) * rad * r * cosLat), (($0.lat - lat0) * rad * r)) }
+
+        /// 点到线段的最短距离（线段退化为点时取点距）。
+        func segDistance(_ p: (x: Double, y: Double), _ a: (x: Double, y: Double), _ b: (x: Double, y: Double)) -> Double {
             let dx = b.x - a.x, dy = b.y - a.y
-            let len = (dx * dx + dy * dy).squareRoot()
-            let dist: Double
-            if len < 1e-6 {
-                dist = ((p.x - a.x) * (p.x - a.x) + (p.y - a.y) * (p.y - a.y)).squareRoot()
-            } else {
-                dist = abs(dx * (a.y - p.y) - (a.x - p.x) * dy) / len
+            let len2 = dx * dx + dy * dy
+            if len2 < 1e-12 { return ((p.x - a.x) * (p.x - a.x) + (p.y - a.y) * (p.y - a.y)).squareRoot() }
+            let t = max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2))
+            let qx = a.x + t * dx, qy = a.y + t * dy
+            return ((p.x - qx) * (p.x - qx) + (p.y - qy) * (p.y - qy)).squareRoot()
+        }
+
+        let last = coords.count - 1
+        var keep = [Bool](repeating: false, count: coords.count)
+        keep[0] = true; keep[last] = true
+        var stack: [(lo: Int, hi: Int)] = [(0, last)]
+        while let seg = stack.popLast() {
+            guard seg.hi - seg.lo > 1 else { continue }
+            var maxD = -1.0, idx = seg.lo
+            for i in (seg.lo + 1)..<seg.hi {
+                let d = segDistance(xy[i], xy[seg.lo], xy[seg.hi])
+                if d > maxD { maxD = d; idx = i }
             }
-            if dist > toleranceMeters {
-                kept.append(coords[i])
+            if maxD > toleranceMeters {
+                keep[idx] = true
+                stack.append((seg.lo, idx)); stack.append((idx, seg.hi))
             }
         }
-        kept.append(coords.last!)
-        return kept
+        return zip(coords, keep).filter { $0.1 }.map { $0.0 }
     }
 }
 

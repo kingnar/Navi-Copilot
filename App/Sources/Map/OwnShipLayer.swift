@@ -275,9 +275,10 @@ final class OwnShipLayer {
         // 靠泊：关键点 + 首/尾至激活泊位线垂足测距虚线（严格使用未外推的实测融合帧）
         if berth, let bi = model.berthInput().input {
             let activeLine: BerthLine? = {
-                if let mmsi = berthStore?.stsTargetMMSI, let tg = model.target(mmsi: mmsi),
-                   let sts = BerthLine.fromSTS(target: tg, ownLat: bi.lat, ownLon: bi.lon) {
-                    return sts
+                if let mmsi = berthStore?.stsTargetMMSI {
+                    // 已绑定 STS：目标过期 / 无可靠艏向时不回退到其它泊位线（审核 S1-4）
+                    if case .line(let sts) = model.stsLine(mmsi: mmsi, ownLat: bi.lat, ownLon: bi.lon) { return sts }
+                    return nil
                 }
                 return berthStore?.active(near: bi.lat, lon: bi.lon, headingDeg: bi.headingDeg)
             }()

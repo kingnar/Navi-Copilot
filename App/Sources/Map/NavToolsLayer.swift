@@ -130,8 +130,8 @@ final class NavToolsLayer {
             let pl = MLNPolylineFeature(coordinates: &c, count: UInt(c.count)); pl.attributes = ["kind": l.kind.rawValue, "id": l.id]
             feats.append(pl)
         }
-        if let mmsi = st.stsTargetMMSI, let tg = model?.target(mmsi: mmsi), let pos = model?.snapshot.position?.value,
-           let stsLine = BerthLine.fromSTS(target: tg, ownLat: pos.latitude, ownLon: pos.longitude) {
+        if let mmsi = st.stsTargetMMSI, let p = model?.snapshot.position, p.fresh,
+           case .line(let stsLine)? = model?.stsLine(mmsi: mmsi, ownLat: p.value.latitude, ownLon: p.value.longitude) {
             var c = stsLine.points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
             let pl = MLNPolylineFeature(coordinates: &c, count: UInt(c.count)); pl.attributes = ["kind": "sts", "id": stsLine.id]
             feats.append(pl)

@@ -174,3 +174,32 @@ private func rmc(_ lat: Double, _ lon: Double, valid: Bool = true) -> NMEAData {
         #expect(ext.lat > 31.2)
     }
 }
+
+/// 审核 S0-1：回放日志时基（单调秒可达数千）与本机时钟切换后，来自「未来」的观测不得被当成新鲜。
+@Suite struct FreshnessFutureStampTests {
+    @Test func negativeAgeBeyondToleranceIsNotFresh() {
+        #expect(Freshness.isFresh(age: 0, isVDO: false, medianInterval: 1))
+        #expect(Freshness.isFresh(age: -0.5, isVDO: false, medianInterval: 1))      // 容忍内的跨源打戳误差
+        #expect(!Freshness.isFresh(age: -1.5, isVDO: false, medianInterval: 1))
+        #expect(!Freshness.isFresh(age: -7000, isVDO: true, medianInterval: 10))
+        #expect(!Freshness.isFresh(age: 4, isVDO: false, medianInterval: 1))        // 仍保留原过期判定
+    }
+
+    @Test func replayTimebaseLeftoverIsFlaggedStaleAfterClockSwitch() {
+        // 模拟：回放把观测打在单调秒 7200 附近，结束后 `now` 回到本机时钟 120 s，且管线没清。
+        var f = OwnShipFusion()
+        f.ingest(rmc(31.2, 121.5), source: "plug", at: 7200)
+        f.ingest(ownAIS: ais(), source: "vdo", at: 7200)
+        let s = f.snapshot(at: 120)
+        #expect(s.position?.fresh == false)
+        #expect(s.heading?.fresh == false)
+        #expect(s.latestGNSSPosition == nil && s.latestAISPosition == nil)
+        #expect(f.crossCheck(at: 120).isEmpty)
+    }
+
+    @Test func normalForwardTimeStillFresh() {
+        var f = OwnShipFusion()
+        f.ingest(rmc(31.2, 121.5), source: "plug", at: 100)
+        #expect(f.snapshot(at: 100.5).position?.fresh == true)
+    }
+}

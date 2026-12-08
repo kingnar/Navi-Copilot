@@ -183,11 +183,47 @@ struct ManoeuvringAndBerthingEnhancementTests {
         #expect(drag?.dragging == true)
 
         var tg = AISTarget(mmsi: 412000111, lastSeen: 10)
-        tg.lat = 31.0; tg.lon = 121.0; tg.headingDeg = 0
+        tg.lat = 31.0; tg.lon = 121.0; tg.headingDeg = 0; tg.lastPositionAt = 10
         tg.dims = ShipDimensions(toBow: 100, toStern: 50, toPort: 15, toStarboard: 15)
-        let sts = BerthLine.fromSTS(target: tg, ownLat: 31.0, ownLon: 121.001)
+        let sts = BerthLine.fromSTS(target: tg, ownLat: 31.0, ownLon: 121.001, now: 12)
         #expect(sts != nil)
         #expect(sts?.kind == .side)
+    }
+}
+
+/// 审核 S1-4：STS 目标位置过期 / 无可靠艏向时必须明确拒绝，而不是沿用旧位置或噪声 COG。
+@Suite struct STSLineGateTests {
+    private func target(heading: Double? = 0, cog: Double? = nil, sog: Double? = nil, positionAt: Double? = 100) -> AISTarget {
+        var tg = AISTarget(mmsi: 412000111, lastSeen: 100)
+        tg.lat = 31.0; tg.lon = 121.0
+        tg.headingDeg = heading; tg.cogDeg = cog; tg.sogKnots = sog; tg.lastPositionAt = positionAt
+        tg.dims = ShipDimensions(toBow: 100, toStern: 50, toPort: 15, toStarboard: 15)
+        return tg
+    }
+    private func result(_ tg: AISTarget, now: Double = 105) -> BerthLine.STSResult {
+        BerthLine.sts(target: tg, ownLat: 31.0, ownLon: 121.001, now: now)
+    }
+
+    @Test func freshTargetWithTrueHeadingGivesLine() {
+        guard case .line(let l) = result(target()) else { Issue.record("应生成 STS 线"); return }
+        #expect(l.kind == .side)
+    }
+
+    @Test func stalePositionIsRejected() {
+        #expect(result(target(positionAt: 100), now: 100 + 31) == .issue(.positionStale(ageSeconds: 31)))
+        #expect(result(target(positionAt: nil)) == .issue(.noPosition))
+        if case .issue(.positionStale) = result(target(positionAt: 500), now: 100) {} else { Issue.record("未来时间戳应拒绝") }
+    }
+
+    @Test func cogOnlyAcceptedAboveMinimumSpeed() {
+        #expect(result(target(heading: nil, cog: 90, sog: 0.5)) == .issue(.noHeading))     // 低速 COG 是噪声
+        #expect(result(target(heading: nil, cog: nil, sog: 5)) == .issue(.noHeading))
+        if case .line = result(target(heading: nil, cog: 90, sog: 3)) {} else { Issue.record("SOG ≥ 2 kn 的 COG 应可代用") }
+    }
+
+    @Test func missingDimensionsIsRejected() {
+        var tg = target(); tg.dims = nil
+        #expect(result(tg) == .issue(.noDimensions))
     }
 }
 
@@ -224,5 +260,22 @@ private struct BitWriter {
             out.append(Character(UnicodeScalar(ch)!))
         }
         return (out, fill)
+    }
+}
+
+@Suite struct StoppingEstimatorGuardTests {
+    @Test func sogGlitchDoesNotProduceStopDistance() {
+        var e = StoppingEstimator(windowSeconds: 60)
+        var last: StoppingEstimate?
+        // 10 kn → 0.5 kn 在 20 s 内（≈ −28 kn/min）：不可信
+        for (i, v) in [10.0, 8.0, 5.0, 2.0, 0.5, 0.5].enumerated() { last = e.update(sogKnots: v, at: Double(i) * 4) ?? last }
+        #expect(last != nil && last?.timeToStopSeconds == nil && last?.distanceToStopMeters == nil)
+    }
+
+    @Test func realisticDecelerationStillEstimated() {
+        var e = StoppingEstimator(windowSeconds: 60)
+        var last: StoppingEstimate?
+        for i in 0..<20 { last = e.update(sogKnots: 8.0 - 0.1 * Double(i), at: Double(i) * 3) ?? last }   // ≈ −2 kn/min
+        #expect(last?.timeToStopSeconds != nil && last!.distanceToStopMeters! > 0)
     }
 }

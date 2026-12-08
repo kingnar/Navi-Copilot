@@ -5,8 +5,7 @@ struct SourcesView: View {
     @Bindable var model: ConnectionModel
     @AppStorage("allowActiveAISQuery") private var allowQuery = true
     @State private var showQuickSheet = false
-    @State private var shareLogURL: URL?
-    @State private var pendingExportURL: URL?
+    @State private var showLogs = false
 
     var body: some View {
         NavigationStack {
@@ -108,40 +107,21 @@ struct SourcesView: View {
                         }
                     }
                 }
-                Section("回放") {
-                    if model.replayFiles.isEmpty { Text("暂无记录文件").foregroundStyle(.secondary) }
-                    ForEach(model.replayFiles, id: \.self) { url in
-                        HStack {
-                            Text(url.lastPathComponent).font(.footnote.monospaced()).lineLimit(1)
-                            Spacer()
-                            Button("1×") { model.startReplay(url, speed: 1) }.buttonStyle(.bordered)
-                            Button("4×") { model.startReplay(url, speed: 4) }.buttonStyle(.bordered)
-                            Button("导出") { pendingExportURL = url }.buttonStyle(.bordered)
-                        }
+                Section("录制与回放") {
+                    HStack {
+                        Label(model.recorder.isWriting ? "录制中" : (model.recorder.enabled ? "录制已开启（待数据）" : "录制未开启"), systemImage: "record.circle")
+                            .foregroundStyle(model.recorder.isWriting ? Color.red : Color.primary)
+                        Spacer()
+                        if model.recorder.isWriting { Text("\(model.recorder.lines) 行").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
                     }
                     if model.replaying {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text("回放中 \(model.replayProgress)（\(Int(model.replaySpeed))×）").font(.footnote.monospacedDigit())
-                                Spacer()
-                                Button(model.replayPaused ? "继续" : "暂停") { model.toggleReplayPause() }.buttonStyle(.bordered).controlSize(.mini)
-                                ForEach([1.0, 2.0, 4.0, 10.0], id: \.self) { spd in
-                                    Button("\(Int(spd))×") { model.setReplaySpeed(spd) }
-                                        .buttonStyle(.bordered).controlSize(.mini)
-                                }
-                            }
-                            Slider(value: Binding(get: { model.replayProgressFraction }, set: { model.seekReplay(fraction: $0) }), in: 0...1)
-                        }
+                        Text(model.replayLoading ? "正在读取日志…" : (model.replayEnded ? "回放已结束：\(model.replayTitle)" : "回放中：\(model.replayTitle)"))
+                            .font(.footnote).foregroundStyle(.orange)
                     }
-                    Button("刷新记录列表") { model.refreshReplayFiles() }
+                    Button { model.library.reload(); showLogs = true } label: { Label("日志与回放…", systemImage: "clock.arrow.circlepath") }
                 }
                 Section("本船（融合）") { ReadoutView(snap: model.snapshot) }
                 TerminalHealthSection(model: model)
-                Section("记录") {
-                    Toggle("记录原始语句", isOn: Binding(get: { model.recording },
-                        set: { $0 ? model.startRecording() : model.stopRecording() }))
-                    if let p = model.recordingPath { Text(p).font(.footnote.monospaced()) }
-                }
                 Section("原始语句（有效 \(model.okCount) ｜ 错误 \(model.badCount)）") {
                     Button("清空", role: .destructive) { model.clear() }
                     ForEach(model.rawLines.suffix(80).reversed()) { l in
@@ -153,26 +133,19 @@ struct SourcesView: View {
             }
             .navigationTitle("数据源")
             .sheet(isPresented: $showQuickSheet) { OwnShipQuickSheet(model: model) }
-            .sheet(item: Binding(get: { shareLogURL.map { ShareableURL(url: $0) } }, set: { if $0 == nil { shareLogURL = nil } })) { s in
-                ShareLink("导出记录文件", item: s.url).padding()
-            }
-            .alert("记录文件含敏感船舶位置与 MMSI", isPresented: Binding(get: { pendingExportURL != nil }, set: { if !$0 { pendingExportURL = nil } })) {
-                Button("确认导出") { shareLogURL = pendingExportURL; pendingExportURL = nil }
-                Button("取消", role: .cancel) { pendingExportURL = nil }
-            } message: {
-                Text("NMEA 原始记录包含本船及周边船舶 MMSI、经纬度轨迹。请确认仅用于合法复盘或脱敏分析。")
-            }
+            .sheet(isPresented: $showLogs) { LogsReplayView(model: model) }
         }
     }
 
     private var statusText: String {
+        if model.replaying { return "日志回放中（实时源已暂停）" }
         switch model.link {
-        case .idle: "未连接"
-        case .connecting: "连接中…"
-        case .connected: "已连接"
-        case .silent(let s): "已连接但 \(s) s 无数据"
-        case .disconnected(let r): "已断开：\(r)"
-        case .localNetworkDenied: "本地网络权限被拒"
+        case .idle: return "未连接"
+        case .connecting: return "连接中…"
+        case .connected: return "已连接"
+        case .silent(let s): return "已连接但 \(s) s 无数据"
+        case .disconnected(let r): return "已断开：\(r)"
+        case .localNetworkDenied: return "本地网络权限被拒"
         }
     }
 }
@@ -262,6 +235,7 @@ private struct TerminalHealthSection: View {
                 }
             }
             if let n = model.ownMMSINote { Text(n).font(.caption).foregroundStyle(.secondary) }
+            if let n = model.ppuStatusNote { Text("终端状态：\(n)").font(.caption).foregroundStyle(.secondary) }
             OwnDataChecklist(model: model)
         }
     }
