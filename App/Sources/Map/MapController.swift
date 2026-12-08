@@ -195,9 +195,15 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
 
     /// 扇形灯弧图按名字即时绘制并登记，主题切换时由 `S57MapLayer` 清掉重来。
     func mapView(_ mapView: MLNMapView, didFailToLoadImage imageName: String) -> UIImage? {
-        guard S52Symbols.isSector(imageName) else { return nil }
-        s57Layer.noteSectorImage(imageName)
-        return S52Symbols.sectorImage(named: imageName, theme: theme)
+        if S52Symbols.isSector(imageName) {
+            s57Layer.noteSectorImage(imageName)
+            return S52Symbols.sectorImage(named: imageName, theme: theme)
+        }
+        if S52HpglImages.isHpgl(imageName) {
+            s57Layer.noteSectorImage(imageName)
+            return S52HpglImages.image(named: imageName, theme: theme)
+        }
+        return nil
     }
 
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {

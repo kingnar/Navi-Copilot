@@ -133,7 +133,7 @@ enum S52Symbols {
 
     /// 已由手写图层负责的物标，不走通用线 / 面图层（避免重复绘制）。
     static let handwritten: Set<String> = ["DEPARE", "DRGARE", "LNDARE", "DEPCNT", "COALNE", "SLCONS", "BERTHS", "PONTON", "MORFAC",
-                                           "FAIRWY", "NAVLNE", "RECTRC", "TSSLPT", "TSSBND", "ACHARE", "RESARE", "CTNARE", "BRIDGE", "CBLOHD",
+                                           "BRIDGE", "CBLOHD",
                                            "M_COVR", "M_QUAL", "M_NSYS", "M_ACCY"]
 
     static func shapeProperties(for f: S57Feature) -> [String: Any] {
@@ -144,6 +144,8 @@ enum S52Symbols {
         var x: [String: Any] = [:]
         if table == .symbolized, let c = m.areaColour { x["ac"] = c }
         if let l = m.line { x["lsP"] = l.pattern.rawValue; x["lsW"] = l.width; x["lsC"] = l.colour }
+        if table == .symbolized, let a = m.pattern, S52HpglImages.has(pattern: a) { x["ap"] = "AP|" + a }
+        if let c = m.complexLine, S52HpglImages.has(line: c) { x["lc"] = "LC|" + c }
         return x
     }
 

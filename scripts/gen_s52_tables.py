@@ -100,6 +100,28 @@ def parse_symbols(root):
     return out
 
 
+def parse_hpgl(root):
+    """复合线型（line-styles）与面图案（patterns）里的矢量定义（HPGL），App 运行时按调色板栅格化。
+    尺寸 / 枢轴 / 间距单位为 0.01 mm；色名引用串 = 若干「1 字符笔号 + 5 字符色名」。"""
+    def vec(it):
+        v = it.find("vector")
+        if v is None or not (it.findtext("HPGL") or "").strip():
+            return None
+        pv, og, ds = v.find("pivot"), v.find("origin"), v.find("distance")
+        return {"h": it.findtext("HPGL").strip(), "w": int(v.attrib["width"]), "ht": int(v.attrib["height"]),
+                "ox": int(og.attrib["x"]), "oy": int(og.attrib["y"]), "px": int(pv.attrib["x"]), "py": int(pv.attrib["y"]),
+                "dmin": int(ds.attrib["min"]) if ds is not None else 0,
+                "stag": (it.findtext("filltype") or "").strip() == "S",
+                "col": (it.findtext("color-ref") or "").strip()}
+    out = {"patterns": {}, "lines": {}}
+    for tag, key in (("patterns", "patterns"), ("line-styles", "lines")):
+        for it in root.find(tag):
+            n, d = (it.findtext("name") or "").strip(), vec(it)
+            if n and d:
+                out[key][n] = d
+    return out
+
+
 def split_attr(a):
     """查找条目属性 = 6 字符缩写 + 值；值为空表示「须存在，任意值」，`?` 表示「须不存在」。"""
     return [a[:6], a[6:].strip()]
@@ -127,6 +149,7 @@ def write_symbols(root, rows, sheets, out_dir):
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "symbols.json").write_text(json.dumps(parse_symbols(root), separators=(",", ":")))
     (out_dir / "lookups-s52.json").write_text(json.dumps(all_lookups(rows), ensure_ascii=False, separators=(",", ":")))
+    (out_dir / "hpgl.json").write_text(json.dumps(parse_hpgl(root), separators=(",", ":")))
     for t in ("day", "dusk", "dark"):
         src = sheets / f"rastersymbols-{t}.png"
         if not src.exists():

@@ -21,6 +21,8 @@ public struct S52PointLookup: Sendable {
         public let csp: String?
         public let areaColour: String?      // `AC(色名)`：面填充色
         public let line: LineStyle?         // `LS(线型,线宽,色名)`：线 / 面边界
+        public let pattern: String?         // `AP(图案名)`：面图案
+        public let complexLine: String?     // `LC(线型名)`：复合线型
         public let text: TextRule?          // `TE(...)` / `TX(...)`：要素文字（名称、流速等）
         public let displayCategory: String
         public let viewingGroup: String
@@ -99,7 +101,8 @@ public struct S52PointLookup: Sendable {
             ls = LineStyle(pattern: p, width: w, colour: a[2])
         }
         return Match(symbol: sy?.first, rotationAttr: rotAttr, rotationDeg: rotDeg, csp: call("CS")?.first,
-                     areaColour: splitArgs(e.i, "AC")?.first, line: ls, text: text,
+                     areaColour: splitArgs(e.i, "AC")?.first, line: ls, pattern: splitArgs(e.i, "AP")?.first,
+                     complexLine: splitArgs(e.i, "LC")?.first, text: text,
                      displayCategory: e.c, viewingGroup: e.g)
     }
 

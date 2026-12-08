@@ -35,6 +35,9 @@
 - **低精度圈 QUAPNT01**：新增 `S57Quality`，QUAPOS 为 2…9 的水下危险物（OBSTRN / WRECKS / UWTROC 点）叠加 QUAPOS01（4，近似）/ QUAPOS02（5，不确定）/ QUAPOS03（7、8，报告）或低精度问号；OpenCPN 的 `LOWACC03` 图集里没有，改用同族 `LOWACC01`。模拟器里已看到 PA 标记。`cacheVersion` 11 → 12，S57Kit 测试 61 → 64。
 - 未做：QUALIN01（线要素边上的 QUAPOS 线型）、QUAPNT01 对灯 / 浮标等其他点要素的应用（OpenCPN 只在 OBSTRN04 / WRECKS02 里调用它）。
 
+### Added（P4b 面图案与复合线型）
+- **HPGL 矢量图案 / 线型（P4b）**：`gen_s52_tables.py` 解析 chartsymbols.xml 的 25 个面图案（`AP`）与 59 个复合线型（`LC`）矢量定义，输出 `App/Resources/S52/hpgl.json`；S57Kit 新增 `S52Hpgl`（纯指令解析，笔号 → 色名）与 `Match.pattern` / `complexLine`；App 的 `S52HpglImages` 用 CoreGraphics 按当前主题栅格化（32 HPGL 单位 = 1 符号像素，错排图案两行偏半格，线型竖直居中），经 `didFailToLoadImage` 按名 `AP|…` / `LC|…` 即时供图。新增面图案层 `gpat` 与线型层 `glc`；FAIRWY / NAVLNE / RECTRC / TSSLPT / TSSBND / ACHARE / RESARE / CTNARE 退出手写图层，改走查找表。`cacheVersion` 13 → 14。模拟器在旧金山码头视口验证无崩溃、基础图层与 P4a 一致；样例数据里的 AP 主要是 MARSHES1 / RCKLDG01 / AIRARE02，尚未与 NOAA 逐图案对比。
+
 ### Added（P4a 通用线 / 面）
 - **查找表驱动的线与面（P4a）**：`scripts/gen_s52_tables.py` 现在一并输出线（Lines）与面（Symbolized / Plain）查找表（文件改名 `App/Resources/S52/lookups-s52.json`，含点 / 线 / 面），`S52PointLookup.Match` 新增 `areaColour`（`AC`）与 `line`（`LS(SOLD|DASH|DOTT,宽,色)`）；`S52Palette` 改为三个主题的**全部**色名（静态常量，只构建一次）。S57 要素经 `S52Symbols.shapeProperties` 写入 `ac` / `lsP` / `lsW` / `lsC`（面的线型只放在 `_edge` 线要素上，填充色只放在面上），App 新增通用面填充层 `gfill` 与三条线层（实线 / 虚线 / 点线，线宽 = lsW × 0.6）；颜色用 `NSExpression(forMLNMatchingKey:)` 按色名映射。已由手写图层负责的物标（DEPARE、LNDARE、DEPCNT、COALNE、SLCONS 系、FAIRWY 系、RESARE 系、BRIDGE / CBLOHD 等）不走通用层。`cacheVersion` 12 → 13。旧金山码头视口对 NOAA ENC Online：建筑群与建成区的棕色填充及轮廓线与之一致。
 - 未做（P4b）：`AP` 面图案（DIAMOND1、MARSHES1、DQUALA11 等）、`LC` 复合线型（RESARE / ACHARE 的符号线、PIPSOL、FERYRT）、`CS` 线 / 面过程（DEPCNT02、SLCONS03、RESTRN01、COALNE 的 CS 分支）、线 / 面物标上的 `SY` 符号与 `TX` 文字、手写图层改查表。

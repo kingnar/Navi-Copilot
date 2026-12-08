@@ -60,6 +60,10 @@ import Foundation
         #expect(b?.line == .init(pattern: .solid, width: 1, colour: "CHBLK"))
         #expect(b?.text?.attribute == "OBJNAM")
         #expect(l.match(acronym: "DYKCON", attrs: [:], table: .symbolized) == nil)
+        let j2 = #"{"symbolized":{"RESARE":[{"a":[],"i":"SY(ESSARE01);LC(ESSARE01)","c":"S","g":"1"}],"LNDRGN":[{"a":[],"i":"AP(MARSHES1)","c":"S","g":"1"}]}}"#
+        let l2 = try S52PointLookup(json: Data(j2.utf8))
+        #expect(l2.match(acronym: "RESARE", attrs: [:], table: .symbolized)?.complexLine == "ESSARE01")
+        #expect(l2.match(acronym: "LNDRGN", attrs: [:], table: .symbolized)?.pattern == "MARSHES1")
     }
     @Test func 参数切分尊重引号() {
         #expect(S52PointLookup.splitArgs("SY(X);TE('a, b','OBJNAM',2)", "TE") == ["'a, b'", "'OBJNAM'", "2"])

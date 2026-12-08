@@ -88,9 +88,10 @@ final class S57MapLayer {
                 // S-52 SEABED01 依次覆盖：干出(DEPIT) → 0 m 以深(DEPVS) → 浅水等深线(DEPMS) → 安全等深线(DEPMD / 两色时 DEPDW) → 深水等深线(DEPDW)
                 add(fill("it")); add(fill("vs")); add(fill("ms")); add(fill("md")); add(fill("dw")); add(fill("land"))
                 add(fill("gfill"))   // 通用面填充（查找表 AC）
+                add(fill("gpat"))    // 通用面图案（查找表 AP）
                 // 2. 航道/限制区/锚地与码头面
                 add(fill("slconsFill"))
-                add(line("gSOLD")); add(line("gDASH")); add(line("gDOTT"))   // 通用线 / 面边界（查找表 LS）
+                add(line("gSOLD")); add(line("gDASH")); add(line("gDOTT")); add(line("glc"))   // 通用线 / 面边界（查找表 LS）
                 add(line("edge")); add(line("drgEdge")); add(line("contour")); add(line("safe")); add(line("safeEdge")); add(line("coast"))
                 add(line("slcons")); add(line("fairway")); add(line("restricted")); add(line("bridge"))
 
@@ -207,6 +208,14 @@ final class S57MapLayer {
                 g.predicate = NSPredicate(format: "ac != nil")
                 g.fillColor = S52Symbols.colourMatch(key: "ac", theme: theme, fallback: .clear)
             }
+            if let g = f("gpat") {
+                g.predicate = NSPredicate(format: "ap != nil")
+                g.fillPattern = NSExpression(forKeyPath: "ap")
+            }
+            if let g = l("glc") {
+                g.predicate = NSPredicate(format: "lc != nil")
+                g.linePattern = NSExpression(forKeyPath: "lc")
+            }
             for (n, pat, dash) in [("gSOLD", "SOLD", [Double]()), ("gDASH", "DASH", [5.0, 3.0]), ("gDOTT", "DOTT", [1.0, 2.0])] {
                 guard let g = l(n) else { continue }
                 g.predicate = NSPredicate(format: "lsP == %@", pat)
@@ -239,11 +248,11 @@ final class S57MapLayer {
 
             l("slcons")?.predicate = NSPredicate(format: "class IN %@", ["SLCONS", "BERTHS", "PONTON", "MORFAC"])
             l("slcons")?.lineColor = NSExpression(forConstantValue: c.slcons); l("slcons")?.lineWidth = NSExpression(forConstantValue: 1.8)
-            l("fairway")?.predicate = NSPredicate(format: "class IN %@", ["FAIRWY", "NAVLNE", "RECTRC", "TSSLPT", "TSSBND", "ACHARE"])
+            l("fairway")?.predicate = NSPredicate(format: "class == '_none'")   // 已由通用线层（查找表 LS / LC）接管
             l("fairway")?.lineColor = NSExpression(forConstantValue: c.fairway)
             l("fairway")?.lineWidth = NSExpression(forConstantValue: 1.1)
             l("fairway")?.lineDashPattern = NSExpression(forConstantValue: [4, 3])
-            l("restricted")?.predicate = NSPredicate(format: "class IN %@", ["RESARE", "CTNARE"])
+            l("restricted")?.predicate = NSPredicate(format: "class == '_none'")   // 同上
             l("restricted")?.lineColor = NSExpression(forConstantValue: c.restricted)
             l("restricted")?.lineWidth = NSExpression(forConstantValue: 1.2)
             l("restricted")?.lineDashPattern = NSExpression(forConstantValue: [2, 2])
