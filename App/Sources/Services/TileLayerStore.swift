@@ -105,6 +105,7 @@ final class TileLayerStore {
     func removeCustom(_ spec: TileSourceSpec) {
         layers.removeAll { $0.id == spec.id }
         if spec.urlTemplate.hasPrefix(MBTilesLibrary.scheme) { MBTilesLibrary.deleteFile(spec.urlTemplate) }
+        Keychain.set("", for: spec.id)   // 同步清掉该自定义源的密钥，避免成为 Keychain 孤儿（审核 C-10）
     }
 
     func setOpacity(_ id: String, _ v: Double) {
@@ -169,9 +170,15 @@ enum TileProbe {
             let t = TileMath.tile(latDeg: lat, lonDeg: lon, z: z)
             guard let url = URL(string: TileMath.fill(r.urls[0], t, tms: r.tms)) else { return .init(status: nil, millis: ms(), contentType: nil, bytes: 0, image: nil, message: "地址无法解析") }
             var req = URLRequest(url: url, timeoutInterval: 15)
+            req.cachePolicy = .reloadIgnoringLocalCacheData
             req.setValue(spec.userAgent ?? userAgent, forHTTPHeaderField: "User-Agent")
             if let ref = spec.referer { req.setValue(ref, forHTTPHeaderField: "Referer") }
-            let (data, resp) = try await URLSession.shared.data(for: req)
+            // 带密钥的瓦片 URL 不得进入共享 URLCache 落盘（审核 C-09）：用无缓存的临时会话
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.urlCache = nil; cfg.requestCachePolicy = .reloadIgnoringLocalCacheData; cfg.timeoutIntervalForRequest = 15
+            let session = URLSession(configuration: cfg)
+            defer { session.finishTasksAndInvalidate() }
+            let (data, resp) = try await session.data(for: req)
             let h = resp as? HTTPURLResponse
             let code = h?.statusCode ?? 0
             let ct = h?.value(forHTTPHeaderField: "Content-Type")

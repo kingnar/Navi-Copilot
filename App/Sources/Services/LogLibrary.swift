@@ -118,10 +118,15 @@ final class LogLibrary {
             message = "不支持的文件类型 .\(ext)（支持 .nmealog / .log / .nmea / .txt）"; return
         }
         do {
+            // 体积门禁（审核 C-08）：回放要整份读入内存，超过上限的文件在导入时就拒绝
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard size <= LogLimits.maxBytes else {
+                message = String(format: "文件 %.0f MB 超过 %d MB 上限，已拒绝（请先拆分或裁剪）", Double(size) / 1_048_576, LogLimits.maxBytes / 1_048_576); return
+            }
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            // 先试读：确认确实是可识别的日志，避免把无关文件塞进库
-            let data = try Data(contentsOf: url, options: .mappedIfSafe)
-            let probe = Recording.parseAny(String(decoding: data.prefix(64 * 1024), as: UTF8.self))
+            // 先试读：只读开头 64 KB 确认确实是可识别的日志，避免把无关文件塞进库，也不映射整份文件
+            guard let ht = Self.readHeadTail(url, window: 64 * 1024) else { message = "无法读取该文件"; return }
+            let probe = Recording.parseAny(ht.head)
             guard probe.format != .unknown, !probe.lines.isEmpty else {
                 message = "无法识别该文件：不是 NMEA 记录（需 .nmealog、带毫秒时间戳的日志，或纯 NMEA 文本）"; return
             }
@@ -177,4 +182,9 @@ final class LogLibrary {
             reload()
         } catch { message = "重命名失败：\(error.localizedDescription)"; reload() }
     }
+}
+
+/// 日志导入 / 回放的体积上限（审核 C-08）：回放当前整份读入并解析，超限易 OOM；流式回放见后续阶段。
+enum LogLimits {
+    static let maxBytes = 100 * 1_048_576
 }

@@ -318,9 +318,9 @@ public enum NMEAStandardDecoder {
             ))
         case "HDM":
             guard f.count >= 1 else { return nil }
-            return .hdm(.init(magneticHeading: Double(f[0])))
+            return .hdm(.init(magneticHeading: angle360(f[0])))   // 非有限 / 越界 → nil（审核 C-13）
         case "DPT":
-            guard f.count >= 1, let depth = finite(f[0]) else { return nil }
+            guard f.count >= 1, let depth = nonNeg(f[0]) else { return nil }   // 负水深无物理意义，拒收（审核 C-13）
             return .dpt(.init(depthMeters: depth, offsetMeters: f.count >= 2 ? finite(f[1]) : nil))
         case "DBT":
             guard f.count >= 3 else { return nil }

@@ -92,3 +92,33 @@ def test_ratelimiter_is_blocked_and_xff_trust():
     trusted_req = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"), headers={"x-forwarded-for": "1.2.3.4, 5.6.7.8"})
     assert relay_app._client_ip(untrusted_req) == "203.0.113.9"
     assert relay_app._client_ip(trusted_req) == "5.6.7.8"
+
+
+def test_is_blocked_does_not_create_keys_for_unknown_sources():
+    rl = oc.RateLimiter(3)
+    for i in range(500):
+        assert rl.is_blocked(f"ip{i}", now=NOW) is False
+    assert rl.hits == {}
+
+
+def test_is_blocked_still_blocks_after_limit():
+    rl = oc.RateLimiter(2)
+    assert rl.allow("a", now=NOW)
+    assert rl.allow("a", now=NOW + 1)
+    assert rl.is_blocked("a", now=NOW + 2) is True
+    assert rl.is_blocked("a", now=NOW + 61) is False   # 窗口过后解除
+
+
+def test_timed_lock_times_out_instead_of_waiting_forever():
+    import threading
+    lock = threading.Lock()
+    lock.acquire()
+    try:
+        with pytest.raises(oc.Busy):
+            with oc.timed_lock(lock, 0.05):
+                pass
+    finally:
+        lock.release()
+    with oc.timed_lock(lock, 0.05):       # 释放后可正常获取，且退出时自动释放
+        assert lock.locked()
+    assert not lock.locked()

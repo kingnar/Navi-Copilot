@@ -22,7 +22,8 @@ public enum TCPSource {
     /// 返回事件流：连接、数据、静默、断开；断开后按指数退避自动重连，直到流被取消。
     /// 可选 `outbound` 用于在连接期间按需向设备写入标准查询语句（如 3 s 补发静态查询）。
     public static func events(_ cfg: TCPSourceConfig, outbound: AsyncStream<Data>? = nil) -> AsyncStream<TransportEvent> {
-        AsyncStream { cont in
+        // 有界缓冲（审核 C-12）：消费者卡顿时丢最旧数据块而不是无限涨内存；LineFramer 会在下一个 $ / ! 处重新同步
+        AsyncStream(bufferingPolicy: .bufferingNewest(TransportBuffer.limit)) { cont in
             let activeConn = LockedBox<NWConnection?>(nil)
             let pendingOutbound = LockedBox<[Data]>([])
             let outTask = outbound.map { stream in

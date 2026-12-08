@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import math
 import threading
 import time
@@ -126,7 +127,11 @@ class RateLimiter:
         now = time.time() if now is None else now
         with self._lock:
             h = [x for x in self.hits.get(key, []) if now - x < 60]
-            self.hits[key] = h
+            # 只读判断不得为每个陌生来源写入新键（审核 C-14）：空窗口直接清掉，防内存被轮换来源撑大
+            if h:
+                self.hits[key] = h
+            else:
+                self.hits.pop(key, None)
             return len(h) >= self.per_minute
 
     def allow(self, key: str = "", now: float | None = None) -> bool:
@@ -141,6 +146,20 @@ class RateLimiter:
             if len(self.hits) > self.max_keys:   # 清掉已过期的键，防内存被伪造来源撑大
                 self.hits = {k: v for k, v in self.hits.items() if v and now - v[-1] < 60}
             return True
+
+
+class Busy(Exception):
+    """串行取数锁等待超时：上游取数较慢时，排队请求不得无限占用线程池（审核 C-14）。"""
+
+
+@contextlib.contextmanager
+def timed_lock(lock, timeout: float):
+    if not lock.acquire(timeout=timeout):
+        raise Busy()
+    try:
+        yield
+    finally:
+        lock.release()
 
 
 def check_token(expected: str | None, given: str | None, allow_anon: bool = False) -> bool:

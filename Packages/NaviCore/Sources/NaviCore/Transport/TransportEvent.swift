@@ -18,3 +18,8 @@ final class LockedBox<T>: @unchecked Sendable {
     init(_ v: T) { self.v = v }
     func with<R>(_ body: (inout T) -> R) -> R { lock.lock(); defer { lock.unlock() }; return body(&v) }
 }
+
+/// 传输层事件流的缓冲上限（审核 C-12）：单块通常 ≤ 2 KB，4096 块 ≈ 数 MB，足够吸收主线程短暂卡顿。
+public enum TransportBuffer {
+    public static let limit = 4096
+}

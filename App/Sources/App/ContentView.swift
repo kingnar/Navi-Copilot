@@ -158,20 +158,39 @@ struct ContentView: View {
                     }
                     .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                 }
-                if let n = model.anchorNote {
+                // 启用失败：一次性提示，可关闭（与「数据失效」分开，不会被后台循环清掉）
+                if let n = model.anchorStartError {
                     HStack {
                         Label(n, systemImage: "exclamationmark.triangle.fill")
                             .font(.caption.bold())
                         Spacer()
-                        Button { model.anchorNote = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
+                        Button { model.anchorStartError = nil } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
                     }
                     .foregroundStyle(.black).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.yellow, in: RoundedRectangle(cornerRadius: 8))
                 }
+                // 数据失效：派生状态，位置恢复前常驻；持续 10 s 后转为可确认的声音告警
+                if model.anchorDataLost {
+                    Button { alarm.acknowledgeAnchorLoss() } label: {
+                        Label("锚更失效：本船位置过期或缺失，走锚监视暂停" + (alarm.anchorDataLost ? (alarm.anchorLostAcknowledged ? " · 已确认静音" : " · 点此确认静音") : ""),
+                              systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption.bold()).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.black).padding(8).background(Color.yellow, in: RoundedRectangle(cornerRadius: 8))
+                }
                 if model.anchorWatch.active {
+                    // 单行：出链调整收进菜单，不再多占一行（底部栈已很满，多一行会把底部面板挤到 Tab 栏下面）
                     HStack(spacing: 8) {
-                        Label(String(format: "锚更：警戒半径 %.0f m · 锁屏 / 后台不监视", model.anchorWatch.alarmRadiusMeters), systemImage: "pin.circle.fill")
-                            .font(.caption.bold())
-                        Spacer()
+                        // 「锁屏 / 后台不监视」是安全提示，不得被截断：文案收紧并允许缩放到 75%
+                        Label(String(format: "锚更：半径 %.0f m · 锁屏/后台不监视", model.anchorWatch.alarmRadiusMeters), systemImage: "pin.circle.fill")
+                            .font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.75)
+                        Spacer(minLength: 4)
+                        Menu {
+                            Section(String(format: "出链 %.0f m（≈ %.1f 节）· 半径同步联动", model.anchorWatch.scopeMeters, model.anchorWatch.scopeMeters / 27.5)) {
+                                Button("出链 +10 m") { model.adjustAnchorScope(by: 10) }
+                                Button("出链 −10 m") { model.adjustAnchorScope(by: -10) }
+                            }
+                        } label: { Image(systemName: "link") }
                         Button { model.anchorWatch.alarmRadiusMeters = max(20, model.anchorWatch.alarmRadiusMeters - 10) } label: { Image(systemName: "minus") }
                         Button { model.anchorWatch.alarmRadiusMeters = min(2000, model.anchorWatch.alarmRadiusMeters + 10) } label: { Image(systemName: "plus") }
                     }
@@ -388,14 +407,17 @@ struct ContentView: View {
                     model.stopAnchorWatch()
                     alarm.resetAnchor()
                 } else {
+                    // 演示 / 回放中不开锚更：评估与告警只在实船模式运行，开了也不会监视（审核 C-01）
+                    guard model.pipelineMode == .live else { model.anchorStartError = "无法开启锚更：演示 / 回放模式下不监视，请切换到实船数据"; return }
                     // 抛锚点必须由「新鲜位置 + 新鲜艏向 + 已知尺寸」推算，缺一不可；不再用 100 m / 150 m 之类凭空默认值（审核 N-01）
-                    guard let pr = model.snapshot.position, pr.fresh else { model.anchorNote = "无法开启锚更：本船位置过期或缺失"; return }
-                    guard let hr = model.snapshot.heading, hr.fresh else { model.anchorNote = "无法开启锚更：缺少有效艏向，无法推算抛锚点"; return }
-                    guard let dims = model.ownDims else { model.anchorNote = "无法开启锚更：本船尺寸未知（请先取得 AIS 静态信息或手填）"; return }
+                    guard let pr = model.snapshot.position, pr.fresh else { model.anchorStartError = "无法开启锚更：本船位置过期或缺失"; return }
+                    guard let hr = model.snapshot.heading, hr.fresh else { model.anchorStartError = "无法开启锚更：缺少有效艏向，无法推算抛锚点"; return }
+                    guard let dims = model.ownDims else { model.anchorStartError = "无法开启锚更：本船尺寸未知（请先取得 AIS 静态信息或手填）"; return }
                     guard let dp = AnchorWatch.dropPointIfHeadingKnown(lat: pr.value.latitude, lon: pr.value.longitude, headingDeg: hr.value, toBow: dims.toBow) else { return }
-                    // 警戒半径默认 = toBow + 80 m 出链 + 35 m 裕度（按参考天线几何，经验起点待实船标定）
-                    model.anchorNote = nil
-                    model.anchorWatch = AnchorWatchConfig(active: true, anchorLat: dp.lat, anchorLon: dp.lon, scopeMeters: 80, alarmRadiusMeters: dims.toBow + 80 + 35)
+                    // 警戒半径默认 = toBow + 出链（上次调整值，缺省 80 m）+ 35 m 裕度（按参考天线几何，经验起点待实船标定）
+                    let scope = ConnectionModel.defaultAnchorScopeMeters
+                    model.anchorStartError = nil
+                    model.anchorWatch = AnchorWatchConfig(active: true, anchorLat: dp.lat, anchorLon: dp.lon, scopeMeters: scope, alarmRadiusMeters: dims.toBow + scope + 35)
                     coordinator.requestNotificationAuthIfNeeded()
                 }
             }

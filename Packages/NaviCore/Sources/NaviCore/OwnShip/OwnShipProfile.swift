@@ -35,6 +35,8 @@ public enum OwnShipProfile {
         public var draughtSource: ProfileSource
         /// 自动值未通过合理性检查时的说明（此时该值不被采用）。
         public var issues: [String]
+        /// 尺寸 / 吃水 / 天线取自「沿用上次船舶」的档案，而本次尚未收到本船 AIS 确认（审核 C-02）。
+        public var recordUnconfirmed: Bool = false
     }
 
     /// 合理性检查：长 5–500 m、宽 2–100 m、宽 ≤ 长；吃水 0.5–30 m。返回问题描述，空 = 通过。
@@ -74,9 +76,11 @@ public enum OwnShipProfile {
         manualDimsSet: Bool,
         manualDraughtSet: Bool,
         manualPPUOffset: (toBow: Double, toPort: Double)?,
-        allowDemoDefault: Bool
+        allowDemoDefault: Bool,
+        recordConfirmed: Bool = true
     ) -> Resolved {
         var issues: [String] = []
+        var usedRecord = false
         let manualDimSrc: ProfileSource = manualDimsSet ? .manual : .default
         let manualDraftSrc: ProfileSource = manualDraughtSet ? .manual : .default
 
@@ -88,7 +92,9 @@ public enum OwnShipProfile {
             guard let d = s?.dims else { return false }
             let bad = sanity(dims: d, draught: nil)
             if !bad.isEmpty { issues += bad.map { "\(src == .ais ? "AIS" : "档案")尺寸可疑：\($0)，未采用" }; return false }
-            dims = d; dimsSource = src; return true
+            dims = d; dimsSource = src
+            if src == .cached { usedRecord = true }
+            return true
         }
 
         if dimsMode == .manual {
@@ -144,17 +150,20 @@ public enum OwnShipProfile {
             }
         } else {
             if !tryPickDraught(live?.draughtMetres, .ais) {
-                if !tryPickDraught(record?.manualDraughtOverride, .manual) {
-                    if !tryPickDraught(record?.aisStatic.draughtMetres, .cached) {
-                        if !manualDraughtSet || sanity(dims: nil, draught: manualDraught).isEmpty == false {
-                            draught = nil
-                            draughtSource = .default
-                        }
-                    }
+                if tryPickDraught(record?.manualDraughtOverride, .manual) {
+                    usedRecord = true
+                } else if tryPickDraught(record?.aisStatic.draughtMetres, .cached) {
+                    usedRecord = true
+                } else if !manualDraughtSet || sanity(dims: nil, draught: manualDraught).isEmpty == false {
+                    draught = nil
+                    draughtSource = .default
                 }
             }
         }
 
+        if antennaSource == .cached { usedRecord = true }
+        let unconfirmed = !recordConfirmed && usedRecord
+        if unconfirmed { issues.append("未收到本船 AIS 确认，当前沿用上次船舶档案的尺寸 / 吃水，换船后请手填或等待本船静态报告") }
         let manualBad = (dimsSource == .manual && !sanity(dims: dims, draught: nil).isEmpty)
         let effectiveDims: ShipDimensions? = ((dimsSource == .default && !allowDemoDefault) || manualBad || !dims.isValid) ? nil : dims
         return Resolved(
@@ -164,7 +173,8 @@ public enum OwnShipProfile {
             antennaSource: antennaSource,
             draught: draught,
             draughtSource: draughtSource,
-            issues: issues
+            issues: issues,
+            recordUnconfirmed: unconfirmed
         )
     }
 }

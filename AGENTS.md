@@ -58,3 +58,4 @@
 - 告警与「无效」呈现（2026-12-08 审核）：告警评估必须由 App 服务（`BerthMonitor`）驱动，不能挂在 SwiftUI 视图 `.task`（离页即停）；输入失效 / 数据过期一律走「数据丢失 / 未评估」，禁止回落到 `.ok` / `.receding`；`Swift Testing` 的 `#expect` 不能包 mutating 调用，先赋给局部变量；`sed -i` 在 macOS 要写 `sed -i ''`；Swift 行内 `//` 注释别写在同行闭合花括号之前。
 - 发布链：`MARKETING_VERSION` 必须随发布更新，`build_ipa.sh <X.Y.Z>` 通过 xcodebuild 变量注入并 `plutil` 自检，否则 IPA 内版本与录制文件头会停在旧版；中转服务鉴权一律 fail-closed。
 - 0.9.20 交叉审核经验（2026-12-08）：演示船与回放必须彻底隔离持久化副作用（禁写 `OwnShipStore` / `track.json` / 实船航线与锚更确认）；`mapFrame` 本船运动门禁必须与 `AISTarget.motion` 对齐并过滤 `.aton`/`.baseStation`；`TileLayerStore` 栅格底图须插入 `s57-anchor` 下方防压盖 S-57；`TileInterceptor` 须禁 `urlCache` 防明文落盘含密钥 URL；`ISO8211` 仅允许前项命中 `0x1F` 后的单次末尾空 `.text(nil)`。
+- 模式闸门与模拟器验收（2026-12-08）：持久化 / 告警副作用一律经 `ConnectionModel.allowsLiveSideEffects`（`PipelineMode.live`）门控，`isLive` 已表示链路状态勿复用；模拟器容器里残留的旧 `ownships.json` 会让实船模式沿用陈旧尺寸，验收前先清；底部横幅 + 锚更行叠加易顶到 tab bar，新增控件优先收进同行菜单；独立 `navi-emitter` 的静态 VDO 只在 tick 5 发送，须在启动后约 5 s 内连接。

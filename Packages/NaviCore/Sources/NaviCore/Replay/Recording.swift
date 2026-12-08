@@ -98,10 +98,10 @@ extension Recording {
         case .epochMillisLog:
             var out: [RecordLine] = []; var skipped = 0
             var base: Double?
+            let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]   // 循环外创建一次（审核 C-16）
             for r in rows {
                 guard let (ms, src, raw) = decodeEpochMillis(r) else { skipped += 1; continue }
                 if base == nil { base = ms }
-                let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
                 out.append(RecordLine(monotonic: (ms - (base ?? ms)) / 1000, utc: iso.string(from: Date(timeIntervalSince1970: ms / 1000)), source: src, raw: raw))
             }
             return ParsedRecording(lines: out, format: .epochMillisLog, skipped: skipped, startUTC: base.map { Date(timeIntervalSince1970: $0 / 1000) })

@@ -78,7 +78,7 @@ final class BLEPilotSource: NSObject {
         disconnect()
         userInitiatedDisconnect = false
         reconnectAttempt = 0
-        let (stream, cont) = AsyncStream<TransportEvent>.makeStream()
+        let (stream, cont) = AsyncStream<TransportEvent>.makeStream(bufferingPolicy: .bufferingNewest(TransportBuffer.limit))
         continuation = cont
         cont.yield(.connecting)
         if central == nil {

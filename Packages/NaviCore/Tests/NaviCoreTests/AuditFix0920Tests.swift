@@ -52,16 +52,23 @@ import Foundation
     @Test func assemblerEvictsOldestOnlyAndHandlesTimeRewind() throws {
         var a = AISAssembler()
         func s(_ body: String) throws -> NMEASentence { try NMEA.parse(NMEA.sentence(start: "!", body: body)).get() }
-        // 写入 1 个合法首片（t=10）
-        let r0 = try a.accept(s("AIVDM,2,1,0,A,AAAA,0"), at: 10)
-        #expect(r0 == nil)
-        // 再写 31 个较新首片填满 maxPending=32，然后再写第 33 个（t=15）淘汰掉 t=10 的旧条目，但保留 t=12..14 的条目
-        for i in 1...32 {
-            _ = try a.accept(s("AIVDM,2,1,\(i),A,BBBB,0"), at: 11 + Double(i) * 0.1)
-        }
-        // 第 32 号（最近写入）的第 2 片仍能完成组包
-        let lastPkt = try a.accept(s("AIVDM,2,2,32,A,CCCC,0"), at: 15)
-        #expect(lastPkt != nil)
+        // 先写入最旧的首片（序号 0，t=10），再写 31 个较新首片填满 maxPending=32（序号 1…31）
+        _ = try a.accept(s("AIVDM,2,1,0,A,AAAA,0"), at: 10)
+        for i in 1...31 { _ = try a.accept(s("AIVDM,2,1,\(i),A,BBBB,0"), at: 11 + Double(i) * 0.1) }
+        // 第 33 个首片（序号 99）触发淘汰：只淘汰最旧的序号 0，其余必须保留（回滚为「满额清空」会让下面的断言失败）
+        _ = try a.accept(s("AIVDM,2,1,99,A,CCCC,0"), at: 14.5)
+        let evicted = try a.accept(s("AIVDM,2,2,0,A,DDDD,0"), at: 14.6)
+        #expect(evicted == nil, "最旧残片应已被淘汰，第 2 片不得再拼出整包")
+        let survivorEarly = try a.accept(s("AIVDM,2,2,1,A,DDDD,0"), at: 14.7)
+        #expect(survivorEarly?.payload == "BBBBDDDD", "次旧残片必须保留")
+        let survivorLate = try a.accept(s("AIVDM,2,2,99,A,DDDD,0"), at: 14.8)
+        #expect(survivorLate?.payload == "CCCCDDDD")
+
+        // 时间回拨（now < 残片时间）：残片被视为不可信而丢弃，而不是永久驻留
+        var b = AISAssembler()
+        _ = try b.accept(s("AIVDM,2,1,7,A,EEEE,0"), at: 100)
+        let rewound = try b.accept(s("AIVDM,2,2,7,A,FFFF,0"), at: 50)
+        #expect(rewound == nil)
     }
 
     @Test func fusionDoesNotShadowOLSWithEmptyVelocity() throws {

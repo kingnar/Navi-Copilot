@@ -25,6 +25,10 @@ TOKEN = os.environ.get("RELAY_TOKEN") or None   # 共享令牌
 ALLOW_ANON = os.environ.get("RELAY_ALLOW_ANON") == "1"
 TRUSTED_PROXIES = {x.strip() for x in os.environ.get("RELAY_TRUSTED_PROXIES", "127.0.0.1,::1").split(",") if x.strip()}
 _lock = threading.Lock()   # 工具箱 / xarray 取数串行，避免并发打爆内存
+try:
+    LOCK_TIMEOUT = max(1.0, float(os.environ.get("RELAY_LOCK_TIMEOUT", "30")))   # 排队等锁上限（秒），超时返回 503（审核 C-14）
+except ValueError:
+    LOCK_TIMEOUT = 30.0
 ATTRIBUTION = "Generated using E.U. Copernicus Marine Service Information"
 
 
@@ -148,8 +152,10 @@ def points(request: Request, lat: str = Query(...), lon: str = Query(...), t: st
         raise HTTPException(429, "请求过于频繁，请稍后再试")
     started = time.time()
     try:
-        with _lock:
+        with oc.timed_lock(_lock, LOCK_TIMEOUT):
             res = compute(pts)
+    except oc.Busy:
+        raise HTTPException(503, "服务繁忙，请稍后再试")
     except Exception as e:   # 上游登录失效 / 网络 / 数据集变更：不泄露细节
         log.exception("copernicus 取数失败")
         raise HTTPException(503, "上游取数失败，请稍后再试")   # 细节只进服务器日志

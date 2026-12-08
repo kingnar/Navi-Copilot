@@ -13,7 +13,7 @@ public enum UDPSource {
     }
 
     public static func events(_ cfg: Config) -> AsyncStream<TransportEvent> {
-        AsyncStream { cont in
+        AsyncStream(bufferingPolicy: .bufferingNewest(TransportBuffer.limit)) { cont in
             let fd = socket(AF_INET, SOCK_DGRAM, 0)
             guard fd >= 0 else { cont.yield(.disconnected(reason: "socket 创建失败 errno=\(errno)")); cont.finish(); return }
             let flags = fcntl(fd, F_GETFL, 0)

@@ -78,13 +78,17 @@ final class RouteStore {
             var data = try Data(contentsOf: u)
             var name = u.lastPathComponent
             if data.starts(with: [0x50, 0x4B]) {      // ZIP 封装（部分 RTZ 导出为 ZIP）：用自写读取器取出第一个 .rtz/.xml/.gpx
-                let z = try ZipReader(data: data)
+                // 航线文件本身 ≤ 5 MB：ZIP 目录阶段就按声明大小拒绝，不先完整解压再判断（审核 C-07）
+                var limits = ZipReader.Limits()
+                limits.maxEntries = 64; limits.maxEntrySize = RouteImporter.maxBytes; limits.maxTotalSize = 4 * RouteImporter.maxBytes
+                let z = try ZipReader(data: data, limits: limits)
                 guard let e = z.entries.first(where: { ["rtz", "xml", "gpx"].contains(($0.name as NSString).pathExtension.lowercased()) && !$0.isDirectory }) else { throw RouteImportError.noWaypoints }
                 data = try z.read(e); name = (e.name as NSString).lastPathComponent
             }
             let rs = try RouteImporter.parse(data, fileName: name)
             routes += rs; revision += 1; if save() { note = "已导入 \(rs.count) 条航线" }
         } catch RouteImportError.zipNotSupported { note = "ZIP 内仍是 ZIP，已拒绝"
+        } catch ZipError.tooLarge { note = "ZIP 内文件超过 5 MB，已拒绝"
         } catch is ZipError { note = "ZIP 不安全或已损坏，已拒绝"
         } catch RouteImportError.tooLarge { note = "文件超过 5 MB，已拒绝"
         } catch RouteImportError.tooManyWaypoints { note = "航路点超过 5000 个，已拒绝"

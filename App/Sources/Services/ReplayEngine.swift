@@ -4,8 +4,10 @@ import NaviCore
 enum ReplayError: LocalizedError {
     case empty(skipped: Int)
     case unreadable(String)
+    case tooLarge(megabytes: Int)
     var errorDescription: String? {
         switch self {
+        case .tooLarge(let mb): "记录文件合计 \(mb) MB，超过 \(LogLimits.maxBytes / 1_048_576) MB 回放上限（请拆分或裁剪后再试）"
         case .empty(let n): "记录文件为空或格式无法识别（跳过 \(n) 行）"
         case .unreadable(let m): "无法读取记录文件：\(m)"
         }
@@ -72,6 +74,9 @@ final class ReplayEngine {
                 var all: [RecordLine] = []
                 var skipped = 0
                 var format: RecordingFormat = .unknown
+                // 体积门禁（审核 C-08）：多分卷合计超限即拒绝，不进入整份读入
+                let total = urls.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+                guard total <= LogLimits.maxBytes else { throw ReplayError.tooLarge(megabytes: total / 1_048_576) }
                 for u in urls {
                     let data: Data
                     do { data = try Data(contentsOf: u, options: .mappedIfSafe) } catch { throw ReplayError.unreadable(error.localizedDescription) }

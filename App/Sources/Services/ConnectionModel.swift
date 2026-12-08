@@ -80,8 +80,10 @@ final class ConnectionModel {
     @ObservationIgnored private var stoppingEstimator = StoppingEstimator(windowSeconds: 60)
     var anchorWatch = AnchorWatchConfig()
     var anchorStatus: AnchorWatchStatus?
-    /// 锚更不可用的原因（位置过期等），nil 表示正常或未开启。
-    var anchorNote: String?
+    /// 锚更启用失败的原因（一次性提示，用户可关闭）；nil 表示无。与「数据失效」分开，避免被 0.5 s 循环清掉（审核 C-04）。
+    var anchorStartError: String?
+    /// 锚更开启但本船位置过期 / 缺失：派生状态，条件消失前横幅常驻。演示 / 回放中不评估锚更，故不报。
+    var anchorDataLost: Bool { anchorWatch.active && pipelineMode == .live && snapshot.position?.fresh != true }
     var eblTarget: (lat: Double, lon: Double)?
 
     // BLE 蓝牙插头与第二路（Extra）并发数据源
@@ -367,6 +369,10 @@ final class ConnectionModel {
     /// 进入后台宽限期结束：断线并记住「回前台要重连」；读数继续按时龄变过期（uiTask 不停）。
     private(set) var suspendedForBackground = false
     var isLive: Bool { switch link { case .connecting, .connected, .silent: return true; default: return false } }
+    /// 运行模式：持久化与实船告警副作用的唯一闸门（审核 C-01）。注意与 `isLive`（链路是否在线）无关。
+    var pipelineMode: PipelineMode { replaying ? .replay : (demoRunning ? .demo : .live) }
+    /// 只有实船模式才允许写本船档案 / 轨迹 / 航线进度 / 录制。
+    var allowsLiveSideEffects: Bool { pipelineMode.allowsLiveSideEffects }
     func suspendForBackground() {
         guard isLive, !replaying, !demoRunning else { return }
         suspendedForBackground = true
@@ -408,7 +414,10 @@ final class ConnectionModel {
         // 用户主动断开时若在回放：结束回放并清管线，但不恢复实时源
         if replaying { stopReplay(restoreLive: false) }
         // uiTask 保持运行：断开后读数的时龄继续增长并标「过期」，不能冻结成看似新鲜的数字。
+        let wasDemo = demoRunning
         demoServer?.stop(); demoServer = nil; demoRunning = false
+        // 演示船数据不得在断开后仍以「新鲜」快照留在融合器里，否则切回实船前的窗口内会被写进轨迹 / 档案（审核 C-01）
+        if wasDemo { resetPipeline(); clear() }
         // 注意：不在此处停止录制——「录制数据」开关独立于连接，断线 / 后台重连后自动续写（审核 S1-3）
         link = .idle
     }
@@ -452,16 +461,11 @@ final class ConnectionModel {
                     self.stoppingEstimator.reset()
                 }
                 self.recorder.refreshStats()
-                if self.replaying {
-                    self.anchorStatus = nil
-                    self.anchorNote = nil
-                } else if self.anchorWatch.active, let p = self.snapshot.position, p.fresh {
+                // 锚更只在实船模式评估；位置过期 / 缺失由 `anchorDataLost` 明示，不在此写提示文本
+                if self.pipelineMode == .live, self.anchorWatch.active, let p = self.snapshot.position, p.fresh {
                     self.anchorStatus = AnchorWatch.evaluate(config: self.anchorWatch, lat: p.value.latitude, lon: p.value.longitude)
-                    self.anchorNote = nil
                 } else {
                     self.anchorStatus = nil
-                    // 锚更开启但位置过期 / 缺失：必须明示，否则会误以为仍在值班
-                    self.anchorNote = self.anchorWatch.active ? "锚更失效：本船位置过期或缺失，走锚告警暂停" : nil
                 }
                 if self.rawDirty {
                     self.rawLines = self.rawRing
@@ -700,7 +704,7 @@ final class ConnectionModel {
         rawRing.append(RawLine(id: nextID, text: line, valid: valid)); nextID += 1
         if rawRing.count > maxRaw { rawRing.removeFirst(rawRing.count - maxRaw) }
         rawDirty = true
-        if !replaying { recorder.record(monotonic: t, source: src, raw: line) }
+        if allowsLiveSideEffects { recorder.record(monotonic: t, source: src, raw: line) }   // 演示 / 回放数据不进日志库（审核 C-01）
     }
 
     // MARK: 地图帧
@@ -714,10 +718,11 @@ final class ConnectionModel {
         var own: MotionState?
         // 位置 / 速度任一过期则不做本船 CPA 评估，艏向过期按未知处理；缺 SOG 或在航缺 COG 不得伪造 0 / 000°（FMEA #1，审 P01 / #2）
         let ownHeading = snap.heading?.fresh == true ? snap.heading?.value : nil
-        let ownCOG: Double? = {
+        // COG 缺失时仅在近乎静止（< 0.5 kn）才可评估，且按静止（SOG = 0）处理，方向无意义，不编造 000°（审核 C-11）
+        let ownVector: (sog: Double, cog: Double)? = {
             guard let v = snap.velocity, v.fresh, let sog = v.value.sogKnots else { return nil }
-            if let c = v.value.cogTrue { return c }
-            return sog < 0.5 ? (ownHeading ?? 0) : nil
+            if let c = v.value.cogTrue { return (sog, c) }
+            return sog < 0.5 ? (0, ownHeading ?? 0) : nil
         }()
         let vesselTargets = includeTargets ? store.targets.values.filter { $0.category == .vessel || $0.category == .sarAircraft } : []
         func sortRows(_ a: TargetRow, _ b: TargetRow) -> Bool {
@@ -732,8 +737,8 @@ final class ConnectionModel {
             }
         }
         if let pos = snap.position?.value, snap.position?.fresh == true,
-           let sog = snap.velocity?.value.sogKnots, snap.velocity?.fresh == true, let cog = ownCOG {
-            own = MotionState(lat: pos.latitude, lon: pos.longitude, sogKnots: sog, cogDeg: cog,
+           let vec = ownVector {
+            own = MotionState(lat: pos.latitude, lon: pos.longitude, sogKnots: vec.sog, cogDeg: vec.cog,
                               headingDeg: ownHeading, dims: ownDims)
             let lines = berthMode ? berthLines() : []
             let berthDist: (AISTarget) -> Double? = { tg in
@@ -759,7 +764,24 @@ final class ConnectionModel {
     func stopAnchorWatch() {
         anchorWatch.active = false
         anchorStatus = nil
-        anchorNote = nil
+        anchorStartError = nil
+    }
+
+    /// 调整出链长度（m）：警戒半径同量联动，保留用户手动微调的裕度；结果记住供下次默认（审核 C-05）。
+    func adjustAnchorScope(by delta: Double) {
+        guard anchorWatch.active else { return }
+        let old = anchorWatch.scopeMeters
+        let new = min(400, max(20, old + delta))
+        guard new != old else { return }
+        anchorWatch.scopeMeters = new
+        anchorWatch.alarmRadiusMeters = min(2000, max(20, anchorWatch.alarmRadiusMeters + (new - old)))
+        UserDefaults.standard.set(new, forKey: "anchorScopeMeters")
+    }
+
+    /// 下次开启锚更时的默认出链长度（m）：上次调整值，缺省 80 m。
+    static var defaultAnchorScopeMeters: Double {
+        let v = UserDefaults.standard.object(forKey: "anchorScopeMeters") as? Double ?? 80
+        return v.isFinite ? min(400, max(20, v)) : 80
     }
 
     /// 预测校核喂数：位置 / 速度 / 艏向任一不新鲜即暂停（不拿旧值比）；ROT 须新鲜且时龄 ≤ 15 s。
@@ -849,6 +871,8 @@ final class ConnectionModel {
 
     /// 一键采纳双天线实测推算出的 PPU 天线船体偏移，写入该 MMSI 档案（不改动船载 AIS 静态）。
     func adoptEstimatedPPUOffset() {
+        // 演示 / 回放中的船不是实船，不得写入档案库与天线偏好（审核 C-01）
+        guard allowsLiveSideEffects else { ownMMSINote = "演示 / 回放中不保存本船档案"; return }
         guard let est = dualAntennaEstimate, let mmsi = currentOwnMMSI else { return }
         OwnShipStore.shared.setPPUOffset(est.estimatedPPUDims, for: mmsi)
         UserDefaults.standard.set(AntennaMode.followPositionSource.rawValue, forKey: "ownAntennaMode")
@@ -876,7 +900,7 @@ final class ConnectionModel {
         guard let o = store.effectiveOwnStatic, o != ownStaticInfo else { return }
         let wasMissing = ownStaticInfo == nil
         ownStaticInfo = o
-        if o.mmsi > 0 && !demoRunning && !replaying { OwnShipStore.shared.upsertAIS(o) }
+        if o.mmsi > 0 && allowsLiveSideEffects { OwnShipStore.shared.upsertAIS(o) }
         if wasMissing && !demoRunning && o.mmsi > 0 {
             showBoardingBanner(mmsi: o.mmsi, staticInfo: o)
         }
@@ -919,8 +943,17 @@ final class ConnectionModel {
 
     private func resolveProfile(positionOrigin: Origin?) -> OwnShipProfile.Resolved {
         let u = UserDefaults.standard
-        let mmsi = ownStaticInfo?.mmsi.nilIfZero ?? store.ownMMSI ?? (u.object(forKey: "lastOwnMMSI") as? Int)
-        let rec = OwnShipStore.shared.record(for: mmsi)
+        var mmsi = ownStaticInfo?.mmsi.nilIfZero ?? store.ownMMSI
+        // 本次尚未识别本船时，只在时间窗内沿用「上次船舶」，并标注未确认；超窗视为已换船，不再套用旧船尺寸（审核 C-02）
+        var unconfirmed = false
+        if mmsi == nil, !demoRunning, let last = u.object(forKey: "lastOwnMMSI") as? Int,
+           last != ScenarioSentences.demoOwnMMSI,
+           let r = OwnShipStore.shared.record(for: last),
+           OwnShipFallback.allowed(lastSeenUnix: r.lastSeenUnix, nowUnix: Date().timeIntervalSince1970) {
+            mmsi = last; unconfirmed = true
+        }
+        // 旧版本曾把演示船写进档案库：实船模式下一律不采用演示船记录，防止 200×32 m 幽灵尺寸进入靠泊计算（审核 C-02）
+        let rec = (!demoRunning && mmsi == ScenarioSentences.demoOwnMMSI) ? nil : OwnShipStore.shared.record(for: mmsi)
         return OwnShipProfile.resolve(
             dimsMode: OwnShipDims.dimsMode,
             draughtMode: OwnShipDims.draughtMode,
@@ -933,12 +966,14 @@ final class ConnectionModel {
             manualDimsSet: OwnShipDims.isSet,
             manualDraughtSet: OwnShipDims.isDraughtSet,
             manualPPUOffset: OwnShipDims.manualPPUOffset,
-            allowDemoDefault: demoRunning
+            allowDemoDefault: demoRunning,
+            recordConfirmed: !unconfirmed
         )
     }
 
     /// 用户确认候选为本船：隐藏该目标，并把其 AIS 尺寸存入档案库（不覆盖手填底稿）。
     func adoptOwnCandidate() {
+        guard allowsLiveSideEffects else { ownMMSINote = "演示 / 回放中不保存本船档案"; return }
         guard let c = ownCandidate, let t = store.adoptAsOwn(mmsi: c.mmsi) else { return }
         let st = OwnStatic(mmsi: c.mmsi, name: t.name, callsign: t.callsign, imo: t.imo, shipType: t.shipType,
                            dims: t.dims, draughtMetres: t.draughtMetres, destination: t.destination, updatedAt: now)

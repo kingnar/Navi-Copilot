@@ -154,9 +154,7 @@ final class ChartStore {
                 }
                 try FileManager.default.createDirectory(at: Self.dir, withIntermediateDirectories: true)
                 for ext in ["geojson", "000"] {
-                    let dst = Self.dir.appending(path: "\(info.id).\(ext)")
-                    try? FileManager.default.removeItem(at: dst)
-                    try FileManager.default.moveItem(at: tmp.appending(path: "\(info.id).\(ext)"), to: dst)
+                    try Self.replaceAtomically(Self.dir.appending(path: "\(info.id).\(ext)"), with: tmp.appending(path: "\(info.id).\(ext)"))
                 }
                 charts.removeAll { $0.id == info.id }
                 charts.append(info); added += 1
@@ -199,9 +197,7 @@ final class ChartStore {
         do {
             let n = try await Self.build(name: old.id, data: data, updates: old.updateFiles, dir: tmp, enabled: old.enabled)
             for ext in ["geojson", "000"] {
-                let dst = Self.dir.appending(path: "\(n.id).\(ext)")
-                try? FileManager.default.removeItem(at: dst)
-                try FileManager.default.moveItem(at: tmp.appending(path: "\(n.id).\(ext)"), to: dst)
+                try Self.replaceAtomically(Self.dir.appending(path: "\(n.id).\(ext)"), with: tmp.appending(path: "\(n.id).\(ext)"))
             }
             if let j = charts.firstIndex(where: { $0.id == id }) { charts[j] = n; save() }
         } catch {
@@ -215,15 +211,35 @@ final class ChartStore {
         try? FileManager.default.removeItem(at: rebuildMarker)
     }
 
+    /// 原子替换（审核 C-06）：目标已存在时用 `replaceItemAt`，失败则旧文件原样保留；此前「先删后移」在空间不足 / 进程被杀时会丢图幅。
+    nonisolated static func replaceAtomically(_ dst: URL, with src: URL) throws {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: dst.path) { _ = try fm.replaceItemAt(dst, withItemAt: src) }
+        else { try fm.moveItem(at: src, to: dst) }
+    }
+
     struct Cell { var name: String; var data: Data; var updates: [String] }
+
+    /// ZIP 解压预算（审核 C-07）：目录解析阶段就按声明大小拒绝；基础图幅累计超预算同样拒绝。
+    nonisolated static let maxZipEntries = 5_000
+    nonisolated static let maxZipEntryBytes = 256 * 1_048_576
+    nonisolated static let maxZipTotalBytes = 1_073_741_824
+    nonisolated static let maxExtractBytes = 256 * 1_048_576
 
     nonisolated static func extractCells(_ data: Data, fileName: String) throws -> [Cell] {
         if data.starts(with: [0x50, 0x4B]) {
-            let z = try ZipReader(data: data)
+            var limits = ZipReader.Limits()
+            limits.maxEntries = maxZipEntries; limits.maxEntrySize = maxZipEntryBytes; limits.maxTotalSize = maxZipTotalBytes
+            let z = try ZipReader(data: data, limits: limits)
             func base(_ n: String) -> String { ((n as NSString).lastPathComponent as NSString).deletingPathExtension.uppercased() }
             func ext(_ n: String) -> String { (n as NSString).pathExtension }
             var out: [Cell] = []
+            var budget = maxExtractBytes
             for e in z.entries where !e.isDirectory && ext(e.name) == "000" {
+                // 读之前按声明大小预过滤：单图幅 ≤ maxCellBytes，累计 ≤ maxExtractBytes，防 OOM
+                guard e.size <= maxCellBytes else { throw ChartImportError.tooLarge }
+                budget -= e.size
+                guard budget >= 0 else { throw ChartImportError.tooLarge }
                 let b = base(e.name)
                 let ups = z.entries.filter { base($0.name) == b && ext($0.name).count == 3 && Int(ext($0.name)).map { $0 > 0 } == true }.map { ($0.name as NSString).lastPathComponent }
                 out.append(Cell(name: b, data: try z.read(e), updates: ups))

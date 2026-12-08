@@ -57,6 +57,11 @@ final class BerthAlarm {
     /// 走锚告警通道（审核 N-01）。
     private(set) var anchorSounding = false
     private(set) var anchorAcknowledged = false
+    /// 锚更位置失效（持续超过宽限期）：独立音调、可确认，位置恢复自动复位（审核 C-03）。
+    private(set) var anchorDataLost = false
+    private(set) var anchorLostAcknowledged = false
+    @ObservationIgnored private var anchorLoss = AnchorLossMonitor()
+    @ObservationIgnored private var lastAnchorLostBeep = Date.distantPast
     @ObservationIgnored private var belowDangerSince: Date?
     @ObservationIgnored private var lastBadAt: Date?
     @ObservationIgnored private var lastLostBeep = Date.distantPast
@@ -73,15 +78,39 @@ final class BerthAlarm {
     }
 
     func acknowledgeAnchor() { anchorAcknowledged = true; anchorSounding = false; players[700]?.stop() }
-    func resetAnchor() { anchorAcknowledged = false; anchorSounding = false; players[700]?.stop() }
+    /// 确认「锚更数据丢失」横幅：同时静音此刻正在响的走锚音（位置失效时走锚横幅不显示，否则无处确认）。
+    /// 仅在确有走锚告警时才置 `anchorAcknowledged`，避免位置恢复后把真实走锚误静音。
+    func acknowledgeAnchorLoss() {
+        anchorLoss.acknowledge()
+        syncAnchorLoss()
+        players[520]?.stop()
+        if anchorSounding { acknowledgeAnchor() }
+    }
+    func resetAnchor() {
+        anchorAcknowledged = false; anchorSounding = false; players[700]?.stop()
+        anchorLoss.reset()
+        syncAnchorLoss()
+        players[520]?.stop()
+    }
+    private func syncAnchorLoss() {
+        if anchorDataLost != anchorLoss.lost { anchorDataLost = anchorLoss.lost }
+        if anchorLostAcknowledged != anchorLoss.acknowledged { anchorLostAcknowledged = anchorLoss.acknowledged }
+    }
 
     /// 走锚告警：每 2 s 一声 + 触觉；可确认静音，回到锚位半径内自动复位；走锚途中位置过期保持告警不静默复位。
+    /// 位置持续失效超过宽限期（10 s）进入「数据丢失」：另一音调提示，可确认，位置恢复自动复位（审核 C-03）。
     func anchorUpdate(dragging: Bool, active: Bool = true, positionValid: Bool = true) {
         guard active else { resetAnchor(); return }
+        anchorLoss.update(positionValid: positionValid, at: ProcessInfo.processInfo.systemUptime)
+        syncAnchorLoss()
         if !positionValid {
             if anchorSounding, !anchorAcknowledged, enabled, Date().timeIntervalSince(lastAnchorBeep) >= 2.0 {
                 lastAnchorBeep = Date()
                 play(freq: 700); haptic()
+            }
+            if anchorLoss.shouldAlert, enabled, Date().timeIntervalSince(lastAnchorLostBeep) >= 2.0 {
+                lastAnchorLostBeep = Date()
+                play(freq: 520); haptic()
             }
             return
         }

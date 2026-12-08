@@ -52,8 +52,8 @@ final class AppCoordinator {
         controller.chartStore = charts
         model.onTick = { [weak self] snap in
             guard let self else { return }
-            // 回放与演示中不污染实船航线、历史轨迹或发声告警（#1）
-            if !self.model.replaying {
+            // 仅实船模式推进航线 / 走锚 / ROT / 轨迹；演示与回放一律不碰实船状态（审核 C-01）
+            if self.model.allowsLiveSideEffects {
                 if self.routes.tick(snap, at: self.model.now, shipLengthMeters: self.model.ownDims?.length ?? 150) {
                     self.alarm.beepOnce()
                 }
@@ -63,9 +63,9 @@ final class AppCoordinator {
                     positionValid: snap.position?.fresh == true
                 )
                 self.alarm.rotUpdate(snap)
-            }
-            if !self.model.replaying && !self.model.demoRunning {
                 self.track.tick(snap, mmsi: self.model.currentOwnMMSI)
+            } else {
+                self.alarm.resetAnchor()   // 切入演示 / 回放时停掉已在响的走锚 / 数据丢失提示
             }
         }
         controller.trackLog = track

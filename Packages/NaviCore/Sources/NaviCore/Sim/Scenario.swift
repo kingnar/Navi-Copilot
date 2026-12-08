@@ -66,15 +66,18 @@ public enum ScenarioSentences {
         ]
     }
 
+    /// 演示船 MMSI。App 在实船模式下据此忽略档案库里旧版本遗留的演示船记录（审核 C-02）。
+    public static let demoOwnMMSI = 412000001
+
     /// 本船类型 5（演示数据：200 × 32 m、吃水 10.5 m；天线距首 150 / 尾 50 / 左 16 / 右 16）。
-    public static func vdoStatic(mmsi: Int = 412000001) -> [String] {
+    public static func vdoStatic(mmsi: Int = demoOwnMMSI) -> [String] {
         let p = AISEncoder.staticVoyage(mmsi: mmsi, imo: 9_876_543, callsign: "BDEMO", name: "DEMO VESSEL", shipType: 70,
                                         toBow: 150, toStern: 50, toPort: 16, toStarboard: 16,
                                         draughtDecimetres: 105, destination: "SHANGHAI")
         return AISEncoder.fragments(payload: p.payload, fill: p.fill)
     }
 
-    public static func vdo(_ s: ShipTruth, second: Int, mmsi: Int = 412000001) -> String {
+    public static func vdo(_ s: ShipTruth, second: Int, mmsi: Int = demoOwnMMSI) -> String {
         let p = AISEncoder.position(mmsi: mmsi, lat: s.lat, lon: s.lon, sogKn: s.sogKn, cog: s.cogDeg,
                                     heading: Int(s.headingDeg.rounded()) % 360,
                                     rotAIS: AISEncoder.rotAIS(degPerMin: abs(s.rotDegPerMin) < 0.05 ? 0 : s.rotDegPerMin),
