@@ -145,7 +145,10 @@ enum S52Symbols {
         if table == .symbolized, let c = m.areaColour { x["ac"] = c }
         if let l = m.line { x["lsP"] = l.pattern.rawValue; x["lsW"] = l.width; x["lsC"] = l.colour }
         if table == .symbolized, let a = m.pattern, S52HpglImages.has(pattern: a) { x["ap"] = "AP|" + a }
-        if let c = m.complexLine, S52HpglImages.has(line: c) { x["lc"] = "LC|" + c }
+        if let c = m.complexLine, S52HpglImages.has(line: c) {
+            x["lc"] = "LC|" + c
+            x["lcW"] = (S52HpglImages.lineHeight(c) ?? 8).rounded(.up) + 1
+        }
         return x
     }
 

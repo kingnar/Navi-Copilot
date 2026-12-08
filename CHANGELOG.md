@@ -35,6 +35,9 @@
 - **低精度圈 QUAPNT01**：新增 `S57Quality`，QUAPOS 为 2…9 的水下危险物（OBSTRN / WRECKS / UWTROC 点）叠加 QUAPOS01（4，近似）/ QUAPOS02（5，不确定）/ QUAPOS03（7、8，报告）或低精度问号；OpenCPN 的 `LOWACC03` 图集里没有，改用同族 `LOWACC01`。模拟器里已看到 PA 标记。`cacheVersion` 11 → 12，S57Kit 测试 61 → 64。
 - 未做：QUALIN01（线要素边上的 QUAPOS 线型）、QUAPNT01 对灯 / 浮标等其他点要素的应用（OpenCPN 只在 OBSTRN04 / WRECKS02 里调用它）。
 
+### Fixed（P4c 复合线型对比 NOAA）
+- **复合线型过小 / 只剩细线（P4c）**：MapLibre 的 `line-pattern` 只显示线宽范围内的图案，原先线宽取默认 1，渡轮线（FERYRT01）与电缆区（CBLARE51）只露出中间一条细线。现按线型图高度写 `lcW` 作为线宽，`cacheVersion` 14 → 15。旧金山 Embarcadero 视口（37.804, -122.393, z16）与 NOAA ENC Online 对照：渡轮船形符号、电缆区符号序列的形状、朝向与间距一致，洋红斜线面图案也一致。
+
 ### Added（P4b 面图案与复合线型）
 - **HPGL 矢量图案 / 线型（P4b）**：`gen_s52_tables.py` 解析 chartsymbols.xml 的 25 个面图案（`AP`）与 59 个复合线型（`LC`）矢量定义，输出 `App/Resources/S52/hpgl.json`；S57Kit 新增 `S52Hpgl`（纯指令解析，笔号 → 色名）与 `Match.pattern` / `complexLine`；App 的 `S52HpglImages` 用 CoreGraphics 按当前主题栅格化（32 HPGL 单位 = 1 符号像素，错排图案两行偏半格，线型竖直居中），经 `didFailToLoadImage` 按名 `AP|…` / `LC|…` 即时供图。新增面图案层 `gpat` 与线型层 `glc`；FAIRWY / NAVLNE / RECTRC / TSSLPT / TSSBND / ACHARE / RESARE / CTNARE 退出手写图层，改走查找表。`cacheVersion` 13 → 14。模拟器在旧金山码头视口验证无崩溃、基础图层与 P4a 一致；样例数据里的 AP 主要是 MARSHES1 / RCKLDG01 / AIRARE02，尚未与 NOAA 逐图案对比。
 

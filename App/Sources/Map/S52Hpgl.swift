@@ -15,6 +15,12 @@ enum S52HpglImages {
 
     static func has(pattern n: String) -> Bool { table?.patterns[n] != nil }
     static func has(line n: String) -> Bool { table?.lines[n] != nil }
+    /// 复合线型图的逻辑高度（pt）：MapLibre 的 line-pattern 只显示线宽范围内的部分，线宽必须不小于它。
+    static func lineHeight(_ n: String) -> Double? {
+        guard let d = table?.lines[n] else { return nil }
+        let half = Double(max(d.py - d.oy, d.oy + d.ht - d.py, 1))
+        return 2 * half / unitsPerPx / S52Symbols.imageScale
+    }
     static func isHpgl(_ name: String) -> Bool { name.hasPrefix("AP|") || name.hasPrefix("LC|") }
 
     /// 1 个符号像素 = 0.32 mm = 32 个 HPGL 单位。

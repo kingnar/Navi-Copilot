@@ -215,6 +215,7 @@ final class S57MapLayer {
             if let g = l("glc") {
                 g.predicate = NSPredicate(format: "lc != nil")
                 g.linePattern = NSExpression(forKeyPath: "lc")
+                g.lineWidth = NSExpression(forKeyPath: "lcW")
             }
             for (n, pat, dash) in [("gSOLD", "SOLD", [Double]()), ("gDASH", "DASH", [5.0, 3.0]), ("gDOTT", "DOTT", [1.0, 2.0])] {
                 guard let g = l(n) else { continue }
