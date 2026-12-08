@@ -314,7 +314,10 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         }
         guard let top = here.max(by: { $0.intendedUsage < $1.intendedUsage }) else { return nil }
         // 覆盖该点的任一图幅有未应用更新即拦截，避免低用途级图幅的更新被高用途级掩盖
-        return (top.id, top.soundingDatum, here.contains { $0.hasUnappliedUpdates })
+        if let bad = here.filter(\.hasUnappliedUpdates).max(by: { $0.intendedUsage < $1.intendedUsage }) {
+            return (bad.id, bad.soundingDatum, true)   // 提示里点名有未应用更新的那幅
+        }
+        return (top.id, top.soundingDatum, false)
     }
 
     private func applyTheme() {

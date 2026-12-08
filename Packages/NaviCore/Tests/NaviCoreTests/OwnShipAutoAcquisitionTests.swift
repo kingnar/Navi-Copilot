@@ -266,3 +266,21 @@ struct OwnShipAutoAcquisitionTests {
         #expect(found?.mmsi == 413000111)
     }
 }
+
+@Suite("S2-13：effectiveDims 的参考点随位置源变化")
+struct EffectiveDimsReferenceTests {
+    @Test func referencePointFollowsPositionOrigin() {
+        let ais = OwnStatic(mmsi: 1, name: "T", dims: ShipDimensions(toBow: 220, toStern: 80, toPort: 24, toStarboard: 24),
+                            draughtMetres: 10, updatedAt: 1)
+        func resolve(_ o: Origin) -> ShipDimensions? {
+            OwnShipProfile.resolve(dimsMode: .auto, draughtMode: .auto, antennaMode: .manualPPUOffset,
+                                   positionOrigin: o, live: ais, record: nil,
+                                   manualDims: ShipDimensions(toBow: 1, toStern: 1, toPort: 1, toStarboard: 1), manualDraught: 10,
+                                   manualDimsSet: false, manualDraughtSet: false,
+                                   manualPPUOffset: (toBow: 260, toPort: 40), allowDemoDefault: false).effectiveDims
+        }
+        // 位置来自 VDO：参考点 = AIS 天线（原 A/B/C/D）；来自 GNSS：参考点 = 手填 PPU 位置
+        #expect(resolve(.ownAIS) == ShipDimensions(toBow: 220, toStern: 80, toPort: 24, toStarboard: 24))
+        #expect(resolve(.gnss) == ShipDimensions(toBow: 260, toStern: 40, toPort: 40, toStarboard: 8))
+    }
+}

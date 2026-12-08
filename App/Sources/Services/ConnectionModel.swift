@@ -753,8 +753,11 @@ final class ConnectionModel {
         if p.origin != v.origin, let aisD = ownStaticInfo?.dims, let rotDeg: Double = {
             if case .degPerMin(let d)? = rot { return d }; return nil
         }() {
-            let velDims = v.origin == .ownAIS ? aisD : dims
-            let posDims = p.origin == .ownAIS ? aisD : dims
+            // `dims` 的参考点是「位置源天线」；速度源天线须单独取：VDO = AIS 天线，其余 = PPU 天线
+            // （位置为 VDO、速度为 GNSS 时，`dims` 是 AIS 天线，不能当作速度天线）。
+            let ppuDims = profile(positionOrigin: .gnss).effectiveDims ?? dims
+            let velDims = v.origin == .ownAIS ? aisD : ppuDims
+            let posDims = p.origin == .ownAIS ? aisD : ppuDims
             let tr = ShipKinematics.translateVelocity(sogKnots: sog, cogDeg: cog, headingDeg: h.value, rotDegPerMin: rotDeg, fromVelDims: velDims, toPosDims: posDims)
             sog = tr.sogKnots; cog = tr.cogDeg
         }
@@ -862,7 +865,10 @@ final class ConnectionModel {
     }
 
     /// 尺寸 / 天线 / 吃水的有效值与分项来源。
-    var profile: OwnShipProfile.Resolved {
+    var profile: OwnShipProfile.Resolved { profile(positionOrigin: snapshot.position?.origin) }
+
+    /// 按指定位置源解析本船尺寸：`dims` 的参考点随位置源变化（VDO = AIS A/B/C/D；GNSS = PPU 偏移，无标定则沿用 AIS）。
+    func profile(positionOrigin: Origin?) -> OwnShipProfile.Resolved {
         let u = UserDefaults.standard
         let mmsi = ownStaticInfo?.mmsi.nilIfZero ?? store.ownMMSI ?? (u.object(forKey: "lastOwnMMSI") as? Int)
         let rec = OwnShipStore.shared.record(for: mmsi)
@@ -870,7 +876,7 @@ final class ConnectionModel {
             dimsMode: OwnShipDims.dimsMode,
             draughtMode: OwnShipDims.draughtMode,
             antennaMode: OwnShipDims.antennaMode,
-            positionOrigin: snapshot.position?.origin,
+            positionOrigin: positionOrigin,
             live: ownStaticInfo,
             record: rec,
             manualDims: OwnShipDims.current,
