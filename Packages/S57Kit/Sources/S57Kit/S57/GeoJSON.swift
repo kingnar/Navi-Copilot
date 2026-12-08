@@ -68,9 +68,15 @@ public enum S57GeoJSON {
             var faceProps = props
             if case .polygon = g { for k in ["lsP", "lsW", "lsC", "lc"] { faceProps[k] = nil } }
             feats.append(["type": "Feature", "properties": faceProps, "geometry": geom])
-            if case .polygon = g, !f.boundary.isEmpty {
+            // 贴着海岸的边（与 LNDARE 共边）对警戒区 / 限制区等区域符号线型不画：NOAA 同视口也不画，且码头一圈会被洋红线缠满。
+            let dropShore: Set<String> = ["CTNARE", "PRCARE", "RESARE", "ACHARE", "CBLARE", "PIPARE", "MIPARE", "DMPGRD", "FAIRWY", "TSSLPT", "TSSBND", "TSEZNE", "ISTZNE", "SPLARE", "ICNARE", "OSPARE", "EXEZNE"]
+            var bnd = f.boundary
+            if dropShore.contains(f.acronym), f.boundaryOnShore.count == bnd.count {
+                bnd = zip(bnd, f.boundaryOnShore).filter { !$0.1 }.map(\.0)
+            }
+            if case .polygon = g, !bnd.isEmpty {
                 var p = props; p["_edge"] = 1; p["ac"] = nil; p["ap"] = nil
-                feats.append(["type": "Feature", "properties": p, "geometry": ["type": "MultiLineString", "coordinates": f.boundary.map { $0.map(pos) }]])
+                feats.append(["type": "Feature", "properties": p, "geometry": ["type": "MultiLineString", "coordinates": bnd.map { $0.map(pos) }]])
             }
         }
         // 深度面的边：带两侧深度，供 App 按安全等深线动态过滤（class "_SE" 不是 S-57 物标，拾取时跳过）

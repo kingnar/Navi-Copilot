@@ -35,6 +35,9 @@
 - **低精度圈 QUAPNT01**：新增 `S57Quality`，QUAPOS 为 2…9 的水下危险物（OBSTRN / WRECKS / UWTROC 点）叠加 QUAPOS01（4，近似）/ QUAPOS02（5，不确定）/ QUAPOS03（7、8，报告）或低精度问号；OpenCPN 的 `LOWACC03` 图集里没有，改用同族 `LOWACC01`。模拟器里已看到 PA 标记。`cacheVersion` 11 → 12，S57Kit 测试 61 → 64。
 - 未做：QUALIN01（线要素边上的 QUAPOS 线型）、QUAPNT01 对灯 / 浮标等其他点要素的应用（OpenCPN 只在 OBSTRN04 / WRECKS02 里调用它）。
 
+### Fixed（P4f 区域符号线不缠海岸）
+- **警戒 / 限制区边线不再沿海岸缠绕（P4f）**：这些区域在码头处挖有陆地内环，边线（MASK=2，合法数据）与 LNDARE 共边，复合线型把码头一圈缠满，NOAA 同视口不画。`S57Feature` 新增 `boundaryOnShore`（与 `boundary` 一一对应、是否与 LNDARE 共边），GeoJSON 对 CTNARE / PRCARE / RESARE / ACHARE / CBLARE / PIPARE / MIPARE / DMPGRD / FAIRWY / TSS 等区域符号类不输出共岸边（只改生成的边线要素，不动 `boundary` 本身与面几何）。`cacheVersion` 17 → 18。Embarcadero 视口（37.8035, -122.4, z15）对 NOAA：码头一圈洋红线消失，PRCARE 圆形符号保留。此规则是按 NOAA 渲染结果反推的启发式，非 S-52 条文。
+
 ### Added（P4e RESARE02 与 SCAMIN 门控）
 - **RESARE02 限制区（P4e）**：`S57Restrict.resare02`（S57Kit，纯逻辑，4 个单测）移植 OpenCPN 的限制区符号 / 边界选择（ENTRES / ACHRES / FSHRES / RESTRN / INFARE / CTYARE / RSRDEF 与 RESARE51 / FSHRES51 / CTYARE51 边界）。当前 App 只用其「平边界」输出 `LS(DASH,2,CHMGD)`（S-52 ECDIS 默认），中心符号与符号化边界留作后续。ACHARE 的 RESTRN01 仍只走查找表自带的虚线边。
 - **SCAMIN 门控**：此前只有水深点按 SCAMIN 分桶，其余通用线 / 面 / 点符号一律显示。现在图层谓词追加 `zb <= 当前缩放桶`（MapLibre 7.1.0 的 filter 不支持 `["zoom"]`），缩放桶（0 / 10 / 12 / 14 / 16 / 18）变化时 `MapController` 重设谓词。`cacheVersion` 15 → 17。

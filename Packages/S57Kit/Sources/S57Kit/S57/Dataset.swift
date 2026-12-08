@@ -60,6 +60,9 @@ public struct S57Feature: Sendable {
     public var geometry: S57Geometry?
     /// 面要素的可见边界（剔除 MASK=1 与 USAG=3 的边）。
     public var boundary: [[Coord]] = []
+    /// 与 `boundary` 一一对应：该边同时是陆地（LNDARE）的边，即贴着海岸线。
+    public var boundaryOnShore: [Bool] = []
+    var boundaryKeys: [UInt64] = []
     public var attrs: [String: S57Attr]
 }
 
@@ -220,8 +223,9 @@ public struct S57Dataset: Sendable {
                 }
                 // 外环必须排在内环之前（上面循环顺序已保证）
                 if !rings.isEmpty { f.geometry = .polygon(rings) }
-                f.boundary = ptrs.filter { $0.rcnm == 130 && $0.mask != 1 && $0.usag != 3 }.compactMap { p in
-                    guard let e = edges[p.key], let cs = edgeCoords(e) else { return nil }; return cs
+                for p in ptrs where p.rcnm == 130 && p.mask != 1 && p.usag != 3 {
+                    guard let e = edges[p.key], let cs = edgeCoords(e) else { continue }
+                    f.boundary.append(cs); f.boundaryKeys.append(p.key)
                 }
             default: break
             }
@@ -235,6 +239,9 @@ public struct S57Dataset: Sendable {
                 for p in ptrs where p.rcnm == 130 { var u = edgeUse[p.key] ?? EdgeUse(); u.valdco = v; edgeUse[p.key] = u }
             }
             out.append(f)
+        }
+        for i in out.indices where !out[i].boundaryKeys.isEmpty {
+            out[i].boundaryOnShore = out[i].boundaryKeys.map { edgeUse[$0]?.land == true }
         }
         var dEdges: [S57DepthEdge] = []
         for key in edgeUse.keys.sorted() {
