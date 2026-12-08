@@ -1,0 +1,54 @@
+import Testing
+import Foundation
+@testable import S57Kit
+
+@Suite struct PointLookupTests {
+    // 与生成脚本同格式的最小表：属性多者在前，空属性条目兜底
+    let json = #"""
+    {"paper":{"BOYLAT":[
+      {"a":[["BOYSHP","2"],["COLOUR","3,4,3"]],"i":"SY(BOYCAN82);TE('%s','OBJNAM',2,1,2,'15110',-1,-1,CHBLK,21)","c":"Standard","g":"17010"},
+      {"a":[["COLOUR","4"]],"i":"SY(BOYLAT13,ORIENT)","c":"Standard","g":"17010"},
+      {"a":[["VALSOU",""]],"i":"SY(X01,45)","c":"Other","g":"1"},
+      {"a":[["DRVAL1","?"]],"i":"CS(OBSTRN04)","c":"Other","g":"2"},
+      {"a":[],"i":"SY(BOYDEF)","c":"Standard","g":"3"}]}}
+    """#
+
+    func lookup() throws -> S52PointLookup { try S52PointLookup(json: Data(json.utf8)) }
+
+    @Test func 属性全满足才命中且取第一个() throws {
+        let l = try lookup()
+        let m = l.match(acronym: "BOYLAT", attrs: ["BOYSHP": .int(2), "COLOUR": .list([3, 4, 3])])
+        #expect(m?.symbol == "BOYCAN82")
+        // 列表须逐项一致：[3,4] 不等于 "3,4,3"，落到下一条
+        let n = l.match(acronym: "BOYLAT", attrs: ["BOYSHP": .int(2), "COLOUR": .list([3, 4])])
+        #expect(n?.symbol == "BOYDEF" || n?.csp == "OBSTRN04")
+    }
+    @Test func 单值列表与旋转属性() throws {
+        let m = try lookup().match(acronym: "BOYLAT", attrs: ["COLOUR": .list([4])])
+        #expect(m?.symbol == "BOYLAT13")
+        #expect(m?.rotationAttr == "ORIENT")
+    }
+    @Test func 空值表示须存在且固定角度() throws {
+        let m = try lookup().match(acronym: "BOYLAT", attrs: ["VALSOU": .double(3.5)])
+        #expect(m?.symbol == "X01")
+        #expect(m?.rotationDeg == 45)
+    }
+    @Test func 问号表示须不存在并解析条件符号过程() throws {
+        let m = try lookup().match(acronym: "BOYLAT", attrs: [:])
+        #expect(m?.csp == "OBSTRN04")
+        #expect(m?.symbol == nil)
+        let has = try lookup().match(acronym: "BOYLAT", attrs: ["DRVAL1": .double(1)])
+        #expect(has?.symbol == "BOYDEF")
+    }
+    @Test func 未知物标无结果() throws {
+        #expect(try lookup().match(acronym: "NOPE", attrs: [:]) == nil)
+    }
+    @Test func 真实生成表可解码并命中浮标() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("App/Resources/S52/lookups-point.json")
+        guard let data = try? Data(contentsOf: url) else { return }   // 未生成时跳过
+        let l = try S52PointLookup(json: data)
+        let m = l.match(acronym: "BOYLAT", attrs: ["BOYSHP": .int(2), "CATLAM": .int(3), "COLOUR": .list([3])])
+        #expect(m?.symbol != nil)
+    }
+}

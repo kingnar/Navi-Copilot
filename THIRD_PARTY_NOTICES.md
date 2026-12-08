@@ -17,6 +17,7 @@
 
 | OpenCPN `chartsymbols.xml`（颜色表、查找表） | master，2026-12-08 下载 | GPL（OpenCPN 项目；该文件目录的具体条款【待核实】） | https://raw.githubusercontent.com/OpenCPN/OpenCPN/refs/heads/master/data/s57data/chartsymbols.xml | **用户 2026-12-08 决定先用，偏离净室约定**；原文存仓库外、不入库；SHA256 `66d2dffad07499811fdbe10ae992c01a220fed7d0163654dd02f14d3f74007b7`；仅个人自用，**分发 IPA / 源码给他人前必须替换为 IHO 原文派生数据或按 GPL 开源**，见 `docs/spec/S52_PORTRAYAL_SPEC.md` §7 |
 | OpenCPN `s52cnsy.cpp`（条件符号逻辑，仅转述不入库） | master，2026-12-08 下载 | GPL | https://github.com/OpenCPN/OpenCPN/blob/master/libs/s52plib/src/s52cnsy.cpp | 用户 2026-12-08 决定；SHA256 `d094d9345fa76acf601ca2c1a48da7d65f06f3086b8f810e6d1ab9f8a5014ea4`；同 chartsymbols.xml 的 GPL 后果，见 `S52_PORTRAYAL_SPEC.md` §8 |
+| OpenCPN `rastersymbols-{day,dusk,dark}.png`（符号图集，已随 App 打包）+ 由 chartsymbols.xml 生成的 `symbols.json` / `lookups-point.json`；`s52plib.cpp`（仅转述查找匹配规则，不入库） | master，2026-12-08 下载 | GPL | https://github.com/OpenCPN/OpenCPN/tree/master/data/s57data | 用户 2026-12-08 决定先用；图集与生成表放在 `App/Resources/S52/`（**入库**，与 S52Palette.swift 同属 GPL 派生物）；仅个人自用，分发前必须替换或按 GPL 开源 |
 | IHO S-101 Portrayal Catalogue Lua 规则（SEABED01/DEPCNT03/SNDFRM04/UDWHAZ05 等，仅转述不入库） | main，2026-12-08 下载 | 仓库无 LICENSE 文件，条款【待核实】 | https://github.com/iho-ohi/S-101_Portrayal-Catalogue | 用户 2026-12-08 提供；原文存仓库外；摘要见 `docs/spec/S52_PORTRAYAL_SPEC.md` §9；属 S-101 移植，非 S-52 原文 |
 
 后续下载的数据（字形、S-57 码表、NOAA 样例、测试样本）在引入时追加：来源 URL、许可、SHA256。

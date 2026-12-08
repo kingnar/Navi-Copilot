@@ -6,7 +6,7 @@
 分发 IPA / 源码给他人前，必须改用 IHO 原文派生数据或按 GPL 开源。详见
 docs/spec/S52_PORTRAYAL_SPEC.md §7 与 THIRD_PARTY_NOTICES.md。
 
-用法：scripts/gen_s52_tables.py <chartsymbols.xml> [输出目录] [--swift <S52Palette.swift 路径>]
+用法：scripts/gen_s52_tables.py <chartsymbols.xml> [输出目录] [--symbols <输出目录> <图集目录>] [--swift <S52Palette.swift 路径>]
       `--swift`：另外把 App 当前用到的少量色名（SWIFT_TOKENS）写成 Swift 常量表（数值为 S-52 色表条目，来自 OpenCPN 的 RGB 换算）。
 输出：colors.json   {调色板: {色名: [r,g,b]}}
       lookups.json  [{id,name,type,table,disp_prio,radar_prio,attrs,instruction,display_cat,viewing_group}]
@@ -14,6 +14,7 @@ docs/spec/S52_PORTRAYAL_SPEC.md §7 与 THIRD_PARTY_NOTICES.md。
 """
 import json
 import pathlib
+import shutil
 import sys
 import xml.etree.ElementTree as ET
 
@@ -86,8 +87,59 @@ def parse_lookups(root):
     return rows
 
 
+def parse_symbols(root):
+    """符号位图在 rastersymbols-*.png 里的位置（三张调色板图集布局相同）与枢轴点。"""
+    out = {}
+    for sym in root.find("symbols"):
+        bm = sym.find("bitmap")
+        name = (sym.findtext("name") or "").strip()
+        if bm is None or not name:
+            continue
+        g, pv = bm.find("graphics-location"), bm.find("pivot")
+        out[name] = {"x": int(g.attrib["x"]), "y": int(g.attrib["y"]),
+                     "w": int(bm.attrib["width"]), "h": int(bm.attrib["height"]),
+                     "px": int(pv.attrib["x"]), "py": int(pv.attrib["y"])}
+    return out
+
+
+def split_attr(a):
+    """查找条目属性 = 6 字符缩写 + 值；值为空表示「须存在，任意值」，`?` 表示「须不存在」。"""
+    return [a[:6], a[6:].strip()]
+
+
+def point_lookups(rows):
+    """点要素查找表，按 OpenCPN 的排序：同一物标内属性多者优先，其次保持原序。"""
+    out = {}
+    for tab, key in (("Paper", "paper"), ("Simplified", "simplified")):
+        per = {}
+        for r in rows:
+            if r["type"] == "Point" and r["table"].startswith(tab):
+                per.setdefault(r["name"], []).append(r)
+        out[key] = {n: [{"a": [split_attr(a) for a in e["attrs"]], "i": e["instruction"],
+                         "c": e["display_cat"], "g": e["viewing_group"]}
+                        for e in sorted(es, key=lambda e: (-len(e["attrs"]), e["id"]))]
+                    for n, es in per.items()}
+    return out
+
+
+def write_symbols(root, rows, sheets, out_dir):
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "symbols.json").write_text(json.dumps(parse_symbols(root), separators=(",", ":")))
+    (out_dir / "lookups-point.json").write_text(json.dumps(point_lookups(rows), ensure_ascii=False, separators=(",", ":")))
+    for t in ("day", "dusk", "dark"):
+        src = sheets / f"rastersymbols-{t}.png"
+        if not src.exists():
+            raise SystemExit(f"缺图集：{src}")
+        shutil.copyfile(src, out_dir / src.name)
+
+
 def main():
     argv = sys.argv[1:]
+    sym_out = sym_sheets = None
+    if "--symbols" in argv:
+        i = argv.index("--symbols")
+        sym_out, sym_sheets = pathlib.Path(argv[i + 1]), pathlib.Path(argv[i + 2])
+        del argv[i:i + 3]
     swift_out = None
     if "--swift" in argv:
         i = argv.index("--swift")
@@ -120,6 +172,9 @@ def main():
     if swift_out:
         write_swift(colors, swift_out)
         print(f"Swift 色表 → {swift_out}")
+    if sym_out:
+        write_symbols(root, lookups, sym_sheets, sym_out)
+        print(f"符号表 + 点查找表 + 3 张图集 → {sym_out}/")
     print(f"OK：{len(colors)} 套调色板、{len(lookups)} 条查找 → {dst}/")
     return 0
 

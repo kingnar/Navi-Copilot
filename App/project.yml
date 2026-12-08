@@ -38,6 +38,8 @@ targets:
       - path: Sources
       - path: Resources/style
         type: folder
+      - path: Resources/S52
+        type: folder
       - path: Resources/Assets.xcassets
     dependencies:
       - package: MapLibre

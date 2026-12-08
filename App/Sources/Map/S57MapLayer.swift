@@ -21,6 +21,7 @@ final class S57MapLayer {
     private var chartSig = ""
     private var chartLayerIDs: [String] = []
     private var chartSourceIDs: [String] = []
+    private var symbolTheme: ThemeMode?
 
     struct ChartColors {
         let dry, shallow, deep, land, edge, contour, safeContour, coast, soundShallow, soundDeep, danger, slcons, fairway, restricted, bridge, aton: UIColor
@@ -50,7 +51,7 @@ final class S57MapLayer {
     }
 
     func resetSignature() {
-        chartSig = ""; chartLayerIDs = []; chartSourceIDs = []
+        chartSig = ""; chartLayerIDs = []; chartSourceIDs = []; symbolTheme = nil
     }
 
     func apply(in style: MLNStyle, store: ChartStore?, theme: ThemeMode, baseStyle: BaseStyle) {
@@ -108,6 +109,17 @@ final class S57MapLayer {
                 add(txt)
 
                 // 5. 航标（BOY* / BCN* / LIGHTS）与水下危险物（OBSTRN / WRECKS / UWTROC）
+                // S-52 点符号（查找表命中 `sym` 的点要素）；没有符号的航标 / 危险物仍由下面的圆点兜底
+                let sym = MLNSymbolStyleLayer(identifier: "\(sid)-sym", source: src)
+                sym.minimumZoomLevel = 10
+                sym.iconImageName = NSExpression(forKeyPath: "sym")
+                sym.iconAllowsOverlap = NSExpression(forConstantValue: true)
+                sym.iconIgnoresPlacement = NSExpression(forConstantValue: true)
+                sym.iconRotation = NSExpression(forKeyPath: "symRot")
+                sym.iconRotationAlignment = NSExpression(forConstantValue: "map")
+                sym.predicate = NSPredicate(format: "sym != nil")
+                add(sym)
+
                 let aton = MLNCircleStyleLayer(identifier: "\(sid)-aton", source: src)
                 aton.minimumZoomLevel = 10
                 aton.circleRadius = NSExpression(forConstantValue: 4.5)
@@ -126,6 +138,10 @@ final class S57MapLayer {
         func pal(_ t: String) -> UIColor { S52Palette.color(t, theme) }
         let shallowC = store.shallowContour, deepC = store.deepContour, four = store.fourShades
         let fontName = baseStyle == .offline ? "NotoSans-Regular" : "Noto Sans Regular"
+        if symbolTheme != theme {
+            symbolTheme = theme
+            for (n, img) in S52Symbols.images(for: theme) { style.setImage(img, forName: n) }
+        }
         for ch in on {
             let sid = "s57-\(ch.id)"
             func f(_ n: String) -> MLNFillStyleLayer? { style.layer(withIdentifier: "\(sid)-\(n)") as? MLNFillStyleLayer }
@@ -200,12 +216,12 @@ final class S57MapLayer {
                 lbl.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: -1.1)))
             }
             if let at = style.layer(withIdentifier: "\(sid)-aton") as? MLNCircleStyleLayer {
-                at.predicate = NSPredicate(format: "class IN %@", ["LIGHTS", "BOYLAT", "BOYCAR", "BOYISD", "BOYSAW", "BOYSPP", "BCNLAT", "BCNCAR", "BCNISD", "BCNSAW", "BCNSPP", "MORFAC"])
+                at.predicate = NSPredicate(format: "sym == nil AND class IN %@", ["LIGHTS", "BOYLAT", "BOYCAR", "BOYISD", "BOYSAW", "BOYSPP", "BCNLAT", "BCNCAR", "BCNISD", "BCNSAW", "BCNSPP", "MORFAC"])
                 at.circleColor = NSExpression(forConstantValue: c.aton)
                 at.circleStrokeColor = NSExpression(forConstantValue: pal("DEPDW"))
             }
             let dg = style.layer(withIdentifier: "\(sid)-danger") as? MLNCircleStyleLayer
-            dg?.predicate = NSPredicate(format: "class IN %@", ["OBSTRN", "WRECKS", "UWTROC"])
+            dg?.predicate = NSPredicate(format: "sym == nil AND class IN %@", ["OBSTRN", "WRECKS", "UWTROC"])
             dg?.circleColor = NSExpression(forConstantValue: UIColor.clear)
             dg?.circleStrokeColor = NSExpression(forConstantValue: c.danger)
         }

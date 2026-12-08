@@ -13,6 +13,11 @@
 - **水深点（SNDFRM04 部分）**：数值按规则取整 / 保留一位小数（≥31 m 截断取整），深于安全水深用 SNDG1、不深于用 SNDG2。`cacheVersion` 5 → 6，S57Kit 新增 DepthEdgeTests / SoundingLabelTests。
 - 未做（延后 P3）：DIAMOND1 图案、干出水深下划线、低精度圈、孤立危险物符号；DRGARE 缺 DRVAL1 的取法为【待核实】。
 
+### Added（P3a 点符号管线）
+- **S-52 点符号（P3a）**：`S52PointLookup`（S57Kit）按 PresLib 规则匹配「物标 + 属性 → 表达指令」（属性多者优先、空值 = 须存在、`?` = 须不存在、列表型逐项一致，解析 `SY(名,旋转)` / `CS(名)`）；`scripts/gen_s52_tables.py --symbols` 生成 `App/Resources/S52/{symbols,lookups-point}.json` 与三张调色板图集；App 按主题裁出符号并补齐画布使枢轴点居中，注册为 MapLibre 图标，新增 `sym` 图层（浮标、立标等点要素），旧圆点只给无符号的要素兜底。`cacheVersion` 6 → 7，S57Kit 测试 42 → 48。
+- 已知缺口（P3b / P3c）：`CS(LIGHTS06)`（灯质符号与扇区）、`CS(OBSTRN04 / WRECKS02)`（危险物与孤立危险物）、SNDFRM 符号、点要素文字标注、显示类别过滤。仍显示圆点的是这些。
+- 修复：个别图集条目（如 ARPSIX01，枢轴缺失）会渲染成 0×0 图，`setImage` 抛 C++ 异常导致启动崩溃，现在跳过。
+
 ### Added
 - **M_COVR 数据覆盖（P1b-2）**：新增 `S57Coverage`（`CATCOV=1` 有数据面、`CATCOV=2` 无数据洞，射线法判点）；`ChartInfo` 记录覆盖范围，`cacheVersion` 4 → 5（旧图幅启动时自动用已保存的基础图幅与更新重建）；净空计算（UKC）门禁的 `activeChartDatumNote` 与图幅提示改按 M_COVR 判定本船 / 地图中心所在图幅，不再把外包框内的无数据区当成有图。
 - **海图更新文件导入与应用（P1b-1）**：导入 ZIP / 单文件里的 `.001+` 现在会保存到本地并应用（`ChartStore` 用 `S57Cell.applyAll` 按序号依次应用，遇到第一个失败即停）；支持只含更新文件的包并入已有图幅；失败或缺失的更新记入 `unappliedUpdates` 与 `updateNote`，图幅仍可用但继续被净空计算（UKC）门禁拦截；无新进展的更新包不会改动原图幅。DEBUG 新增启动参数 `-debugImportCharts "a.zip;b.001"` 供模拟器验收。
