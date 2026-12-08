@@ -276,7 +276,8 @@ final class S57MapLayer {
                 s?.textHaloColor = NSExpression(forConstantValue: pal("DEPDW").withAlphaComponent(0.85)); s?.textHaloWidth = NSExpression(forConstantValue: 1.2)
             }
             if let lbl = style.layer(withIdentifier: "\(sid)-labels") as? MLNSymbolStyleLayer {
-                lbl.predicate = NSPredicate(format: "class IN %@", ["BERTHS", "BRIDGE", "CBLOHD", "LIGHTS"])
+                // 仅重要文字时：泊位名（组 29）与灯质（组 23）隐藏，桥梁净空保留（OpenCPN 规则：组号 ≥ 20 隐藏）
+            lbl.predicate = NSPredicate(format: "class IN %@", store.showAllText ? ["BERTHS", "BRIDGE", "CBLOHD", "LIGHTS"] : ["BRIDGE", "CBLOHD"])
                 lbl.text = NSExpression(format: "TERNARY(berthLabel != nil, berthLabel, TERNARY(clrLabel != nil, clrLabel, lightLabel))")
                 lbl.textFontNames = NSExpression(forConstantValue: [fontName])
                 lbl.textColor = NSExpression(forConstantValue: c.safeContour)
