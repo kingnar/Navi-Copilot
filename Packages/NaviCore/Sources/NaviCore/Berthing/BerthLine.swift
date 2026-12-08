@@ -37,35 +37,49 @@ public struct BerthLine: Codable, Sendable, Equatable, Identifiable {
 
     // MARK: 几何
 
-    struct Hit { var q: Vec2; var dir: Vec2; var dist: Double; var beyondEnd: Bool }
+    struct Hit { var index: Int; var q: Vec2; var dir: Vec2; var dist: Double; var beyondEnd: Bool }
 
     /// 最近线段上的最近点与该线段单位方向；退化线段（长度 0）跳过。
     static func nearest(_ pts: [Vec2], _ p: Vec2) -> Hit? {
-        var best: Hit?
+        var hits: [Hit] = []
         for i in 0..<(pts.count - 1) {
             let a = pts[i], b = pts[i + 1], ab = b - a, l2 = ab.dot(ab)
             guard l2 > 1e-12 else { continue }
-            let t = max(0, min(1, (p - a).dot(ab) / l2))
+            let rawT = (p - a).dot(ab) / l2
+            let t = max(0, min(1, rawT))
             let q = a + ab * t
             let d = (p - q).length
-            // 落在整条折线两端之外（沿延长线方向）：不是「穿越」泊位线
-            let beyond = (i == 0 && (p - a).dot(ab) / l2 < 0) || (i == pts.count - 2 && (p - a).dot(ab) / l2 > 1)
-            if best == nil || d < best!.dist { best = Hit(q: q, dir: ab * (1 / l2.squareRoot()), dist: d, beyondEnd: beyond) }
+            let beyond = (i == 0 && rawT < 0) || (i == pts.count - 2 && rawT > 1)
+            hits.append(Hit(index: i, q: q, dir: ab * (1 / l2.squareRoot()), dist: d, beyondEnd: beyond))
         }
-        return best
+        return hits.min(by: { $0.dist < $1.dist })
     }
 
-    /// 在局部坐标系 `frame` 下求 P 的有符号距离（水域侧为正）、最近线段单位方向、水域侧单位法线。
-    public func signedDistance(from p: Vec2, in frame: LocalFrame) -> (d: Double, dir: Vec2, normal: Vec2)? {
+    /// 在局部坐标系 `frame` 下求 P 的有符号距离（水域侧为正）、最近线段单位方向、水域侧单位法线，以及最近垂足点。
+    public func signedDistance(from p: Vec2, in frame: LocalFrame) -> (d: Double, dir: Vec2, normal: Vec2, foot: Vec2)? {
         let pts = points.map { frame.toENU(lat: $0.lat, lon: $0.lon) }
         guard let h = Self.nearest(pts, p) else { return nil }
-        let n = Vec2(-h.dir.n, h.dir.e) * Double(waterSide)
+        var n = Vec2(-h.dir.n, h.dir.e) * Double(waterSide)
         let mag = h.dist
         if h.beyondEnd && mag > 1e-9 {
             // 端点外：距离取到端点的欧氏距离（恒正，不因跨过延长线而变号），法线取端点指向 P 的方向，使接近速度 = 距离缩短速率（审 P04）
-            return (mag, h.dir, (p - h.q) * (1 / mag))
+            return (mag, h.dir, (p - h.q) * (1 / mag), h.q)
+        }
+        // 凹角处相邻两段距离几乎相等时，取两段法线的角平分向量以消除符号跳变
+        for adjIdx in [h.index - 1, h.index + 1] where adjIdx >= 0 && adjIdx < pts.count - 1 {
+            let a = pts[adjIdx], b = pts[adjIdx + 1], ab = b - a, l2 = ab.dot(ab)
+            guard l2 > 1e-12 else { continue }
+            let t = max(0, min(1, (p - a).dot(ab) / l2))
+            let q2 = a + ab * t
+            if abs((p - q2).length - mag) < 1e-3 {
+                let d2 = ab * (1 / l2.squareRoot())
+                let n2 = Vec2(-d2.n, d2.e) * Double(waterSide)
+                let avg = n + n2
+                if avg.length > 1e-6 { n = avg * (1 / avg.length) }
+                break
+            }
         }
         let sign = (p - h.q).dot(n) >= 0 ? 1.0 : -1.0
-        return (sign * mag, h.dir, n)
+        return (sign * mag, h.dir, n, h.q)
     }
 }

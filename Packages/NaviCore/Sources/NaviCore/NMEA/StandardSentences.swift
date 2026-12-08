@@ -10,6 +10,125 @@ public enum NMEAData: Equatable, Sendable {
     case ths(THS)
     case gst(GST)
     case vhw(VHW)
+    case gll(GLL)
+    case hdg(HDG)
+    case ssd(SSD)
+    case vsd(VSD)
+    case gns(GNS)
+    case hdm(HDM)
+    case dpt(DPT)
+    case dbt(DBT)
+    case mwv(MWV)
+    case rsa(RSA)
+
+    /// 船舶静态数据（IEC 61162-1 `$--SSD`）：AIS 对 `$ECAIQ,SSD` 的即时响应。
+    public struct SSD: Equatable, Sendable {
+        public var callsign: String?
+        public var shipName: String?
+        public var toBow: Double?
+        public var toStern: Double?
+        public var toPort: Double?
+        public var toStarboard: Double?
+        public var dteFlag: Int?
+        public var sourceTalker: String?
+        public var dims: ShipDimensions? {
+            guard let a = toBow, let b = toStern, let c = toPort, let d = toStarboard, a + b > 0, c + d > 0 else { return nil }
+            return ShipDimensions(toBow: a, toStern: b, toPort: c, toStarboard: d)
+        }
+    }
+
+    /// 航次静态数据（IEC 61162-1 `$--VSD`）：AIS 对 `$ECAIQ,VSD` 的即时响应。
+    public struct VSD: Equatable, Sendable {
+        public var shipType: Int?
+        public var draughtMetres: Double?
+        public var persons: Int?
+        public var destination: String?
+        public var navStatus: Int?
+    }
+
+    /// 多星座 GNSS 定位数据（IEC 61162-1 `$--GNS`）：含 GPS/GLONASS/Galileo/BeiDou 联合 RTK 状态。
+    public struct GNS: Equatable, Sendable {
+        public var utc: String?
+        public var latitude: Double?
+        public var longitude: Double?
+        public var modeIndicator: String
+        public var satellites: Int?
+        public var hdop: Double?
+        public var altitude: Double?
+
+        public var valid: Bool {
+            latitude != nil && longitude != nil && modeIndicator.contains { $0 != "N" }
+        }
+        public var qualityText: String {
+            if modeIndicator.contains("R") { return "RTK 固定" }
+            if modeIndicator.contains("F") { return "RTK 浮点" }
+            if modeIndicator.contains("D") { return "差分" }
+            if modeIndicator.contains("P") { return "精密" }
+            if modeIndicator.contains("A") { return "单点" }
+            if modeIndicator.contains("E") { return "推算" }
+            return "无效"
+        }
+    }
+
+    /// 磁艏向（`$--HDM`）。
+    public struct HDM: Equatable, Sendable {
+        public var magneticHeading: Double?
+        public func headingTrue(variation: Double?) -> Double? {
+            guard let mh = magneticHeading, let v = variation else { return nil }
+            var t = (mh + v).truncatingRemainder(dividingBy: 360)
+            if t < 0 { t += 360 }
+            return t
+        }
+    }
+
+    /// 测深仪水深（`$--DPT`）：depth + 换能器偏移（正=至水面，负=至龙骨）。
+    public struct DPT: Equatable, Sendable {
+        public var depthMeters: Double
+        public var offsetMeters: Double?
+    }
+
+    /// 换能器下水深（`$--DBT`）。
+    public struct DBT: Equatable, Sendable {
+        public var depthMeters: Double?
+    }
+
+    /// 风速风向（`$--MWV`）：速度统一折算为节（kn）。
+    public struct MWV: Equatable, Sendable {
+        public var angleDeg: Double?
+        public var isTrue: Bool
+        public var speedKnots: Double?
+        public var valid: Bool
+    }
+
+    /// 舵角（`$--RSA`）。
+    public struct RSA: Equatable, Sendable {
+        public var starboardOrSingleDeg: Double?
+        public var portDeg: Double?
+    }
+
+    public struct GLL: Equatable, Sendable {
+        public var latitude: Double?
+        public var longitude: Double?
+        public var utc: String?
+        public var statusA: Bool
+        public var mode: String?
+        public var valid: Bool { statusA && latitude != nil && longitude != nil && mode != "N" }
+    }
+
+    public struct HDG: Equatable, Sendable {
+        public var magneticHeading: Double?
+        /// 自差（东为正，西为负）。
+        public var deviation: Double?
+        /// 磁偏角（东为正，西为负）。
+        public var variation: Double?
+
+        public func headingTrue(fallbackVariation: Double? = nil) -> Double? {
+            guard let mh = magneticHeading, let v = variation ?? fallbackVariation else { return nil }
+            var t = (mh + (deviation ?? 0) + v).truncatingRemainder(dividingBy: 360)
+            if t < 0 { t += 360 }
+            return t
+        }
+    }
 
     /// 对水速度（计程仪）：只供显示，不进融合。
     public struct VHW: Equatable, Sendable {
@@ -118,9 +237,91 @@ public enum NMEAStandardDecoder {
         case "GST":
             guard f.count >= 8 else { return nil }
             return .gst(.init(rmsMeters: Double(f[1]), latSigma: Double(f[5]), lonSigma: Double(f[6])))
+        case "GLL":
+            guard f.count >= 6 else { return nil }
+            return .gll(.init(latitude: coord(f[0], f[1], degDigits: 2),
+                              longitude: coord(f[2], f[3], degDigits: 3),
+                              utc: f[4].nonEmpty, statusA: f[5] == "A",
+                              mode: f.count >= 7 ? f[6].nonEmpty : nil))
+        case "HDG":
+            guard f.count >= 5 else { return nil }
+            let dev: Double? = {
+                guard let v = Double(f[1]) else { return nil }
+                return f[2] == "W" ? -v : (f[2] == "E" ? v : nil)
+            }()
+            let magVar: Double? = {
+                guard let v = Double(f[3]) else { return nil }
+                return f[4] == "W" ? -v : (f[4] == "E" ? v : nil)
+            }()
+            return .hdg(.init(magneticHeading: Double(f[0]), deviation: dev, variation: magVar))
+        case "SSD":
+            guard f.count >= 6 else { return nil }
+            return .ssd(.init(
+                callsign: cleanAISText(f[0]),
+                shipName: cleanAISText(f[1]),
+                toBow: Double(f[2]),
+                toStern: Double(f[3]),
+                toPort: Double(f[4]),
+                toStarboard: Double(f[5]),
+                dteFlag: f.count >= 7 ? Int(f[6]) : nil,
+                sourceTalker: f.count >= 8 ? f[7].nonEmpty : nil
+            ))
+        case "VSD":
+            guard f.count >= 4 else { return nil }
+            let dr = Double(f[1]).flatMap { $0 > 0 ? $0 : nil }
+            return .vsd(.init(
+                shipType: Int(f[0]),
+                draughtMetres: dr,
+                persons: Int(f[2]),
+                destination: cleanAISText(f[3]),
+                navStatus: f.count >= 8 ? Int(f[7]) : nil
+            ))
+        case "GNS":
+            guard f.count >= 7 else { return nil }
+            return .gns(.init(
+                utc: f[0].nonEmpty,
+                latitude: coord(f[1], f[2], degDigits: 2),
+                longitude: coord(f[3], f[4], degDigits: 3),
+                modeIndicator: f[5],
+                satellites: Int(f[6]),
+                hdop: f.count >= 8 ? Double(f[7]) : nil,
+                altitude: f.count >= 9 ? Double(f[8]) : nil
+            ))
+        case "HDM":
+            guard f.count >= 1 else { return nil }
+            return .hdm(.init(magneticHeading: Double(f[0])))
+        case "DPT":
+            guard f.count >= 1, let depth = Double(f[0]) else { return nil }
+            return .dpt(.init(depthMeters: depth, offsetMeters: f.count >= 2 ? Double(f[1]) : nil))
+        case "DBT":
+            guard f.count >= 3 else { return nil }
+            return .dbt(.init(depthMeters: Double(f[2])))
+        case "MWV":
+            guard f.count >= 5 else { return nil }
+            let unit = f[3]
+            let rawSpeed = Double(f[2])
+            let knots: Double? = rawSpeed.map { v in
+                switch unit {
+                case "M": return v * 1.9438444924
+                case "K": return v / 1.852
+                default: return v
+                }
+            }
+            return .mwv(.init(angleDeg: Double(f[0]), isTrue: f[1] == "T", speedKnots: knots, valid: f[4] == "A" && rawSpeed != nil))
+        case "RSA":
+            guard f.count >= 2 else { return nil }
+            let stbd = (f[1] == "A") ? Double(f[0]) : nil
+            let port = (f.count >= 4 && f[3] == "A") ? Double(f[2]) : nil
+            guard stbd != nil || port != nil else { return nil }
+            return .rsa(.init(starboardOrSingleDeg: stbd, portDeg: port))
         default:
             return nil
         }
+    }
+
+    private static func cleanAISText(_ raw: String) -> String? {
+        let trimmed = raw.replacingOccurrences(of: "@", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     /// ddmm.mmmm / dddmm.mmmm → 十进制度；缺字段或半球非法返回 nil。
@@ -138,4 +339,18 @@ public enum NMEAStandardDecoder {
 
 extension String {
     var nonEmpty: String? { isEmpty ? nil : self }
+}
+
+/// IEC 61162-1 标准双向查询语句构造（自动附加 XOR 校验和与 CRLF）。
+public enum NMEAQuery {
+    public static func sentence(_ body: String) -> String {
+        var xor: UInt8 = 0
+        for b in body.utf8 { xor ^= b }
+        return String(format: "$%@*%02X\r\n", body, xor)
+    }
+
+    /// 请求船载 AIS 立即回复 `$--SSD`（呼号、船名、A/B/C/D 尺寸）。
+    public static let querySSD = sentence("ECAIQ,SSD")
+    /// 请求船载 AIS 立即回复 `$--VSD`（船型、吃水、目的港、航行状态）。
+    public static let queryVSD = sentence("ECAIQ,VSD")
 }

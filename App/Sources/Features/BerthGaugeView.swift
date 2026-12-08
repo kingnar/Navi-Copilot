@@ -7,6 +7,7 @@ struct BerthGaugeView: View {
     let store: BerthStore
     let settings: AppSettings
     let alarm: BerthAlarm
+    var onOpenOwnShip: (() -> Void)? = nil
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.1)) { _ in
@@ -53,7 +54,15 @@ struct BerthGaugeView: View {
                 if let r = result { precisionChip(r.precision) }
                 dimsChip
             }
-            if let reason { banner("数据不可用：\(reason)（不使用旧值）", .orange) }
+            if let reason {
+                HStack(spacing: 8) {
+                    banner("数据不可用：\(reason)（不使用旧值）", .orange)
+                    if reason.contains("尺寸"), let onOpenOwnShip {
+                        Button("手填备选") { onOpenOwnShip() }
+                            .buttonStyle(.bordered).controlSize(.mini)
+                    }
+                }
+            }
             else if line == nil { banner("请先在「泊位线」里新建或选择泊位线", .orange) }
             if endResult?.crossed == true { banner("越过端线！关键点已越过端线", .red) }
             if worst == .danger {
@@ -134,7 +143,12 @@ struct BerthGaugeView: View {
     /// 本船尺寸来源角标；「默认」= 演示船值，橙色警示（关键点距离由尺寸推算）。
     private var dimsChip: some View {
         let s = model.profile.dimsSource
-        let t: String = switch s { case .ais: "尺寸：AIS"; case .cached: "尺寸：缓存"; case .manual: "尺寸：手动"; case .default: "尺寸：默认演示值！" }
+        let t: String = switch s {
+        case .ais: "尺寸：AIS"
+        case .cached: "尺寸：MMSI档案"
+        case .manual: "尺寸：手填备选"
+        case .default: model.demoRunning ? "尺寸：演示" : "等待实船尺寸"
+        }
         return Text(t).font(.caption2).padding(.horizontal, 6).padding(.vertical, 2)
             .background(s == .default ? AnyShapeStyle(Color.orange.opacity(0.35)) : AnyShapeStyle(.thinMaterial), in: Capsule())
     }

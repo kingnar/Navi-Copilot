@@ -52,6 +52,29 @@ public enum ShipGeometry {
         return corners.map { x, y in ref + Vec2(x * s + y * c, x * c - y * s) }
     }
 
+    /// 5 顶点尖首船体轮廓（ENU，相对报告位置 `ref`），仅用于海图视觉渲染以清晰辨别首尾。
+    public static func pointedHull(ref: Vec2, headingDeg: Double, dims: ShipDimensions) -> [Vec2] {
+        let psi = headingDeg * .pi / 180
+        let s = sin(psi), c = cos(psi)
+        let taper = min(0.25 * dims.length, 1.2 * dims.beam)
+        let yC = (dims.toStarboard - dims.toPort) / 2
+        let shoulderX = dims.toBow - taper
+        let pts: [(Double, Double)] = [
+            (-dims.toStern, -dims.toPort),
+            (shoulderX, -dims.toPort),
+            (dims.toBow, yC),
+            (shoulderX, dims.toStarboard),
+            (-dims.toStern, dims.toStarboard)
+        ]
+        return pts.map { x, y in ref + Vec2(x * s + y * c, x * c - y * s) }
+    }
+
+    /// 小比例尺（船长 < 14 pt）时的固定屏幕尺寸定向船标。
+    public static func pointedIcon(ref: Vec2, headingDeg: Double, lengthMeters: Double, beamMeters: Double) -> [Vec2] {
+        let d = ShipDimensions(toBow: lengthMeters * 0.55, toStern: lengthMeters * 0.45, toPort: beamMeters * 0.5, toStarboard: beamMeters * 0.5)
+        return pointedHull(ref: ref, headingDeg: headingDeg, dims: d)
+    }
+
     /// 两个凸多边形的最小距离；相交或包含返回 0。
     public static func distance(_ a: [Vec2], _ b: [Vec2]) -> Double {
         guard a.count >= 3, b.count >= 3 else { return .infinity }

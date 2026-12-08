@@ -21,6 +21,7 @@ final class BerthAlarm {
     private(set) var lowVolume = false
     @ObservationIgnored private var volumeObs: NSKeyValueObservation?
     @ObservationIgnored private var interruptObs: NSObjectProtocol?
+    @ObservationIgnored private var deactivateTask: Task<Void, Never>?
 
     init() {
         enabled = UserDefaults.standard.object(forKey: "berthSound") as? Bool ?? true
@@ -48,13 +49,13 @@ final class BerthAlarm {
         play(freq: v > 0 ? 1000 : 600)
     }
 
-    func acknowledge() { acknowledged = true; sounding = false; players[880]?.stop() }
+    func acknowledge() { acknowledged = true; sounding = false; players[880]?.stop(); scheduleDeactivate() }
 
     /// 每个仪表刷新周期调用：`worst` 为所有关键点中最严重的等级。
     func update(worst: BerthAlert) {
         guard worst == .danger else {
             if acknowledged { acknowledged = false }
-            if sounding { sounding = false }
+            if sounding { sounding = false; scheduleDeactivate() }
             return
         }
         guard enabled, !acknowledged else { return }
@@ -62,6 +63,16 @@ final class BerthAlarm {
         guard Date().timeIntervalSince(lastBeep) >= 1.5 else { return }
         lastBeep = Date()
         beep()
+    }
+
+    private func scheduleDeactivate() {
+        deactivateTask?.cancel()
+        deactivateTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, self?.sounding != true else { return }
+            let busy = self?.players.values.contains(where: \.isPlaying) ?? false
+            if !busy { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+        }
     }
 
     /// 最近一次发声结果：试听时显示给用户（播放器建不起来或系统拒绝播放时不再静默）。
@@ -80,6 +91,7 @@ final class BerthAlarm {
     private func beep() { play(freq: 880) }
 
     private func play(freq: Int) {
+        deactivateTask?.cancel()
         let s = AVAudioSession.sharedInstance()
         do {
             try s.setCategory(.playback, options: [.duckOthers])

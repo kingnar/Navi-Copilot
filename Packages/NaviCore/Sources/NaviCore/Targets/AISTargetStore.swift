@@ -55,14 +55,46 @@ public struct AISTargetStore: Sendable {
     public var ownMMSI: Int?
     public var expirySeconds = 600.0
     public private(set) var ignoredOwnReports = 0
-    /// 本船静态信息（收到本船类型 5 / 24 后才有）。
+    /// 本船静态信息（收到本船类型 5 / 19 / 24 或 `$--SSD` / `$--VSD` 后即逐步充实）。
     public private(set) var ownStatic: OwnStatic?
+    private var pendingSSD: NMEAData.SSD?
+    private var pendingVSD: NMEAData.VSD?
 
     public init(ownMMSI: Int? = nil) { self.ownMMSI = ownMMSI }
 
+    /// 供 `OwnShipProfile` 使用的有效静态包（若 `$--SSD` / `$--VSD` 先于首条 `VDO` 到达，以 `mmsi = 0` 临时生效）。
+    public var effectiveOwnStatic: OwnStatic? {
+        if let o = ownStatic { return o }
+        guard pendingSSD != nil || pendingVSD != nil else { return nil }
+        var tmp = OwnStatic(mmsi: ownMMSI ?? 0, updatedAt: 0)
+        if let s = pendingSSD { apply(ssd: s, to: &tmp) }
+        if let v = pendingVSD { apply(vsd: v, to: &tmp) }
+        return tmp
+    }
+
     /// `fromOwnChannel` 表示来自 VDO（本船自身）；VDM 里 MMSI 与本船相同的也剔除。
     public mutating func ingest(_ msg: AISMessage, fromOwnChannel: Bool = false, at t: Double) {
-        if fromOwnChannel && ownMMSI == nil { ownMMSI = msg.mmsi }   // VDO 的 MMSI 即本船，之后 VDM 回显也剔除（审 P10）
+        if fromOwnChannel && ownMMSI != msg.mmsi {
+            let switched = ownMMSI != nil
+            ownMMSI = msg.mmsi
+            if switched { ownStatic = nil }
+            // 收割此前可能已通过 VDM 入目标库的同 MMSI 静态信息，并立刻消除目标重影
+            if let existing = targets.removeValue(forKey: msg.mmsi) {
+                var o = ownStatic ?? OwnStatic(mmsi: msg.mmsi, updatedAt: t)
+                o.name = existing.name ?? o.name
+                o.shipType = existing.shipType ?? o.shipType
+                o.dims = existing.dims ?? o.dims
+                ownStatic = o
+            }
+            if let ps = pendingSSD {
+                var o = ownStatic ?? OwnStatic(mmsi: msg.mmsi, updatedAt: t)
+                apply(ssd: ps, to: &o); ownStatic = o; pendingSSD = nil
+            }
+            if let pv = pendingVSD {
+                var o = ownStatic ?? OwnStatic(mmsi: msg.mmsi, updatedAt: t)
+                apply(vsd: pv, to: &o); ownStatic = o; pendingVSD = nil
+            }
+        }
         if fromOwnChannel || msg.mmsi == ownMMSI { ignoredOwnReports += 1; mergeOwnStatic(msg, at: t); return }
         var tg = targets[msg.mmsi] ?? AISTarget(mmsi: msg.mmsi, lastSeen: t)
         tg.lastSeen = t
@@ -81,6 +113,20 @@ public struct AISTargetStore: Sendable {
             tg.shipType = s.shipType
             if s.lengthMetres != nil { tg.dims = ShipDimensions(toBow: Double(s.toBow), toStern: Double(s.toStern),
                                                                 toPort: Double(s.toPort), toStarboard: Double(s.toStarboard)) }
+        case .classBExtended(let e):
+            tg.isClassB = true
+            let p = e.position
+            if let la = p.latitude, let lo = p.longitude {
+                tg.lat = la; tg.lon = lo; tg.lastPositionAt = t
+                tg.sogKnots = p.sogKnots; tg.cogDeg = p.cog
+                tg.headingDeg = p.heading.map(Double.init)
+            }
+            tg.name = e.shipName.nonEmpty ?? tg.name
+            tg.shipType = e.shipType
+            if e.lengthMetres != nil, e.beamMetres != nil {
+                tg.dims = ShipDimensions(toBow: Double(e.toBow), toStern: Double(e.toStern),
+                                         toPort: Double(e.toPort), toStarboard: Double(e.toStarboard))
+            }
         case .classBStatic(let b):
             tg.isClassB = true
             if let n = b.shipName?.nonEmpty { tg.name = n }
@@ -109,6 +155,13 @@ public struct AISTargetStore: Sendable {
             }
             o.draughtMetres = v.draughtDecimetres > 0 ? Double(v.draughtDecimetres) / 10 : nil
             o.destination = v.destination.nonEmpty ?? o.destination
+        case .classBExtended(let e):
+            o.name = e.shipName.nonEmpty ?? o.name
+            o.shipType = e.shipType
+            if e.lengthMetres != nil, e.beamMetres != nil {
+                o.dims = ShipDimensions(toBow: Double(e.toBow), toStern: Double(e.toStern),
+                                        toPort: Double(e.toPort), toStarboard: Double(e.toStarboard))
+            }
         case .classBStatic(let b):
             if let n = b.shipName?.nonEmpty { o.name = n }
             if let c = b.callsign?.nonEmpty { o.callsign = c }
@@ -120,6 +173,38 @@ public struct AISTargetStore: Sendable {
         }
         o.updatedAt = t
         ownStatic = o
+    }
+
+    /// 合并 `$--SSD`（响应 `$ECAIQ,SSD` 获得的船名、呼号、A/B/C/D 尺寸）。
+    public mutating func ingest(ssd: NMEAData.SSD, at t: Double) {
+        if let mmsi = ownMMSI {
+            var o = ownStatic?.mmsi == mmsi ? ownStatic! : OwnStatic(mmsi: mmsi, updatedAt: t)
+            apply(ssd: ssd, to: &o); o.updatedAt = t; ownStatic = o
+        } else {
+            pendingSSD = ssd
+        }
+    }
+
+    /// 合并 `$--VSD`（响应 `$ECAIQ,VSD` 获得的吃水、船型、目的港）。
+    public mutating func ingest(vsd: NMEAData.VSD, at t: Double) {
+        if let mmsi = ownMMSI {
+            var o = ownStatic?.mmsi == mmsi ? ownStatic! : OwnStatic(mmsi: mmsi, updatedAt: t)
+            apply(vsd: vsd, to: &o); o.updatedAt = t; ownStatic = o
+        } else {
+            pendingVSD = vsd
+        }
+    }
+
+    private func apply(ssd: NMEAData.SSD, to o: inout OwnStatic) {
+        o.callsign = ssd.callsign ?? o.callsign
+        o.name = ssd.shipName ?? o.name
+        o.dims = ssd.dims ?? o.dims
+    }
+
+    private func apply(vsd: NMEAData.VSD, to o: inout OwnStatic) {
+        o.shipType = vsd.shipType ?? o.shipType
+        o.draughtMetres = vsd.draughtMetres ?? o.draughtMetres
+        o.destination = vsd.destination ?? o.destination
     }
 
     /// 把某目标认定为本船：此后其报文按本船剔除，并移出目标列表；返回其数据供回填尺寸。

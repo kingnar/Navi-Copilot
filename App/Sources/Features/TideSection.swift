@@ -12,11 +12,11 @@ struct TideSectionView: View {
     @AppStorage("manualTideJSON") private var manualJSON = ""
     @AppStorage("ukcChartDepth") private var chartDepth = 12.0
     @AppStorage("ukcDraft") private var draft = 10.0
-    @AppStorage("ownProfileMode") private var profileMode = ProfileMode.auto.rawValue
-    /// 吃水有效值：自动模式且已取到 AIS（或其缓存）时用 AIS 值，否则用手填值。
+    @AppStorage("ownDraughtMode") private var draughtMode = FieldMode.auto.rawValue
+    /// 吃水有效值：自动模式且已取到 AIS（或其档案）时用 AIS 值，否则用手填备选值。
     private var aisDraught: Double? {
         let p = model.profile
-        guard profileMode == ProfileMode.auto.rawValue, p.draughtSource == .ais || p.draughtSource == .cached else { return nil }
+        guard draughtMode == FieldMode.auto.rawValue, p.draughtSource == .ais || p.draughtSource == .cached else { return nil }
         return p.draught
     }
     private var effDraft: Double { aisDraught ?? draft }

@@ -37,6 +37,7 @@ public struct KeyPointResult: Sendable, Equatable {
     /// 横移速度不确定度（m/s，= |x|·σ_r），无 σ 时为 nil。
     public var approachSigma: Double?
     public var position: Vec2
+    public var footPoint: Vec2?
 }
 
 public enum BerthDegradation: Sendable, Equatable {
@@ -98,7 +99,7 @@ public enum Berthing {
             guard let sd = line.signedDistance(from: pos, in: frame) else { continue }
             lineHitOK = true
             out.append(KeyPointResult(id: id, distance: sd.d, approachSpeed: -(kin.velocity(x: x, y: y).dot(sd.normal)),
-                                      approachSigma: sigmaR.map { abs(x) * $0 }, position: pos))
+                                      approachSigma: sigmaR.map { abs(x) * $0 }, position: pos, footPoint: sd.foot))
             if id == .bow { dir = sd.dir }
         }
         guard lineHitOK, !out.isEmpty else { return nil }

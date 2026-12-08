@@ -90,6 +90,9 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     private var wxPoints: [WxPoint] = []
     private var wxKinds: (wind: Bool, pressure: Bool, waves: Bool, currents: Bool) = (false, false, false, false)
     private var trackRev = -1
+    private var lastTrackStyle: TrackStyle?
+    private var routeRev = -1
+    private var berthRev = -1
     var trackLog: TrackLog?
     /// 视野变化（天气格点刷新用）。
     var onRegionChange: ((MLNCoordinateBounds) -> Void)?
@@ -192,11 +195,18 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
             style.addLayer(l)
         }
         let trk = MLNShapeSource(identifier: "track", shape: nil, options: nil)
-        style.addSource(trk); trackSource = trk; trackRev = -1
+        style.addSource(trk); trackSource = trk; trackRev = -1; lastTrackStyle = nil; routeRev = -1; berthRev = -1
         let tl = MLNLineStyleLayer(identifier: "track-line", source: trk)
-        tl.lineWidth = NSExpression(forConstantValue: 2)
-        tl.lineOpacity = NSExpression(forConstantValue: 0.7)
+        tl.predicate = NSPredicate(format: "kind == 'seg'")
+        tl.lineWidth = NSExpression(forConstantValue: 2.2)
+        tl.lineCap = NSExpression(forConstantValue: "round")
+        tl.lineOpacity = NSExpression(forKeyPath: "alpha")
         style.addLayer(tl)
+        let td = MLNCircleStyleLayer(identifier: "track-dot", source: trk)
+        td.predicate = NSPredicate(format: "kind == 'dot'")
+        td.circleRadius = NSExpression(forConstantValue: 3.0)
+        td.circleOpacity = NSExpression(forKeyPath: "alpha")
+        style.addLayer(td)
         let route = MLNShapeSource(identifier: "route", shape: nil, options: nil)
         style.addSource(route); routeSource = route
         let rl = MLNLineStyleLayer(identifier: "route-line", source: route)
@@ -221,11 +231,12 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         bp.circleStrokeWidth = NSExpression(forConstantValue: 2)
         style.addLayer(bp)
 
-        for lvl in ["danger", "caution"] {
+        for lvl in ["danger", "caution", "safe"] {
             let vl = MLNLineStyleLayer(identifier: "ais-vec-\(lvl)", source: vec)
             vl.predicate = NSPredicate(format: "level == %@", lvl)
-            vl.lineWidth = NSExpression(forConstantValue: lvl == "danger" ? 2.4 : 1.6)
-            if lvl == "caution" { vl.lineDashPattern = NSExpression(forConstantValue: [3, 2]) }   // 线型也区分级别
+            vl.lineWidth = NSExpression(forConstantValue: lvl == "danger" ? 2.4 : (lvl == "caution" ? 1.6 : 1.1))
+            if lvl == "caution" { vl.lineDashPattern = NSExpression(forConstantValue: [3, 2]) }
+            if lvl == "safe" { vl.lineOpacity = NSExpression(forConstantValue: 0.65) }
             style.addLayer(vl)
         }
 
@@ -396,7 +407,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
             (style.layer(withIdentifier: "background") as? MLNBackgroundStyleLayer)?.backgroundColor = NSExpression(forConstantValue: p.water)
             for id in ["land", "land10"] { (style.layer(withIdentifier: id) as? MLNFillStyleLayer)?.fillColor = NSExpression(forConstantValue: p.land) }
         }
-        ownLayer.applyTheme(in: style, palette: p)
+        ownLayer.applyTheme(in: style, palette: p, mode: theme)
         for l in [RiskLevel.danger, .caution, .safe, .receding] {
             style.setImage(Self.triangle(level: l, color: p.color(l), outline: p.water), forName: "tri-\(Self.name(l))")
         }
@@ -408,6 +419,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         }
         let routeColor = p.own
         (style.layer(withIdentifier: "track-line") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.prediction)
+        (style.layer(withIdentifier: "track-dot") as? MLNCircleStyleLayer)?.circleColor = NSExpression(forConstantValue: p.prediction)
         (style.layer(withIdentifier: "route-line") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: routeColor)
         (style.layer(withIdentifier: "route-wp") as? MLNCircleStyleLayer)?.circleColor = NSExpression(forConstantValue: routeColor)
         (style.layer(withIdentifier: "route-wp") as? MLNCircleStyleLayer)?.circleStrokeColor = NSExpression(forConstantValue: p.water)
@@ -419,6 +431,7 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
         (style.layer(withIdentifier: "berth-draft") as? MLNCircleStyleLayer)?.circleStrokeColor = NSExpression(forConstantValue: p.water)
         (style.layer(withIdentifier: "ais-vec-danger") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.danger)
         (style.layer(withIdentifier: "ais-vec-caution") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.caution)
+        (style.layer(withIdentifier: "ais-vec-safe") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: p.safe)
     }
 
     nonisolated static func name(_ l: RiskLevel) -> String {
@@ -483,11 +496,28 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     }
 
     private func writeTrack() {
-        guard let t = trackLog, t.revision != trackRev else { return }
+        let style = display?.trackStyle ?? .solidFade
+        guard let t = trackLog, (t.revision != trackRev || style != lastTrackStyle) else { return }
         trackRev = t.revision
-        guard t.points.count >= 2 else { trackSource?.shape = nil; return }
-        var c = t.points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
-        trackSource?.shape = MLNPolylineFeature(coordinates: &c, count: UInt(c.count))
+        lastTrackStyle = style
+        var feats: [MLNShape & MLNFeature] = []
+        switch style {
+        case .solidFade:
+            for chunk in t.recorder.fadedChunks() {
+                var c = chunk.points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+                let pl = MLNPolylineFeature(coordinates: &c, count: UInt(c.count))
+                pl.attributes = ["kind": "seg", "alpha": chunk.alpha]
+                feats.append(pl)
+            }
+        case .sixMinDots:
+            for dot in t.recorder.sixMinuteDots() {
+                let pt = MLNPointFeature()
+                pt.coordinate = CLLocationCoordinate2D(latitude: dot.point.lat, longitude: dot.point.lon)
+                pt.attributes = ["kind": "dot", "alpha": 0.30 + 0.65 * dot.progress]
+                feats.append(pt)
+            }
+        }
+        trackSource?.shape = feats.isEmpty ? nil : MLNShapeCollectionFeature(shapes: feats)
     }
 
     // MARK: 天气图层（图标整张绘制，不依赖字形）
@@ -519,6 +549,9 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     }
 
     private func writeRoute() {
+        let rev = routeStore?.revision ?? -1
+        guard rev != routeRev else { return }
+        routeRev = rev
         guard let r = routeStore?.active else { routeSource?.shape = nil; return }
         var feats: [MLNShape & MLNFeature] = []
         var c = r.points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
@@ -528,7 +561,8 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
     }
 
     private func writeBerthLines() {
-        guard let st = berthStore else { return }
+        guard let st = berthStore, st.revision != berthRev else { return }
+        berthRev = st.revision
         var feats: [MLNShape & MLNFeature] = []
         for l in st.lines {
             var c = l.points.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
@@ -553,9 +587,10 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
             let rot = r.target.headingDeg ?? (((r.target.sogKnots ?? 0) >= 1) ? r.target.cogDeg : nil) ?? 0
             f1.attributes = ["icon": "tri-\(Self.name(lvl))", "rot": rot, "mmsi": r.target.mmsi]
             pts.append(f1)
-            if lvl >= .caution, let sog = r.target.sogKnots, sog >= 0.5, let cog = r.target.cogDeg {
+            if lvl >= .safe, let sog = r.target.sogKnots, sog >= 0.5, let cog = r.target.cogDeg {
+                let horizon = max(60.0, (display?.core.vectorMinutes ?? 6) * 60)
                 let fr = LocalFrame(lat0: r.lat, lon0: r.lon)
-                let end = fr.toLatLon(Prediction.arc(sogKnots: sog, cogDeg: cog, rotDegPerMin: 0, horizon: 360, step: 360)[1])
+                let end = fr.toLatLon(Prediction.arc(sogKnots: sog, cogDeg: cog, rotDegPerMin: 0, horizon: horizon, step: horizon)[1])
                 var c = [CLLocationCoordinate2D(latitude: r.lat, longitude: r.lon), CLLocationCoordinate2D(latitude: end.lat, longitude: end.lon)]
                 let l = MLNPolylineFeature(coordinates: &c, count: 2)
                 l.attributes = ["level": Self.name(lvl)]

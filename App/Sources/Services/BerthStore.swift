@@ -11,13 +11,14 @@ final class BerthStore {
     private struct FileModel: Codable { var schemaVersion: Int; var lines: [BerthLine] }
 
     private(set) var lines: [BerthLine] = []
-    var activeID: String? { didSet { UserDefaults.standard.set(activeID, forKey: "berthActive") } }
+    private(set) var revision = 0
+    var activeID: String? { didSet { UserDefaults.standard.set(activeID, forKey: "berthActive"); revision += 1 } }
     private(set) var readOnly = false
     var note: String?
 
     // 在地图上画线时的草稿
-    var drawing = false
-    var draft: [GeoPoint] = []
+    var drawing = false { didSet { revision += 1 } }
+    var draft: [GeoPoint] = [] { didSet { revision += 1 } }
     var drawKind: BerthLineKind = .side
 
     private var url: URL { URL.applicationSupportDirectory.appending(path: "berths.json") }
@@ -40,10 +41,10 @@ final class BerthStore {
         if let d = try? JSONEncoder().encode(FileModel(schemaVersion: Self.currentSchema, lines: lines)) { try? d.write(to: url, options: .atomic) }
     }
 
-    func add(_ l: BerthLine) { guard !readOnly else { return }; lines.append(l); if activeID == nil { activeID = l.id }; save() }
-    func remove(_ id: String) { guard !readOnly else { return }; lines.removeAll { $0.id == id }; if activeID == id { activeID = nil }; save() }
-    func flip(_ id: String) { guard !readOnly, let i = lines.firstIndex(where: { $0.id == id }) else { return }; lines[i].flipWaterSide(); save() }
-    func rename(_ id: String, _ name: String) { guard !readOnly, let i = lines.firstIndex(where: { $0.id == id }) else { return }; lines[i].name = name; save() }
+    func add(_ l: BerthLine) { guard !readOnly else { return }; lines.append(l); if activeID == nil { activeID = l.id }; revision += 1; save() }
+    func remove(_ id: String) { guard !readOnly else { return }; lines.removeAll { $0.id == id }; if activeID == id { activeID = nil }; revision += 1; save() }
+    func flip(_ id: String) { guard !readOnly, let i = lines.firstIndex(where: { $0.id == id }) else { return }; lines[i].flipWaterSide(); revision += 1; save() }
+    func rename(_ id: String, _ name: String) { guard !readOnly, let i = lines.firstIndex(where: { $0.id == id }) else { return }; lines[i].name = name; revision += 1; save() }
 
     /// 当前用于计算的 SIDE 线：用户指定优先，否则取离本船最近的 SIDE 线。
     func active(near lat: Double?, lon: Double?) -> BerthLine? {

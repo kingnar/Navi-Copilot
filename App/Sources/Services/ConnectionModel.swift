@@ -38,6 +38,28 @@ final class ConnectionModel {
     /// 对水航速（VHW，10 s 内有效），nil = 无。
     var stwKnots: Double?
     @ObservationIgnored private var stwLast: (v: Double, t: Double)?
+    /// 船桥辅助传感器（DPT/DBT 水深、MWV 风速风向、RSA 舵角，10 s 内有效）。
+    var bridgeDepthMeters: Double?
+    var bridgeWind: (angleDeg: Double, speedKnots: Double, isTrue: Bool)?
+    var bridgeRudderDeg: Double?
+    @ObservationIgnored private var depthLast: (v: Double, t: Double)?
+    @ObservationIgnored private var windLast: (v: (Double, Double, Bool), t: Double)?
+    @ObservationIgnored private var rudderLast: (v: Double, t: Double)?
+
+    // 插头自动扫描 & 登轮提示 & 双天线实测偏移
+    var scanning = false
+    var discoveredPlugs: [DiscoveredPlug] = []
+    var scanMessage: String?
+    var boardingBanner: String?
+    var dualAntennaEstimate: DualAntennaEstimator.Estimate?
+    @ObservationIgnored private var dualEstimator = DualAntennaEstimator()
+    @ObservationIgnored private var lastObservedMMSI: Int?
+    @ObservationIgnored private var activeOutbound: AsyncStream<Data>.Continuation?
+    @ObservationIgnored private var staticRetryTask: Task<Void, Never>?
+    @ObservationIgnored private var boardingDismissTask: Task<Void, Never>?
+    @ObservationIgnored private var autoConnectDone = false
+    @ObservationIgnored private var rememberedSavedForLink = false
+
     // 引航终端：健康面板、源间校验、ROT 零偏、本船识别（2 Hz 节流写入）
     var healthRows: [SourceHealth.Row] = []
     var checksumAlarm = false
@@ -91,8 +113,85 @@ final class ConnectionModel {
             sourceName = "UDP \(p)"
             start(UDPSource.events(.init(port: p)))
         } else {
-            start(TCPSource.events(TCPSourceConfig(host: host, port: p)))
+            var cfg = TCPSourceConfig(host: host, port: p)
+            let canQuery = SensorPrefs.allowActiveAISQuery && !DevicePresets.isLoopback(host)
+            let allowQueryInSession = SensorPrefs.allowActiveAISQuery
+            if allowQueryInSession {
+                cfg.onReadyPayloads = [Data(NMEAQuery.querySSD.utf8), Data(NMEAQuery.queryVSD.utf8)]
+            }
+            let (outStream, outCont) = AsyncStream<Data>.makeStream()
+            activeOutbound = outCont
+            start(TCPSource.events(cfg, outbound: allowQueryInSession ? outStream : nil))
+            if allowQueryInSession {
+                scheduleStaticRetry(canQuery: canQuery || DevicePresets.isLoopback(host))
+            }
         }
+    }
+
+    private func scheduleStaticRetry(canQuery: Bool) {
+        staticRetryTask?.cancel()
+        guard canQuery else { return }
+        staticRetryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, !Task.isCancelled, self.isLive else { return }
+            let missingDims = self.ownStaticInfo?.dims == nil
+            let missingDraft = self.ownStaticInfo?.draughtMetres == nil
+            if missingDims { self.activeOutbound?.yield(Data(NMEAQuery.querySSD.utf8)) }
+            if missingDraft { self.activeOutbound?.yield(Data(NMEAQuery.queryVSD.utf8)) }
+        }
+    }
+
+    /// 手动/重新发送 IEC 61162-1 静态查询（`$ECAIQ,SSD` / `$ECAIQ,VSD`）。
+    func queryAISStaticNow() {
+        guard !useUDP, !demoRunning, !replaying else { return }
+        activeOutbound?.yield(Data(NMEAQuery.querySSD.utf8))
+        activeOutbound?.yield(Data(NMEAQuery.queryVSD.utf8))
+    }
+
+    /// 一键并发扫描局域网可用引航插头；发现唯一或明确首选时自动接入。
+    func autoScanPlugs(autoConnectBest: Bool = true) {
+        guard !scanning else { return }
+        scanning = true
+        scanMessage = "正在扫描局域网引航插头…"
+        discoveredPlugs = []
+        Task { [weak self] in
+            guard let self else { return }
+            let ip = DevicePresets.localWiFiIPv4()
+            let rem = RememberedPlug.load(forLocalIPv4: ip).map { ($0.transport, $0.host, $0.port) }
+            let found = await PlugAutoScanner.scan(localIPv4: ip, remembered: rem, timeoutSeconds: 2.2)
+            self.discoveredPlugs = found
+            self.scanning = false
+            if found.isEmpty {
+                self.scanMessage = "未发现响应的插头，请检查 Wi-Fi 是否连上引航插头热点"
+            } else {
+                self.scanMessage = "发现 \(found.count) 个可用数据源"
+                if autoConnectBest, let best = found.first {
+                    self.connect(to: best)
+                }
+            }
+        }
+    }
+
+    /// 启动时若尚未连接且当前 Wi-Fi 子网有记忆过的插头，自动尝试静默接回。
+    func autoConnectRememberedIfIdle() {
+        guard !autoConnectDone else { return }
+        autoConnectDone = true
+        guard link == .idle, !demoRunning, !replaying else { return }
+        let ip = DevicePresets.localWiFiIPv4()
+        guard let rem = RememberedPlug.load(forLocalIPv4: ip) else { return }
+        host = rem.host ?? host
+        port = String(rem.port)
+        useUDP = (rem.transport == .udp)
+        sourceName = rem.name
+        connect()
+    }
+
+    func connect(to plug: DiscoveredPlug) {
+        if let h = plug.host { host = h }
+        port = String(plug.port)
+        useUDP = (plug.transport == .udp)
+        sourceName = plug.name
+        connect()
     }
 
     func startDemo(targets: Int = 0) {
@@ -144,6 +243,8 @@ final class ConnectionModel {
 
     func disconnect() {
         if !suspendedForBackground { backgroundGap = nil }
+        staticRetryTask?.cancel(); staticRetryTask = nil
+        activeOutbound?.finish(); activeOutbound = nil
         streamTask?.cancel(); streamTask = nil
         // uiTask 保持运行：断开后读数的时龄继续增长并标「过期」，不能冻结成看似新鲜的数字。
         replayTask?.cancel(); replayTask = nil; replaying = false; replayProgress = ""
@@ -175,15 +276,27 @@ final class ConnectionModel {
     // MARK: 内部
 
     private func resetPipeline() {
-        framer = LineFramer(); assembler = AISAssembler(); fusion = OwnShipFusion(); store = AISTargetStore(); rows = []
-        health = SourceHealth(); rotCheck = RotBiasCheck(); predCheck = PredictionCheck(horizon: predCheck.horizon); predictionSummary = nil; ownCandidate = nil; ownMMSINote = nil; ownStaticInfo = nil
+        framer = LineFramer(); assembler = AISAssembler()
+        fusion = OwnShipFusion(config: SensorPrefs.buildFusionConfig())
+        store = AISTargetStore(); rows = []
+        health = SourceHealth(); rotCheck = RotBiasCheck(); predCheck = PredictionCheck(horizon: predCheck.horizon)
+        predictionSummary = nil; ownCandidate = nil; ownMMSINote = nil; ownStaticInfo = nil
+        dualEstimator.reset(); dualAntennaEstimate = nil; lastObservedMMSI = nil
+        rememberedSavedForLink = false
+        stwLast = nil; depthLast = nil; windLast = nil; rudderLast = nil
+        stwKnots = nil; bridgeDepthMeters = nil; bridgeWind = nil; bridgeRudderDeg = nil
         uiTask?.cancel()
         uiTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(500))
                 guard let self else { return }
+                self.fusion.config = SensorPrefs.buildFusionConfig()
                 self.snapshot = self.fusion.snapshot(at: self.now)
-                self.stwKnots = self.stwLast.flatMap { self.now - $0.t < 10 ? $0.v : nil }
+                let curNow = self.now
+                self.stwKnots = self.stwLast.flatMap { curNow - $0.t < 10 ? $0.v : nil }
+                self.bridgeDepthMeters = self.depthLast.flatMap { curNow - $0.t < 10 ? $0.v : nil }
+                self.bridgeWind = self.windLast.flatMap { curNow - $0.t < 10 ? $0.v : nil }
+                self.bridgeRudderDeg = self.rudderLast.flatMap { curNow - $0.t < 10 ? $0.v : nil }
                 self.rows = self.mapFrame().rows
                 self.updatePredictionCheck()
                 self.refreshTerminal()
@@ -251,29 +364,59 @@ final class ConnectionModel {
     private func ingest(_ line: String) {
         let t = now
         var valid = false
-        let delay = UserDefaults.standard.double(forKey: "linkDelaySec")
-        if fusion.config.sourceDelay[sourceName] != delay { fusion.config.sourceDelay = [sourceName: delay, "VDO": delay] }
+        fusion.config = SensorPrefs.buildFusionConfig()
         switch NMEA.parse(line) {
         case .success(let s):
             valid = true
             health.record(s, source: sourceName, at: t)
             if let d = NMEAStandardDecoder.decode(s) {
                 fusion.ingest(d, source: sourceName, at: t)
-                if case .vhw(let v) = d, let k = v.stwKnots { stwLast = (k, t) }
-                if case .rot(let r) = d, r.valid, let v = r.degPerMin { rotCheck.addROT(v, at: t) }
+                switch d {
+                case .vhw(let v): if let k = v.stwKnots { stwLast = (k, t) }
+                case .rot(let r): if r.valid, let v = r.degPerMin { rotCheck.addROT(v, at: t) }
+                case .ssd(let ssd): store.ingest(ssd: ssd, at: t)
+                case .vsd(let vsd): store.ingest(vsd: vsd, at: t)
+                case .dpt(let dpt):
+                    let total = dpt.depthMeters + (dpt.offsetMeters ?? 0)
+                    depthLast = (total, t)
+                case .dbt(let dbt):
+                    if let m = dbt.depthMeters { depthLast = (m, t) }
+                case .mwv(let mwv):
+                    if mwv.valid, let ang = mwv.angleDeg, let spd = mwv.speedKnots {
+                        windLast = ((ang, spd, mwv.isTrue), t)
+                    }
+                case .rsa(let rsa):
+                    if let deg = rsa.starboardOrSingleDeg ?? rsa.portDeg { rudderLast = (deg, t) }
+                default: break
+                }
             }
             else if let pkt = assembler.accept(s),
                     let bits = AISBits(payload: pkt.payload, fillBits: pkt.fillBits),
                     let msg = AISDecoder.decode(bits) {
-                if pkt.isOwnShip, case .position(let p) = msg {
-                    fusion.ingest(ownAIS: p, source: "VDO", at: t, utcNow: replaying ? nil : Date().timeIntervalSince1970)
-                    if let h = p.heading { rotCheck.addHeading(Double(h), at: t) }
+                if pkt.isOwnShip {
+                    let pos: AISPosition? = switch msg {
+                    case .position(let p): p
+                    case .classBExtended(let e): e.position
+                    default: nil
+                    }
+                    if let p = pos {
+                        fusion.ingest(ownAIS: p, source: "VDO", at: t, utcNow: replaying ? nil : Date().timeIntervalSince1970)
+                        if let h = p.heading { rotCheck.addHeading(Double(h), at: t) }
+                    }
                 }
                 store.ingest(msg, fromOwnChannel: pkt.isOwnShip, at: t)
             }
         case .failure: health.recordBad(at: t)
         }
-        if valid { okCount += 1; noteDataArrived() } else { badCount += 1 }
+        if valid {
+            okCount += 1
+            noteDataArrived()
+            if !rememberedSavedForLink, okCount >= 2, !demoRunning, !replaying, let p = UInt16(port) {
+                rememberedSavedForLink = true
+                let ip = DevicePresets.localWiFiIPv4()
+                RememberedPlug.save(RememberedPlug(transport: useUDP ? .udp : .tcp, host: useUDP ? nil : host, port: p, name: sourceName), forLocalIPv4: ip)
+            }
+        } else { badCount += 1 }
         rawLines.append(RawLine(id: nextID, text: line, valid: valid)); nextID += 1
         if rawLines.count > maxRaw { rawLines.removeFirst(rawLines.count - maxRaw) }
         if let h = recordHandle {
@@ -361,58 +504,131 @@ final class ConnectionModel {
         crossIssues = fusion.crossCheck(at: t)
         rotBias = rotCheck.evaluate(at: t)
         refreshOwnStatic()
-        // 本船识别：收不到 VDO 位置 / 艏向时，用 COG 近似艏向找同船
+        updateDualAntennaEstimate()
+        // 本船识别：收不到 VDO 位置 / 艏向时，支持航行矢量匹配与靠泊静止匹配
         let s = snapshot
         if ownCandidate == nil, store.ownMMSI == nil, let p = s.position?.value,
            s.heading?.origin != .ownAIS || s.heading?.fresh != true {
-            let hd = s.heading?.value ?? ((s.velocity?.value.sogKnots ?? 0) >= 1 ? s.velocity?.value.cogTrue : nil)
-            if let hd { ownCandidate = OwnVesselFinder.candidate(ownLat: p.latitude, ownLon: p.longitude, ownHeadingDeg: hd, targets: Array(store.targets.values), now: t) }
+            let hd = s.heading?.fresh == true ? s.heading?.value : nil
+            let sog = s.velocity?.fresh == true ? s.velocity?.value.sogKnots : nil
+            let cog = s.velocity?.fresh == true ? s.velocity?.value.cogTrue : nil
+            ownCandidate = OwnVesselFinder.candidate(ownLat: p.latitude, ownLon: p.longitude,
+                                                     ownHeadingDeg: hd, ownSogKnots: sog, ownCogDeg: cog,
+                                                     targets: Array(store.targets.values), now: t)
         }
     }
 
-    // MARK: 本船尺寸 / 吃水：默认自动取船上 AIS 的静态报告，手填为备选
+    // MARK: 本船尺寸 / 吃水：默认自动取船上 AIS 的静态报告（+ MMSI 多船库），手填为分项备选
 
-    private static func cacheKey(_ mmsi: Int) -> String { "ownStaticCache.\(mmsi)" }
-    private static func loadCache(_ mmsi: Int?) -> OwnStatic? {
-        guard let mmsi, let d = UserDefaults.standard.data(forKey: cacheKey(mmsi)) else { return nil }
-        return try? JSONDecoder().decode(OwnStatic.self, from: d)
-    }
-    private static func saveCache(_ o: OwnStatic) {
-        guard let d = try? JSONEncoder().encode(o) else { return }
-        UserDefaults.standard.set(d, forKey: cacheKey(o.mmsi))
-        UserDefaults.standard.set(o.mmsi, forKey: "lastOwnMMSI")
+    private func updateDualAntennaEstimate() {
+        guard let gnss = snapshot.latestGNSSPosition,
+              let ais = snapshot.latestAISPosition,
+              let hdg = snapshot.heading, hdg.fresh,
+              let aisDims = ownStaticInfo?.dims ?? OwnShipStore.shared.record(for: currentOwnMMSI)?.aisStatic.dims else {
+            return
+        }
+        let rotVal: Double? = {
+            if let r = snapshot.rot, r.fresh, case .degPerMin(let v) = r.value { return v }
+            return nil
+        }()
+        let sog = snapshot.velocity?.fresh == true ? snapshot.velocity?.value.sogKnots : nil
+        dualAntennaEstimate = dualEstimator.add(gnss: gnss, ais: ais, headingDeg: hdg.value,
+                                                aisDims: aisDims, sogKnots: sog, rotDegPerMin: rotVal)
     }
 
-    /// 把本船库里的静态报告同步到界面状态，并按 MMSI 写缓存（不碰用户的手填值）。
+    /// 一键采纳双天线实测推算出的 PPU 天线船体偏移，写入该 MMSI 档案（不改动船载 AIS 静态）。
+    func adoptEstimatedPPUOffset() {
+        guard let est = dualAntennaEstimate, let mmsi = currentOwnMMSI else { return }
+        OwnShipStore.shared.setPPUOffset(est.estimatedPPUDims, for: mmsi)
+        UserDefaults.standard.set(AntennaMode.followPositionSource.rawValue, forKey: "ownAntennaMode")
+    }
+
+    /// 把本船库里的静态报告同步到界面状态，并处理 MMSI 换船登轮重置与多船档案库写入。
     private func refreshOwnStatic() {
-        guard let o = store.ownStatic, o != ownStaticInfo else { return }
+        if let mmsi = store.ownMMSI, mmsi != lastObservedMMSI {
+            let isSwitch = lastObservedMMSI != nil
+            lastObservedMMSI = mmsi
+            if isSwitch {
+                fusion = OwnShipFusion(config: SensorPrefs.buildFusionConfig())
+                rotCheck = RotBiasCheck()
+                predCheck = PredictionCheck(horizon: predCheck.horizon)
+                predictionSummary = nil
+                dualEstimator.reset()
+                dualAntennaEstimate = nil
+                ownCandidate = nil
+            }
+            if !demoRunning {
+                let rec = OwnShipStore.shared.record(for: mmsi)
+                showBoardingBanner(mmsi: mmsi, staticInfo: store.effectiveOwnStatic ?? rec?.aisStatic)
+            }
+        }
+        guard let o = store.effectiveOwnStatic, o != ownStaticInfo else { return }
+        let wasMissing = ownStaticInfo == nil
         ownStaticInfo = o
-        Self.saveCache(o)
+        if o.mmsi > 0 { OwnShipStore.shared.upsertAIS(o) }
+        if wasMissing && !demoRunning && o.mmsi > 0 {
+            showBoardingBanner(mmsi: o.mmsi, staticInfo: o)
+        }
     }
 
-    /// 尺寸 / 吃水的有效值与来源。自动模式：本次 AIS → 该 MMSI 缓存 → 手填 → 内置默认；手动模式：只用手填值。
+    private func showBoardingBanner(mmsi: Int, staticInfo: OwnStatic?) {
+        var parts = ["已识别本船"]
+        if let n = staticInfo?.name { parts.append(n) }
+        parts.append("MMSI \(mmsi)")
+        if let d = staticInfo?.dims { parts.append(String(format: "%.0f×%.0f m", d.length, d.beam)) }
+        if let dr = staticInfo?.draughtMetres { parts.append(String(format: "AIS 吃水 %.1f m（请核对引航卡）", dr)) }
+        boardingBanner = parts.joined(separator: " · ")
+        boardingDismissTask?.cancel()
+        boardingDismissTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled { self?.boardingBanner = nil }
+        }
+    }
+
+    func dismissBoardingBanner() {
+        boardingDismissTask?.cancel()
+        boardingBanner = nil
+    }
+
+    /// 尺寸 / 天线 / 吃水的有效值与分项来源。
     var profile: OwnShipProfile.Resolved {
         let u = UserDefaults.standard
-        let mode = ProfileMode(rawValue: u.string(forKey: "ownProfileMode") ?? "") ?? .auto
-        let mmsi = ownStaticInfo?.mmsi ?? store.ownMMSI ?? (u.object(forKey: "lastOwnMMSI") as? Int)
-        return OwnShipProfile.resolve(mode: mode, live: ownStaticInfo, cached: Self.loadCache(mmsi),
-                                      manualDims: OwnShipDims.current, manualDraught: u.object(forKey: "ukcDraft") as? Double ?? 10,
-                                      manualSet: OwnShipDims.isSet)
+        let mmsi = ownStaticInfo?.mmsi.nilIfZero ?? store.ownMMSI ?? (u.object(forKey: "lastOwnMMSI") as? Int)
+        let rec = OwnShipStore.shared.record(for: mmsi)
+        return OwnShipProfile.resolve(
+            dimsMode: OwnShipDims.dimsMode,
+            draughtMode: OwnShipDims.draughtMode,
+            antennaMode: OwnShipDims.antennaMode,
+            positionOrigin: snapshot.position?.origin,
+            live: ownStaticInfo,
+            record: rec,
+            manualDims: OwnShipDims.current,
+            manualDraught: OwnShipDims.manualDraught,
+            manualDimsSet: OwnShipDims.isSet,
+            manualDraughtSet: OwnShipDims.isDraughtSet,
+            manualPPUOffset: OwnShipDims.manualPPUOffset,
+            allowDemoDefault: demoRunning
+        )
     }
 
-    /// 用户确认候选为本船：隐藏该目标，并把其 AIS 尺寸回填为建议值（仍可在设置页手动改）。
+    /// 用户确认候选为本船：隐藏该目标，并把其 AIS 尺寸存入档案库（不覆盖手填底稿）。
     func adoptOwnCandidate() {
         guard let c = ownCandidate, let t = store.adoptAsOwn(mmsi: c.mmsi) else { return }
-        if let d = t.dims {   // 作为该 MMSI 的缓存，自动模式下按「缓存」采用；不覆盖手填值
-            Self.saveCache(OwnStatic(mmsi: c.mmsi, name: t.name, shipType: t.shipType, dims: d, updatedAt: now))
-        }
-        ownMMSINote = "已认定 MMSI \(c.mmsi)\(t.name.map { "（\($0)）" } ?? "") 为本船" + (t.dims != nil ? "，尺寸来自其 AIS 静态报告（自动模式下按「缓存」采用），请核对" : "")
+        let st = OwnStatic(mmsi: c.mmsi, name: t.name, shipType: t.shipType, dims: t.dims, updatedAt: now)
+        OwnShipStore.shared.upsertAIS(st)
+        ownStaticInfo = st
+        ownMMSINote = "已认定 MMSI \(c.mmsi)\(t.name.map { "（\($0)）" } ?? "") 为本船" + (t.dims != nil ? "，尺寸来自其 AIS 静态报告，请核对" : "")
         ownCandidate = nil
     }
     func dismissOwnCandidate() { ownCandidate = nil }
 
-    /// 本船尺寸有效值（见 `profile`）；从未取到也未手填时为演示默认值 ≈ 190 m × 32 m。
-    var ownDims: ShipDimensions? { profile.dims }
+    /// 实船有效尺寸：未收到 AIS/档案且未手填时在实船模式下返回 `nil`（防止拿 190m 演示值假算靠泊）。
+    var ownDims: ShipDimensions? { profile.effectiveDims }
+    var currentOwnMMSI: Int? { (ownStaticInfo?.mmsi.nilIfZero) ?? store.ownMMSI }
+}
+
+private extension Int {
+    var nilIfZero: Int? { self == 0 ? nil : self }
 }
 
 struct TargetRow: Identifiable {

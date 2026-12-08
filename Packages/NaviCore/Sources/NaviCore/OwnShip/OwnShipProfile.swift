@@ -1,21 +1,36 @@
 import Foundation
 
-/// 本船尺寸 / 吃水的取值模式：自动（默认，取船上 AIS 的静态报告）或手动（用户手填）。
+/// 本船尺寸 / 吃水的整体取值模式（向后兼容旧接口）。
 public enum ProfileMode: String, Sendable, CaseIterable { case auto, manual }
+
+/// 分项自动 / 手填模式（支持船长×船宽、吃水各自独立切换）。
+public enum FieldMode: String, Sendable, CaseIterable, Codable { case auto, manual }
+
+/// 天线参考点偏移模式。
+public enum AntennaMode: String, Sendable, CaseIterable, Codable {
+    /// 跟随当前活跃位置源：VDO 位置用 AIS A/B/C/D；PPU GNSS 优先用该船标定过的 PPU 偏移，否则沿用 AIS。
+    case followPositionSource
+    /// 保持船长×船宽自动来自 AIS，仅手填 PPU 在船上的摆放位置（距船首、距左舷）。
+    case manualPPUOffset
+}
 
 /// 取值来源，用于界面角标。
 public enum ProfileSource: String, Sendable, Equatable {
-    case ais       // 本次连接收到的本船类型 5 / 24
-    case cached    // 该 MMSI 上次收到的缓存
-    case manual    // 用户手填
-    case `default` // 从未设置过的内置演示值（不可当实船数据）
+    case ais       // 本次连接收到的本船类型 5 / 19 / 24 或 $--SSD / $--VSD
+    case cached    // 该 MMSI 历史档案库记录
+    case manual    // 用户手填备选
+    case `default` // 内置演示值（仅演示模式可用，实船不得当有效尺寸）
 }
 
-/// 本船尺寸与吃水的有效值解析。纯逻辑：手填值与自动值分开存放，自动模式下手填值不会被覆盖。
+/// 本船尺寸、天线位置与吃水的有效值解析。手填底稿与自动值物理隔离，自动到达绝不覆盖手填底稿。
 public enum OwnShipProfile {
     public struct Resolved: Sendable, Equatable {
+        /// 用于界面展示的兜底尺寸；实船真比例船体与靠泊计算必须使用 `effectiveDims`。
         public var dims: ShipDimensions
+        /// 实船有效尺寸：未收到 AIS/档案且未手填时在实船模式下为 `nil`（禁止拿 190m 演示值假算靠泊）。
+        public var effectiveDims: ShipDimensions?
         public var dimsSource: ProfileSource
+        public var antennaSource: ProfileSource
         public var draught: Double?
         public var draughtSource: ProfileSource
         /// 自动值未通过合理性检查时的说明（此时该值不被采用）。
@@ -34,33 +49,108 @@ public enum OwnShipProfile {
         return out
     }
 
-    /// - Parameters:
-    ///   - live: 本次连接收到的本船静态报告；cached: 该 MMSI 的缓存。
-    ///   - manualDims / manualDraught: 用户手填值；`manualSet` 为 false 表示从未手填（取内置演示值）。
+    /// 兼容旧版 6 参数调用（`allowDemoDefault = true` 以保持既有测试语义）。
     public static func resolve(mode: ProfileMode, live: OwnStatic?, cached: OwnStatic?,
                                manualDims: ShipDimensions, manualDraught: Double, manualSet: Bool) -> Resolved {
-        let manualSrc: ProfileSource = manualSet ? .manual : .default
-        if mode == .manual {
-            return Resolved(dims: manualDims, dimsSource: .manual, draught: manualDraught, draughtSource: .manual, issues: [])
-        }
-        var issues: [String] = []
-        var dims = manualDims, dimsSource = manualSrc
-        var dr: Double? = manualDraught, drSource = manualSrc
+        let fm: FieldMode = (mode == .manual) ? .manual : .auto
+        let rec = cached.map { VesselRecord(aisStatic: $0, lastSeenUnix: $0.updatedAt) }
+        return resolve(dimsMode: fm, draughtMode: fm, antennaMode: .followPositionSource,
+                       positionOrigin: nil, live: live, record: rec,
+                       manualDims: manualDims, manualDraught: manualDraught,
+                       manualDimsSet: manualSet, manualDraughtSet: manualSet,
+                       manualPPUOffset: nil, allowDemoDefault: true)
+    }
 
-        func pickDims(_ s: OwnStatic?, _ src: ProfileSource) -> Bool {
+    /// 新版分项独立回退 + 双天线参考点解析。
+    public static func resolve(
+        dimsMode: FieldMode,
+        draughtMode: FieldMode,
+        antennaMode: AntennaMode,
+        positionOrigin: Origin?,
+        live: OwnStatic?,
+        record: VesselRecord?,
+        manualDims: ShipDimensions,
+        manualDraught: Double,
+        manualDimsSet: Bool,
+        manualDraughtSet: Bool,
+        manualPPUOffset: (toBow: Double, toPort: Double)?,
+        allowDemoDefault: Bool
+    ) -> Resolved {
+        var issues: [String] = []
+        let manualDimSrc: ProfileSource = manualDimsSet ? .manual : .default
+        let manualDraftSrc: ProfileSource = manualDraughtSet ? .manual : .default
+
+        // 1. 解析船体尺寸与基础天线位置
+        var dims = manualDims
+        var dimsSource = manualDimSrc
+
+        func tryPickDims(_ s: OwnStatic?, _ src: ProfileSource) -> Bool {
             guard let d = s?.dims else { return false }
             let bad = sanity(dims: d, draught: nil)
-            if !bad.isEmpty { issues += bad.map { "\(src == .ais ? "AIS" : "缓存")尺寸可疑：\($0)，未采用" }; return false }
+            if !bad.isEmpty { issues += bad.map { "\(src == .ais ? "AIS" : "档案")尺寸可疑：\($0)，未采用" }; return false }
             dims = d; dimsSource = src; return true
         }
-        func pickDraught(_ s: OwnStatic?, _ src: ProfileSource) -> Bool {
-            guard let v = s?.draughtMetres else { return false }
-            let bad = sanity(dims: nil, draught: v)
-            if !bad.isEmpty { issues += bad.map { "\(src == .ais ? "AIS" : "缓存")吃水可疑：\($0)，未采用" }; return false }
-            dr = v; drSource = src; return true
+
+        if dimsMode == .manual {
+            dims = manualDims
+            dimsSource = .manual
+        } else {
+            if !tryPickDims(live, .ais) {
+                _ = tryPickDims(record?.aisStatic, .cached)
+            }
         }
-        if !pickDims(live, .ais) { _ = pickDims(cached, .cached) }
-        if !pickDraught(live, .ais) { _ = pickDraught(cached, .cached) }
-        return Resolved(dims: dims, dimsSource: dimsSource, draught: dr, draughtSource: drSource, issues: issues)
+
+        // 2. 分离解析天线位置（仅当有有效船体尺寸且位置源不是 VDO 时，支持独立 PPU 偏移）
+        var antennaSource = dimsSource
+        if dimsMode == .auto, dimsSource == .ais || dimsSource == .cached, positionOrigin != .ownAIS {
+            switch antennaMode {
+            case .manualPPUOffset:
+                if let off = manualPPUOffset {
+                    let b = min(dims.length, max(0, off.toBow))
+                    let p = min(dims.beam, max(0, off.toPort))
+                    dims = ShipDimensions(toBow: b, toStern: dims.length - b, toPort: p, toStarboard: dims.beam - p)
+                    antennaSource = .manual
+                }
+            case .followPositionSource:
+                if positionOrigin == .gnss, let savedPPU = record?.customPPUOffset,
+                   abs(savedPPU.length - dims.length) < 2, abs(savedPPU.beam - dims.beam) < 2 {
+                    dims = savedPPU
+                    antennaSource = .cached
+                }
+            }
+        }
+
+        // 3. 解析吃水（自动优先本次 AIS/VSD → 档案历史吃水 → 手填备选）
+        var draught: Double? = manualDraught
+        var draughtSource = manualDraftSrc
+
+        func tryPickDraught(_ v: Double?, _ src: ProfileSource) -> Bool {
+            guard let v else { return false }
+            let bad = sanity(dims: nil, draught: v)
+            if !bad.isEmpty { issues += bad.map { "\(src == .ais ? "AIS" : "档案")吃水可疑：\($0)，未采用" }; return false }
+            draught = v; draughtSource = src; return true
+        }
+
+        if draughtMode == .manual {
+            draught = manualDraught
+            draughtSource = .manual
+        } else {
+            if !tryPickDraught(live?.draughtMetres, .ais) {
+                if !tryPickDraught(record?.manualDraughtOverride, .manual) {
+                    _ = tryPickDraught(record?.aisStatic.draughtMetres, .cached)
+                }
+            }
+        }
+
+        let effectiveDims: ShipDimensions? = (dimsSource == .default && !allowDemoDefault) ? nil : dims
+        return Resolved(
+            dims: dims,
+            effectiveDims: effectiveDims,
+            dimsSource: dimsSource,
+            antennaSource: antennaSource,
+            draught: draught,
+            draughtSource: draughtSource,
+            issues: issues
+        )
     }
 }

@@ -16,6 +16,8 @@ public enum UDPSource {
         AsyncStream { cont in
             let fd = socket(AF_INET, SOCK_DGRAM, 0)
             guard fd >= 0 else { cont.yield(.disconnected(reason: "socket 创建失败 errno=\(errno)")); cont.finish(); return }
+            let flags = fcntl(fd, F_GETFL, 0)
+            if flags >= 0 { _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK) }
             var on: Int32 = 1
             setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, socklen_t(MemoryLayout<Int32>.size))
             setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &on, socklen_t(MemoryLayout<Int32>.size))
@@ -36,8 +38,15 @@ public enum UDPSource {
             let last = LockedBox(ContinuousClock.now)
             src.setEventHandler {
                 var buf = [UInt8](repeating: 0, count: 2048)
-                let n = recv(fd, &buf, buf.count, 0)
-                if n > 0 { last.with { $0 = .now }; cont.yield(.data(Array(buf[0..<n]))) }
+                while true {
+                    let n = recv(fd, &buf, buf.count, 0)
+                    if n > 0 {
+                        last.with { $0 = .now }
+                        cont.yield(.data(Array(buf[0..<n])))
+                    } else {
+                        break
+                    }
+                }
             }
             src.setCancelHandler { close(fd) }
             src.resume()

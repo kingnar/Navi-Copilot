@@ -141,43 +141,83 @@ final class OwnShipGraphicsTests: XCTestCase {
     }
 
     func testBodyVectorsSidesForStarboardTurn() {
-        // 绕天线右转 6°/min、几乎不动：首点向右舷（绿）、尾点向左舷（红）
+        // 默认正交分量模式：绕天线右转 6°/min、几乎不动：首点向右舷（绿）、尾点向左舷（红）
         let g = make(sog: 0.05, rot: 6, mode: .berthing, trend: turn(.starboard))
         XCTAssertTrue(g.hasBodyVectors)
         XCTAssertEqual(items(g, .vdot, tag: "bow").first?.side, .starboard)
         XCTAssertEqual(items(g, .vdot, tag: "stern").first?.side, .port)
-        // 弧线向右弯：首点终点位于起点右侧（艏向北 → 东）
-        let bow = items(g, .vec, tag: "bow").first { $0.points.count > 2 }!.points
+        let bow = items(g, .vec, tag: "bow").first!.points
         XCTAssertGreaterThan(bow.last!.e - bow.first!.e, 1)
+        // 可选弯曲弧模式下同样首右尾左
+        var p = OwnShipDisplayPrefs(); p.bodyVectorStyle = .curvedPaths
+        let gc = make(sog: 0.05, rot: 6, mode: .berthing, trend: turn(.starboard), prefs: p)
+        let bowC = items(gc, .vec, tag: "bow").first { $0.points.count > 2 }!.points
+        XCTAssertGreaterThan(bowC.last!.e - bowC.first!.e, 1)
     }
 
-    func testBodyVectorsAbsentWithoutRotOrWhenStaleOrNotBerthing() {
-        XCTAssertFalse(make(sog: 0.2, rot: nil, mode: .berthing, trend: steady(rotKnown: false)).hasBodyVectors)
-        XCTAssertFalse(make(sog: 0.2, rot: 6, age: 20, mode: .berthing, trend: turn(.starboard)).hasBodyVectors)
-        XCTAssertFalse(make(sog: 0.2, rot: 6, mode: .navigation, trend: turn(.starboard)).hasBodyVectors)
-        XCTAssertFalse(make(sog: 0.2, rot: 6, mode: .berthing, trend: steady()).hasBodyVectors)
+    func testOrthogonalBodyVectorsActiveAtZeroRotParallelBerthing() {
+        // ROT = 0 纯平行右横移 0.1 m/s（> 0.03 kn）：船首、船中、船尾均有横向矢量且均为右舷绿
+        let kn = 0.1 / Units.mpsPerKnot
+        let g = make(sog: kn, cog: 90, hdg: 0, rot: nil, mode: .berthing, trend: steady())
+        XCTAssertTrue(g.hasBodyVectors)
+        for tag in ["bow", "mid", "stern"] {
+            let v = items(g, .vec, tag: tag).first
+            XCTAssertNotNil(v, "缺 \(tag) 横向矢量")
+            XCTAssertEqual(v?.side, .starboard)
+            XCTAssertEqual(len(v!.points), 0.1 * 360, accuracy: 0.2)
+            XCTAssertFalse(items(g, .arrow, tag: tag).isEmpty)
+        }
+        // 非靠泊模式下不画首中尾矢量
+        XCTAssertFalse(make(sog: kn, cog: 90, hdg: 0, rot: nil, mode: .navigation, trend: steady()).hasBodyVectors)
+    }
+
+    func testMidshipsLongitudinalVectorWhenMovingAheadAtCreepSpeed() {
+        let g = make(sog: 0.2, cog: 0, hdg: 0, rot: 0, mode: .berthing, trend: steady())
+        let lon = items(g, .vecLon, tag: "midLon")
+        XCTAssertEqual(lon.count, 1)
+        XCTAssertEqual(len(lon[0].points), 0.2 * Units.mpsPerKnot * 360, accuracy: 0.1)
+        XCTAssertFalse(items(g, .arrow, tag: "midLon").isEmpty)
+    }
+
+    func testCurvedModeAbsentWithoutRotOrWhenStaleOrNotBerthing() {
+        var p = OwnShipDisplayPrefs(); p.bodyVectorStyle = .curvedPaths
+        XCTAssertFalse(make(sog: 0.2, rot: nil, mode: .berthing, trend: steady(rotKnown: false), prefs: p).hasBodyVectors)
+        XCTAssertFalse(make(sog: 0.2, rot: 6, age: 20, mode: .berthing, trend: turn(.starboard), prefs: p).hasBodyVectors)
+        XCTAssertFalse(make(sog: 0.2, rot: 6, mode: .navigation, trend: turn(.starboard), prefs: p).hasBodyVectors)
+        XCTAssertFalse(make(sog: 0.2, rot: 6, mode: .berthing, trend: steady(), prefs: p).hasBodyVectors)
     }
 
     func testBodyVectorLengthMatchesKinematics() {
-        // 天线在船中、纯横移 0.1 m/s、转动很小：中点矢量路径长 = 0.1 × 360 = 36 m；首点 > 中点 > 尾点（右转时首点横移更大）
+        // 天线在船中、纯横移 0.1 m/s、右转 2.5°/min：首横向 > 中横向 > 尾横向
         let kn = 0.1 / Units.mpsPerKnot
         let sym = ShipDimensions(toBow: 100, toStern: 100, toPort: 16, toStarboard: 16)
         let g = make(sog: kn, cog: 90, hdg: 0, rot: 2.5, dims: sym, mode: .berthing, trend: turn(.starboard))
-        func L(_ tag: String) -> Double { len(items(g, .vec, tag: tag).first { $0.points.count > 2 }!.points) }
+        func L(_ tag: String) -> Double { len(items(g, .vec, tag: tag).first!.points) }
         XCTAssertEqual(L("mid"), 36, accuracy: 0.5)
         XCTAssertGreaterThan(L("bow"), L("mid")); XCTAssertGreaterThan(L("mid"), L("stern"))
     }
 
     func testFrozenKinematicsKeepsShapeWhileOriginFollowsCurrentFrame() {
+        var p = OwnShipDisplayPrefs(); p.bodyVectorStyle = .curvedPaths
         let frozen = ShipKinematics(sogKnots: 0.2, cogDeg: 0, headingDeg: 0, rotDegPerMin: 4)
-        let a = make(sog: 0.2, cog: 0, hdg: 0, rot: 4, mode: .berthing, trend: turn(.starboard), frozen: frozen)
-        let b = make(sog: 0.2, cog: 0, hdg: 3, rot: 4, mode: .berthing, trend: turn(.starboard), frozen: frozen)   // 艏向抖动 3°
+        let a = make(sog: 0.2, cog: 0, hdg: 0, rot: 4, mode: .berthing, trend: turn(.starboard), prefs: p, frozen: frozen)
+        let b = make(sog: 0.2, cog: 0, hdg: 3, rot: 4, mode: .berthing, trend: turn(.starboard), prefs: p, frozen: frozen)   // 艏向抖动 3°
         let pa = items(a, .vec, tag: "bow").first { $0.points.count > 2 }!.points
         let pb = items(b, .vec, tag: "bow").first { $0.points.count > 2 }!.points
         let sa = pa.map { $0 - pa[0] }, sb = pb.map { $0 - pb[0] }
         XCTAssertEqual(sa.count, sb.count)
         for (x, y) in zip(sa, sb) { XCTAssertLessThan((x - y).length, 1e-9, "冻结运动学下弧线形状不随艏向抖动变化") }
         XCTAssertNotEqual(pa[0], pb[0], "起点跟随当前艏向")
+    }
+
+    func testPointedHullHasFiveVerticesAndPredictedOutlinesCappedAtFour() {
+        let g = make(sog: 2.0, cog: 0, hdg: 0, rot: 6, mode: .berthing, trend: turn(.starboard))
+        let hull = items(g, .hull).first!
+        XCTAssertEqual(hull.points.count, 5)
+        let preds = items(g, .predHull)
+        XCTAssertGreaterThanOrEqual(preds.count, 1)
+        XCTAssertLessThanOrEqual(preds.count, 4)
+        XCTAssertEqual(preds.first?.points.count, 6) // 闭合 5 顶点折线
     }
 
     func testPivotAppearsWithinRangeAndEqualsMinusVOverR() {

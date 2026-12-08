@@ -10,9 +10,10 @@ final class RouteStore {
     private struct FileModel: Codable { var schemaVersion: Int; var routes: [Route] }
 
     private(set) var routes: [Route] = []
+    private(set) var revision = 0
     private(set) var readOnly = false
     var note: String?
-    var activeID: String? { didSet { UserDefaults.standard.set(activeID, forKey: "routeActive"); leg = 0; alarm = XTEAlarm(); alarm.limitMeters = xteLimitNm * 1852; arrivalFired = false; targetETA = nil } }
+    var activeID: String? { didSet { UserDefaults.standard.set(activeID, forKey: "routeActive"); leg = 0; alarm = XTEAlarm(); alarm.limitMeters = xteLimitNm * 1852; arrivalFired = false; targetETA = nil; revision += 1 } }
     private(set) var leg = 0
     private(set) var progress: RouteProgress?
     private(set) var xteExceeded = false
@@ -73,7 +74,7 @@ final class RouteStore {
                 data = try z.read(e); name = (e.name as NSString).lastPathComponent
             }
             let rs = try RouteImporter.parse(data, fileName: name)
-            routes += rs; save(); note = "已导入 \(rs.count) 条航线"
+            routes += rs; revision += 1; save(); note = "已导入 \(rs.count) 条航线"
         } catch RouteImportError.zipNotSupported { note = "ZIP 内仍是 ZIP，已拒绝"
         } catch is ZipError { note = "ZIP 不安全或已损坏，已拒绝"
         } catch RouteImportError.tooLarge { note = "文件超过 5 MB，已拒绝"
@@ -98,7 +99,7 @@ final class RouteStore {
         leg = index - 1; arrivalFired = false
     }
 
-    func remove(_ id: String) { guard !readOnly else { return }; if activeID == id { activeID = nil; progress = nil }; routes.removeAll { $0.id == id }; save() }
+    func remove(_ id: String) { guard !readOnly else { return }; if activeID == id { activeID = nil; progress = nil }; routes.removeAll { $0.id == id }; revision += 1; save() }
 
     /// 2 Hz 调用：前进航段、刷新导航量；返回 true 表示应响一次 XTE 告警。
     func tick(_ snap: OwnShipSnapshot, at t: Double) -> Bool {

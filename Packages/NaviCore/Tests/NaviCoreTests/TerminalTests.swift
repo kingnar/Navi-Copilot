@@ -75,8 +75,8 @@ private func sentence(_ body: String) -> NMEASentence {
         f.ingest(ownAIS: vdo(lat: 31.2, hdg: 358), source: "v", at: 0)
         f.ingest(.hdt(.init(headingTrue: 8)), source: "gyro", at: 0)             // 差 10°（跨 0°）
         #expect(f.crossCheck(at: 1).contains(.headingMismatch(degrees: 10)))
-        // 默认不把陀螺艏向并入融合
-        #expect(f.snapshot(at: 1).heading?.origin == .ownAIS)
+        // 默认启用高频 NMEA 真艏向（HDT/THS）优先于 VDO
+        #expect(f.snapshot(at: 1).heading?.origin == .nmeaHeading)
     }
 }
 

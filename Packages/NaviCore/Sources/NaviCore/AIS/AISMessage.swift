@@ -2,15 +2,17 @@ import Foundation
 
 /// 解码后的 AIS 报文。数值保持原始整数（与 ITU 定义的单位一致），换算与不可用值判断由计算属性提供。
 public enum AISMessage: Equatable, Sendable {
-    case position(AISPosition)       // 1/2/3/18
-    case staticVoyage(AISStatic)     // 5
-    case classBStatic(AISClassBStatic) // 24 A/B
-    case longRange(AISLongRange)     // 27
+    case position(AISPosition)            // 1/2/3/18
+    case staticVoyage(AISStatic)          // 5
+    case classBExtended(AISClassBExtended) // 19
+    case classBStatic(AISClassBStatic)    // 24 A/B
+    case longRange(AISLongRange)          // 27
 
     public var mmsi: Int {
         switch self {
         case .position(let m): m.mmsi
         case .staticVoyage(let m): m.mmsi
+        case .classBExtended(let m): m.position.mmsi
         case .classBStatic(let m): m.mmsi
         case .longRange(let m): m.mmsi
         }
@@ -63,6 +65,19 @@ public struct AISStatic: Equatable, Sendable {
     public var toStarboard: Int
     public var draughtDecimetres: Int
     public var destination: String
+
+    public var lengthMetres: Int? { toBow + toStern > 0 ? toBow + toStern : nil }
+    public var beamMetres: Int? { toPort + toStarboard > 0 ? toPort + toStarboard : nil }
+}
+
+public struct AISClassBExtended: Equatable, Sendable {
+    public var position: AISPosition
+    public var shipName: String
+    public var shipType: Int
+    public var toBow: Int
+    public var toStern: Int
+    public var toPort: Int
+    public var toStarboard: Int
 
     public var lengthMetres: Int? { toBow + toStern > 0 ? toBow + toStern : nil }
     public var beamMetres: Int? { toPort + toStarboard > 0 ? toPort + toStarboard : nil }
@@ -124,6 +139,19 @@ public enum AISDecoder {
             return .staticVoyage(.init(mmsi: mmsi, imo: imo, callsign: call, shipName: name, shipType: stype,
                                        toBow: bow, toStern: stern, toPort: port, toStarboard: stbd,
                                        draughtDecimetres: draught, destination: dest))
+        case 19:
+            guard bits.count >= 312,
+                  let sog = bits.uint(46, 10), let acc = bits.flag(56), let lon = bits.int(57, 28),
+                  let lat = bits.int(85, 27), let cog = bits.uint(112, 12), let hdg = bits.uint(124, 9),
+                  let sec = bits.uint(133, 6), let name = bits.text(143, chars: 20),
+                  let stype = bits.uint(263, 8), let bow = bits.uint(271, 9), let stern = bits.uint(280, 9),
+                  let port = bits.uint(289, 6), let stbd = bits.uint(295, 6)
+            else { return nil }
+            let pos = AISPosition(type: 19, repeatIndicator: rep, mmsi: mmsi, navStatus: nil, rotRaw: nil,
+                                  sogRaw: sog, accuracy: acc, lonRaw: lon, latRaw: lat, cogRaw: cog,
+                                  headingRaw: hdg, second: sec)
+            return .classBExtended(.init(position: pos, shipName: name, shipType: stype,
+                                         toBow: bow, toStern: stern, toPort: port, toStarboard: stbd))
         case 24:
             guard let part = bits.uint(38, 2) else { return nil }
             if part == 0 {

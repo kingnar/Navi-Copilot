@@ -2,44 +2,67 @@ import Foundation
 import Observation
 import NaviCore
 
-/// 本船轨迹：每 5 s 记一点，按保留时长裁剪（0 = 关闭），落盘到 Application Support（每分钟一次）。
+/// 本船历史航迹：包装 `TrackRecorder`（自适应抽稀 15 m / 3 m+30 s、12,000 点上限、MMSI 换船自动分段），
+/// 落盘到 Application Support/track.json（兼容旧版单段数组）。
 @MainActor
 @Observable
 final class TrackLog {
-    struct Pt: Codable, Equatable { var t: Double; var lat: Double; var lon: Double }
-    private(set) var points: [Pt] = []
+    private struct LegacyPt: Codable { var t: Double; var lat: Double; var lon: Double }
+    private(set) var recorder: TrackRecorder
     private(set) var revision = 0
     /// 保留小时数：0 关闭。
-    var hours: Int { didSet { UserDefaults.standard.set(hours, forKey: "trackHours"); trim(); revision += 1; if hours == 0 { points = []; save() } } }
+    var hours: Int {
+        didSet {
+            UserDefaults.standard.set(hours, forKey: "trackHours")
+            recorder.hours = hours
+            recorder.trim(now: Date().timeIntervalSince1970)
+            revision += 1
+            if hours == 0 { save() }
+        }
+    }
     @ObservationIgnored private var lastSave = Date.distantPast
-    private var url: URL { URL.applicationSupportDirectory.appending(path: "track.json") }
+    private static var fileURL: URL { URL.applicationSupportDirectory.appending(path: "track.json") }
+    private var url: URL { Self.fileURL }
+
+    var points: [TrackPoint] { recorder.segments.flatMap { $0 } }
 
     init() {
-        hours = UserDefaults.standard.object(forKey: "trackHours") as? Int ?? 6
-        if let d = try? Data(contentsOf: url), let p = try? JSONDecoder().decode([Pt].self, from: d) { points = p; trim() }
+        let h = UserDefaults.standard.object(forKey: "trackHours") as? Int ?? 6
+        self.hours = h
+        var rec = TrackRecorder(hours: h)
+        let now = Date().timeIntervalSince1970
+        if let d = try? Data(contentsOf: Self.fileURL) {
+            if let decoded = try? JSONDecoder().decode(TrackRecorder.self, from: d) {
+                rec = decoded
+                rec.hours = h
+                rec.trim(now: now)
+            } else if let legacy = try? JSONDecoder().decode([LegacyPt].self, from: d) {
+                rec.loadLegacy(legacy.map { TrackPoint(t: $0.t, lat: $0.lat, lon: $0.lon) }, now: now)
+            }
+        }
+        self.recorder = rec
     }
 
-    /// 每 0.5 s 调用；位置新鲜才记点。
-    func tick(_ snap: OwnShipSnapshot) {
+    /// 每 0.5 s 调用；位置新鲜才交由 `TrackRecorder` 抽稀记点。
+    func tick(_ snap: OwnShipSnapshot, mmsi: Int? = nil) {
         guard hours > 0, let p = snap.position, p.fresh else { return }
         let now = Date().timeIntervalSince1970
-        if let l = points.last, now - l.t < 5 { return }
-        points.append(Pt(t: now, lat: p.value.latitude, lon: p.value.longitude))
-        trim(); revision += 1
-        if Date().timeIntervalSince(lastSave) > 60 { save() }
+        let hdg = snap.heading?.fresh == true ? snap.heading?.value : nil
+        if recorder.append(lat: p.value.latitude, lon: p.value.longitude, headingDeg: hdg, mmsi: mmsi, at: now) {
+            revision += 1
+            if Date().timeIntervalSince(lastSave) > 60 { save() }
+        }
     }
 
-    func clear() { points = []; revision += 1; save() }
-
-    private func trim() {
-        let cut = Date().timeIntervalSince1970 - Double(hours) * 3600
-        if let i = points.firstIndex(where: { $0.t >= cut }), i > 0 { points.removeFirst(i) }
-        else if points.last.map({ $0.t < cut }) == true { points = [] }
+    func clear() {
+        recorder.clear()
+        revision += 1
+        save()
     }
 
     private func save() {
         lastSave = Date()
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let d = try? JSONEncoder().encode(points) { try? d.write(to: url, options: .atomic) }
+        if let d = try? JSONEncoder().encode(recorder) { try? d.write(to: url, options: .atomic) }
     }
 }

@@ -138,4 +138,19 @@ struct BerthingReviewRegressionTests {
         let c = try #require(r.signedDistance(from: Vec2(0.5, -50), in: frame))
         #expect(c.d > 49)
     }
+
+    @Test("凹角折线：角平分线处法线平滑且 KeyPointResult 含垂足点")
+    func concaveCornerAndFootPoint() throws {
+        let frame = BerthingTests.frame
+        let corner = BerthLine(id: "c", name: "c", kind: .side,
+                               points: [BerthingTests.geo(0, 0), BerthingTests.geo(0, 100), BerthingTests.geo(-100, 100)],
+                               waterSide: 1)
+        // 水域在西北象限（x < 0, y < 100），点 (-20, 80) 落在角平分线上
+        let sd = try #require(corner.signedDistance(from: Vec2(-20, 80), in: frame))
+        #expect(sd.d > 19.9)
+        // 角平分法线应同时具有负东分量与正南/北分量（指向 (-1, -1)/sqrt(2)）
+        #expect(sd.normal.e < -0.5 && sd.normal.n < -0.5)
+        let res = try #require(Berthing.evaluate(BerthingTests.input(), line: BerthingTests.line()))
+        #expect(res.points.allSatisfy { $0.footPoint != nil })
+    }
 }

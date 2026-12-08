@@ -31,6 +31,7 @@ struct ContentView: View {
     @State private var chartHint: String?
     @State private var display = DisplayPrefs()
     @State private var ownInfo: OwnShipDisplayInfo?
+    @State private var showQuickOwn = false
 
     private var version: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
@@ -49,7 +50,7 @@ struct ContentView: View {
         .tint(pal.accent(settings.theme))
         .preferredColorScheme(settings.themeChoice == .auto ? nil : (settings.theme == .day ? .light : .dark))
         .onChange(of: systemScheme) { settings.systemDark = systemScheme == .dark }
-        .onAppear { ThemeVeil.shared.apply(mode: settings.theme, level: settings.dimLevel); pushWeather(); settings.systemDark = systemScheme == .dark; MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; controller.display = display; model.setCheckHorizon(display.checkHorizon); controller.onOwnInfo = { ownInfo = $0 }; model.berthLines = { [berths] in berths.lines }; controller.berthStore = berths; controller.routeStore = routes; controller.chartHint = { chartHint = $0 }; controller.chartStore = charts; model.onTick = { [routes, alarm, track] snap in if routes.tick(snap, at: ProcessInfo.processInfo.systemUptime) { alarm.beepOnce() }; track.tick(snap); alarm.rotUpdate(snap) }; controller.trackLog = track; controller.onRegionChange = { [weather] b in weather.viewChanged(south: b.sw.latitude, west: b.sw.longitude, north: b.ne.latitude, east: b.ne.longitude) }; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()) }
+        .onAppear { ThemeVeil.shared.apply(mode: settings.theme, level: settings.dimLevel); pushWeather(); settings.systemDark = systemScheme == .dark; MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(settings.cacheMB) * 1_048_576) { _ in }; controller.model = model; controller.display = display; model.setCheckHorizon(display.checkHorizon); controller.onOwnInfo = { ownInfo = $0 }; model.berthLines = { [berths] in berths.lines }; controller.berthStore = berths; controller.routeStore = routes; controller.chartHint = { chartHint = $0 }; controller.chartStore = charts; model.onTick = { [routes, alarm, track, model] snap in if routes.tick(snap, at: ProcessInfo.processInfo.systemUptime) { alarm.beepOnce() }; track.tick(snap, mmsi: model.currentOwnMMSI); alarm.rotUpdate(snap) }; controller.trackLog = track; controller.onRegionChange = { [weather] b in weather.viewChanged(south: b.sw.latitude, west: b.sw.longitude, north: b.ne.latitude, east: b.ne.longitude) }; controller.onMapTap = { c in berths.draft.append(GeoPoint(lat: c.latitude, lon: c.longitude)) }; sync(); controller.setTileLayers(tiles.resolved()); model.autoConnectRememberedIfIdle() }
         .onChange(of: scenePhase) { handlePhase(scenePhase) }
         .onChange(of: model.link) { UIApplication.shared.isIdleTimerDisabled = model.isLive }
         .onChange(of: charts.revision) { controller.applyCharts() }
@@ -70,6 +71,7 @@ struct ContentView: View {
         .sheet(isPresented: $showCharts) { ChartsView(store: charts, controller: controller) }
         .sheet(isPresented: $showBerths) { BerthView(store: berths, controller: controller, startDraw: { berths.startDrawing() }) }
         .sheet(isPresented: $showSettings) { SettingsView(settings: settings, alarm: alarm, display: display, model: model).presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $showQuickOwn) { OwnShipQuickSheet(model: model) }
     }
 
     /// 前后台（FMEA #7）：进入后台先用 beginBackgroundTask 保持连接一段宽限期；宽限到期才断线，回前台重连。.inactive 不处理。
@@ -118,6 +120,28 @@ struct ContentView: View {
                     Spacer()
                     controls
                 }
+                if let banner = model.boardingBanner {
+                    HStack {
+                        Image(systemName: "ferry.fill").foregroundStyle(.blue)
+                        Text(banner).font(.caption.weight(.semibold))
+                        Spacer()
+                        Button("核对") { showQuickOwn = true }.buttonStyle(.bordered).controlSize(.mini)
+                        Button { model.dismissBoardingBanner() } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
+                    }
+                    .padding(8)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                }
+                if let c = model.ownCandidate {
+                    HStack {
+                        Text("疑似本船：\(c.name ?? "MMSI \(c.mmsi)")" + (c.dims.map { String(format: " (%.0f×%.0f m)", $0.length, $0.beam) } ?? ""))
+                            .font(.caption.weight(.semibold))
+                        Spacer()
+                        Button("确认本船") { model.adoptOwnCandidate() }.buttonStyle(.borderedProminent).controlSize(.mini)
+                        Button("忽略") { model.dismissOwnCandidate() }.buttonStyle(.bordered).controlSize(.mini)
+                    }
+                    .padding(8)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                }
                 Spacer()
                 if berths.drawing { drawBar }
                 if let g = model.backgroundGap {
@@ -133,7 +157,7 @@ struct ContentView: View {
                         .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color.orange, in: RoundedRectangle(cornerRadius: 8))
                 }
                 vectorBar
-                if model.berthMode { BerthGaugeView(model: model, store: berths, settings: settings, alarm: alarm).frame(maxWidth: .infinity, alignment: .leading) }
+                if model.berthMode { BerthGaugeView(model: model, store: berths, settings: settings, alarm: alarm, onOpenOwnShip: { showQuickOwn = true }).frame(maxWidth: .infinity, alignment: .leading) }
                 if let h = chartHint { Text(h).font(.caption).foregroundStyle(.orange).padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8)).frame(maxWidth: .infinity, alignment: .leading) }
                 if showAttribution, let a = attribution { HStack { Spacer(); Text(a).font(.caption2).padding(4).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6)) }.padding(.bottom, 2) }
                 if showDisclaimer && !model.berthMode { disclaimer }   // 靠泊页面板很高，免责声明暂收起（「关于」页仍可查看），避免顶出屏幕
@@ -207,12 +231,17 @@ struct ContentView: View {
 
     private var readout: some View {
         let s = model.snapshot
-        return VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: 3) {
+            Button { showQuickOwn = true } label: {
+                ownCapsule
+            }.buttonStyle(.plain)
             // 过期读数不显示数值（FMEA #1：不得用旧值冒充当前）
             line("HDG", s.heading.flatMap { $0.fresh ? String(format: "%.0f°", $0.value) : nil }, stale: s.heading.map { !$0.fresh } ?? false)
             line("COG", s.velocity.flatMap { $0.fresh ? $0.value.cogTrue.map { String(format: "%.0f°", $0) } : nil }, stale: s.velocity.map { !$0.fresh } ?? false)
             line("SOG", s.velocity.flatMap { $0.fresh ? $0.value.sogKnots.map { Fmt.speed($0, settings.speed) } : nil }, stale: s.velocity.map { !$0.fresh } ?? false)
             if let w = model.stwKnots { line("STW", Fmt.speed(w, settings.speed)) }
+            if let dep = model.bridgeDepthMeters { line("DEP", String(format: "%.1f m", dep)) }
+            if let wnd = model.bridgeWind { line("WND", String(format: "%.0f° %.1f kn", wnd.angleDeg, wnd.speedKnots)) }
             #if DEBUG
             Text(String(format: "%.0f fps", fps)).font(.caption2).foregroundStyle(.secondary)
             #endif
@@ -220,6 +249,26 @@ struct ContentView: View {
         .font(.callout.monospacedDigit())
         .padding(8)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    @ViewBuilder private var ownCapsule: some View {
+        let p = model.profile
+        let name = model.ownStaticInfo?.name
+        let sizeText = p.effectiveDims.map { String(format: "%.0f×%.0fm", $0.length, $0.beam) } ?? (model.isLive ? "等AIS尺寸" : "点填本船")
+        let draftText = p.draught.map { String(format: "%.1fm", $0) }
+        HStack(spacing: 4) {
+            Circle()
+                .fill(p.effectiveDims != nil ? (p.dimsSource == .ais ? Color.green : Color.orange) : Color.secondary)
+                .frame(width: 6, height: 6)
+            Text([name, sizeText, draftText].compactMap { $0 }.joined(separator: " · "))
+                .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+            if let q = model.snapshot.gnssQuality {
+                Text(q).font(.caption2).padding(.horizontal, 4).padding(.vertical, 1)
+                    .background(Color.green.opacity(0.18), in: Capsule())
+            }
+        }
+        .padding(.bottom, 2)
     }
 
     private func line(_ k: String, _ v: String?, stale: Bool = false) -> some View {

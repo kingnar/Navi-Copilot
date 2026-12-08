@@ -7,13 +7,14 @@ struct SettingsView: View {
     @Bindable var alarm: BerthAlarm
     @Bindable var display: DisplayPrefs
     let model: ConnectionModel
-    @AppStorage("ownProfileMode") private var profileMode = ProfileMode.auto.rawValue
+    @AppStorage("ownDimsMode") private var dimsMode = FieldMode.auto.rawValue
+    @State private var showQuickOwn = false
     static func sourceNote(_ s: ProfileSource) -> String {
         switch s {
-        case .ais: "来源：本船 AIS 静态报告（本次连接）。"
-        case .cached: "来源：该 MMSI 上次收到的 AIS 缓存，等待本次报告。"
-        case .manual: "尚未收到 AIS 静态报告，暂用手填值。"
-        case .default: "尚未收到 AIS 静态报告，也没手填过：当前是演示船默认值，不是实船数据！"
+        case .ais: "来源：本船 AIS / $--SSD 静态（本次连接）。"
+        case .cached: "来源：该 MMSI 历史档案秒级恢复，等待本次报告刷新。"
+        case .manual: "当前使用手填备选值（自动数据到达时仍不会覆盖手填底稿）。"
+        case .default: "实船尚未收到 AIS 静态且未填备选：已停用假尺寸（仅演示船用默认 190×32 m）。"
         }
     }
     private func dimRow(_ title: String, _ key: String, _ def: Double) -> some View {
@@ -40,23 +41,26 @@ struct SettingsView: View {
                 Text("只缓存浏览过的瓦片并遵守服务器缓存头；OSM 等禁止离线包的源不会被批量预取。").font(.caption).foregroundStyle(.secondary)
             }
             Section("本船（天线到船体四边的距离，米）") {
-                Picker("取值方式", selection: $profileMode) {
-                    Text("自动（AIS）").tag(ProfileMode.auto.rawValue)
-                    Text("手动").tag(ProfileMode.manual.rawValue)
+                Picker("船长×船宽取值", selection: $dimsMode) {
+                    Text("自动（AIS 优先）").tag(FieldMode.auto.rawValue)
+                    Text("锁定手填").tag(FieldMode.manual.rawValue)
                 }.pickerStyle(.segmented)
-                if profileMode == ProfileMode.manual.rawValue {
+                if dimsMode == FieldMode.manual.rawValue {
                     dimRow("距船首", "dimBow", 120); dimRow("距船尾", "dimStern", 70)
                     dimRow("距左舷", "dimPort", 16); dimRow("距右舷", "dimStbd", 16)
-                    Text("手动模式：只用上面的手填值，不受 AIS 静态报告影响；吃水在「潮汐 → 富余水深」里填。靠泊关键点由此推算，上船前务必改成实船数据。").font(.caption).foregroundStyle(.orange)
                 } else {
                     let p = model.profile, d = p.dims
-                    LabeledContent("船长 × 船宽") { Text(String(format: "%.0f × %.0f m", d.length, d.beam)).monospacedDigit() }
+                    if let eff = p.effectiveDims {
+                        LabeledContent("船长 × 船宽") { Text(String(format: "%.0f × %.0f m", eff.length, eff.beam)).monospacedDigit() }
+                    } else {
+                        LabeledContent("船长 × 船宽") { Text("等待实船静态").foregroundStyle(.orange) }
+                    }
                     LabeledContent("天线距 首 / 尾 / 左 / 右") { Text(String(format: "%.0f / %.0f / %.0f / %.0f m", d.toBow, d.toStern, d.toPort, d.toStarboard)).monospacedDigit() }
                     if let dr = p.draught { LabeledContent("吃水") { Text(String(format: "%.1f m", dr)).monospacedDigit() } }
                     Text(Self.sourceNote(p.dimsSource)).font(.caption).foregroundStyle(p.dimsSource == .ais ? Color.secondary : Color.orange)
                     ForEach(p.issues, id: \.self) { Text($0).font(.caption).foregroundStyle(.orange) }
-                    Text("自动模式：插上插头收到船上 AIS 的静态报告后自动取用，手填值保留不被覆盖；取不到或不对时切到「手动」。").font(.caption).foregroundStyle(.secondary)
                 }
+                Button("打开分项备选、双天线偏移与传感器设置") { showQuickOwn = true }
             }
             Section("数据链路延迟") {
                 DelayRow()
@@ -67,18 +71,32 @@ struct SettingsView: View {
                     ForEach(OwnShipDisplayPrefs.minuteChoices, id: \.self) { Text("\(Int($0)) 分钟").tag($0) }
                 }
                 Toggle("强制直线矢量", isOn: $display.straightVector)
-                Toggle("显示艏向线（固定 2 海里）", isOn: $display.showHeadingLine)
+                Toggle("显示艏向线（直达视口边缘）", isOn: $display.showHeadingLine)
                 Picker("侧艏向线", selection: $display.sideHeadingDeg) {
                     Text("关").tag(0); Text("±3°").tag(3); Text("±5°").tag(5); Text("±10°").tag(10)
                 }
                 Picker("船中横线", selection: $display.beamLineMode) {
                     Text("自动（助泊开）").tag("auto"); Text("开").tag("on"); Text("关").tag("off")
                 }
+                Picker("首中尾矢量样式", selection: $display.bodyVectorStyle) {
+                    Text("正交分量（靠泊推荐）").tag(BodyVectorStyle.orthogonalComponents)
+                    Text("弯曲预测弧").tag(BodyVectorStyle.curvedPaths)
+                }
+                Picker("历史航迹样式", selection: $display.trackStyle) {
+                    ForEach(TrackStyle.allCases) { Text($0.title).tag($0) }
+                }
                 Toggle("时间刻度", isOn: $display.showTicks)
+                Toggle("预测船体轮廓（最多 4 艘）", isOn: $display.showPredOutlines)
+                if display.showPredOutlines {
+                    Picker("预测轮廓时长", selection: $display.predHorizonSeconds) {
+                        Text("1 分钟").tag(60.0); Text("2 分钟").tag(120.0); Text("3 分钟").tag(180.0); Text("6 分钟").tag(360.0)
+                    }
+                }
+                Toggle("海图帧间平滑外推（≤ 2.5 s）", isOn: $display.smoothExtrapolate)
                 Picker("预测校核时长", selection: $display.checkHorizon) {
                     Text("15 秒").tag(15.0); Text("30 秒").tag(30.0); Text("60 秒").tag(60.0)
                 }
-                Text("航迹矢量与艏向线从船中（有尺寸与艏向时）画出，线长 = 所选分钟数的航程，严格与速度成正比。|ROT| ≥ 2°/分钟且 ROT 时龄 ≤ 15 秒时矢量按 ROT 弯曲（实线最多转 90°，其后淡点至 135°），否则画直线。助泊模式有旋转趋势时，船首 / 船中 / 船尾各画一条预测弧线（每秒刷新）。阈值与比例均未经实录标定。").font(.caption).foregroundStyle(.secondary)
+                Text("艏向线以恒定实线延伸至视口边缘；对地航迹矢量按 ROT（τ=3 s 平滑）弯曲并随矢量时间缩放。助泊模式默认显示船首/船中/船尾正交速度分量矢量（含平行横移与纵向前进/后退）。海图平滑外推不影响靠泊仪表数字与碰撞告警。").font(.caption).foregroundStyle(.secondary)
             }
             Section("靠泊告警") {
                 Toggle("危险级声音", isOn: $alarm.enabled)
@@ -94,6 +112,7 @@ struct SettingsView: View {
                 Toggle("跟随本船", isOn: $settings.follow)
             }
         }
+        .sheet(isPresented: $showQuickOwn) { OwnShipQuickSheet(model: model) }
     }
 
     private func applyCache(_ mb: Int) { MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(mb) * 1_048_576) { _ in } }

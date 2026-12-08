@@ -14,15 +14,25 @@ public enum Origin: String, Sendable, CaseIterable {
 public enum Quantity: String, Sendable, CaseIterable { case position, velocity, heading, rot }
 
 public struct FusionConfig: Sendable {
-    /// HDT/THS 默认不用（陀螺积分、需初始化；开启时应与 VDO 艏向持续比对）。
-    public var useNMEAHeading = false
+    /// 默认启用 PPU / 终端高频真艏向（HDT / THS / 含磁差 HDG），优于 0.1–0.5 Hz 整度 VDO。
+    public var useNMEAHeading = true
     /// 指定某量的唯一来源（nil = 自动）。
     public var pinned: [Quantity: Origin] = [:]
+    /// 屏蔽船载 AIS（VDO）发出的坏艏向或坏 ROT（例如船上陀螺故障卡死 0°）。
+    public var ignoreOwnAISHeading = false
+    public var ignoreOwnAISROT = false
+    /// PPU 航向传感器安装偏置（-180°...+180°），仅叠加到 `.nmeaHeading`。
+    public var nmeaHeadingOffsetDeg = 0.0
+    /// 强制使用派生计算（位置 OLS 速度 / 艏向卡尔曼 ROT）。
+    public var preferDerivedVelocity = false
+    public var preferDerivedROT = false
     public var kalman = HeadingKalman.Config()
     /// 每个数据源的固定链路延迟（秒，默认 0）：观测时刻 = 到达时刻 − 延迟（FMEA #6）。键为 `ingest` 的 source 名。
     public var sourceDelay: [String: Double] = [:]
     /// VDO 秒戳估时龄的上限（秒）；超过视为无法判断而不修正（秒戳只有 0–59，回绕不可分辨）。
     public var maxStampAge = 30.0
+    /// 速度矢量低通平滑时间常数（秒，≤ 0 关闭）。
+    public var velocitySmoothingTau = 1.5
     public init() {}
 }
 
@@ -55,6 +65,11 @@ public struct OwnShipSnapshot: Sendable, Equatable {
     /// 滤波后的转首率；来源为 Kalman 的估计，origin 取决于输入。
     public var rot: Reading<ROTStatus>?
     public var rotSigmaDegPerMin: Double?
+    /// 最新 GNSS 定位质量（如 `"RTK 固定"` / `"差分"` / `"单点"`）。
+    public var gnssQuality: String?
+    /// 最新新鲜 GNSS 与 AIS VDO 位置（供双天线体轴偏移实时估计）。
+    public var latestGNSSPosition: Position?
+    public var latestAISPosition: Position?
     public init() {}
 }
 
@@ -81,6 +96,10 @@ public struct OwnShipFusion: Sendable {
     private var kalman: HeadingKalman
     private var kalmanOrigin: Origin?
     private var kalmanSource = ""
+    private var velocityFilters: [Origin: VelocityFilter] = [:]
+    private var posOLS = PositionVelocityOLS()
+    private var lastMagVariation: Double?
+    private var lastGNSSQuality: String?
     public private(set) var rejectedInvalid = 0
 
     public init(config: FusionConfig = .init()) {
@@ -95,22 +114,42 @@ public struct OwnShipFusion: Sendable {
         switch d {
         case .gga(let g):
             guard g.valid, let la = g.latitude, let lo = g.longitude else { rejectedInvalid += 1; return }
+            lastGNSSQuality = g.qualityText
             put(&positions, .gnss, Position(latitude: la, longitude: lo), t, source)
+            posOLS.add(lat: la, lon: lo, at: t)
+        case .gns(let g):
+            guard g.valid, let la = g.latitude, let lo = g.longitude else { rejectedInvalid += 1; return }
+            lastGNSSQuality = g.qualityText
+            put(&positions, .gnss, Position(latitude: la, longitude: lo), t, source)
+            posOLS.add(lat: la, lon: lo, at: t)
+        case .gll(let g):
+            guard g.valid, let la = g.latitude, let lo = g.longitude else { rejectedInvalid += 1; return }
+            put(&positions, .gnss, Position(latitude: la, longitude: lo), t, source)
+            posOLS.add(lat: la, lon: lo, at: t)
         case .rmc(let r):
             guard r.valid, let la = r.latitude, let lo = r.longitude else { rejectedInvalid += 1; return }
+            if let mv = r.magneticVariation { lastMagVariation = mv }
             put(&positions, .gnss, Position(latitude: la, longitude: lo), t, source)
-            put(&velocities, .gnss, Velocity(sogKnots: r.sogKnots, cogTrue: r.cogTrue), t, source)
+            posOLS.add(lat: la, lon: lo, at: t)
+            putFilteredVelocity(origin: .gnss, sogKnots: r.sogKnots, cogTrue: r.cogTrue, t: t, source: source)
         case .vtg(let v):
             guard v.valid else { rejectedInvalid += 1; return }
-            put(&velocities, .gnss, Velocity(sogKnots: v.sogKnots, cogTrue: v.cogTrue), t, source)
+            putFilteredVelocity(origin: .gnss, sogKnots: v.sogKnots, cogTrue: v.cogTrue, t: t, source: source)
         case .hdt(let h):
             guard let hd = h.headingTrue else { rejectedInvalid += 1; return }
             ingestHeading(hd, .nmeaHeading, source, t)
         case .ths(let h):
             guard h.valid, let hd = h.headingTrue else { rejectedInvalid += 1; return }
             ingestHeading(hd, .nmeaHeading, source, t)
-        case .vhw: break    // 对水速度只显示
-        case .gst: break    // 精度统计只供界面显示，不进融合
+        case .hdg(let h):
+            if let mv = h.variation { lastMagVariation = mv }
+            guard let hd = h.headingTrue(fallbackVariation: lastMagVariation) else { rejectedInvalid += 1; return }
+            ingestHeading(hd, .nmeaHeading, source, t)
+        case .hdm(let h):
+            guard let hd = h.headingTrue(variation: lastMagVariation) else { rejectedInvalid += 1; return }
+            ingestHeading(hd, .nmeaHeading, source, t)
+        case .vhw, .gst, .ssd, .vsd, .dpt, .dbt, .mwv, .rsa:
+            break    // 静态 / 精度 / 船桥辅助传感器由上层单独分流
         case .rot(let r):
             guard r.valid, let v = r.degPerMin else { rejectedInvalid += 1; return }
             put(&rots, .terminalROT, .degPerMin(v), t, source)
@@ -129,9 +168,10 @@ public struct OwnShipFusion: Sendable {
             put(&positions, .ownAIS, Position(latitude: la, longitude: lo), t, source)
         } else { rejectedInvalid += 1 }
         if p.sogKnots != nil || p.cog != nil {
-            put(&velocities, .ownAIS, Velocity(sogKnots: p.sogKnots, cogTrue: p.cog), t, source)
+            putFilteredVelocity(origin: .ownAIS, sogKnots: p.sogKnots, cogTrue: p.cog, t: t, source: source)
         }
-        if let h = p.heading { ingestHeading(Double(h), .ownAIS, source, t) }
+        if let h = p.heading, !config.ignoreOwnAISHeading { ingestHeading(Double(h), .ownAIS, source, t) }
+        guard !config.ignoreOwnAISROT else { rots[.ownAIS] = nil; return }
         switch p.rotState {
         case .normal:
             if let r = p.rotDegPerMin {
@@ -150,7 +190,22 @@ public struct OwnShipFusion: Sendable {
     public func snapshot(at now: Double) -> OwnShipSnapshot {
         var s = OwnShipSnapshot()
         s.position = pick(positions, .position, now)
-        s.velocity = pick(velocities, .velocity, now)
+        if s.position?.origin == .gnss { s.gnssQuality = lastGNSSQuality }
+        if let gp = positions[.gnss], now - gp.t <= Freshness.threshold(isVDO: false, medianInterval: gp.median) {
+            s.latestGNSSPosition = gp.value
+        }
+        if let ap = positions[.ownAIS], now - ap.t <= Freshness.threshold(isVDO: true, medianInterval: ap.median) {
+            s.latestAISPosition = ap.value
+        }
+
+        if !config.preferDerivedVelocity, let v = pick(velocities, .velocity, now), v.fresh {
+            s.velocity = v
+        } else if let gp = s.position, gp.origin == .gnss, gp.fresh, let ols = posOLS.estimate(at: now) {
+            s.velocity = Reading(value: Velocity(sogKnots: ols.sogKnots, cogTrue: ols.cogTrue),
+                                 origin: .gnss, source: "\(gp.source)(OLS)", ageSeconds: gp.ageSeconds, fresh: true)
+        } else if !config.preferDerivedVelocity {
+            s.velocity = pick(velocities, .velocity, now)
+        }
 
         if let hOrigin = kalmanOrigin, kalman.initialized, let tr = headings[hOrigin] {
             let age = now - tr.t
@@ -158,11 +213,11 @@ public struct OwnShipFusion: Sendable {
             s.heading = Reading(value: kalman.headingExtrapolated(to: fresh ? now : tr.t), origin: hOrigin, source: tr.source,
                                 ageSeconds: age, fresh: fresh)
         }
-        // ROT：优先终端 ROT 语句；VDO 的 ±127 / 无值时不给定量；都没有则用滤波估计（仅当艏向新鲜）。
-        if let r = pick(rots, .rot, now), r.fresh, case .degPerMin = r.value {
+        // ROT：优先终端 ROT 语句（除非要求强制派生）；VDO 的 ±127 / 无值时不给定量；都没有则用滤波估计（仅当艏向新鲜）。
+        if !config.preferDerivedROT, let r = pick(rots, .rot, now), r.fresh, case .degPerMin = r.value {
             s.rot = r
             s.rotSigmaDegPerMin = kalman.initialized ? kalman.rateSigmaDegPerMin : nil
-        } else if let r = pick(rots, .rot, now), r.fresh, case .fastTurn = r.value {
+        } else if !config.preferDerivedROT, let r = pick(rots, .rot, now), r.fresh, case .fastTurn = r.value {
             s.rot = r
         } else if let h = s.heading, h.fresh, kalman.initialized {
             s.rot = Reading(value: .degPerMin(kalman.rateDegPerMin), origin: h.origin, source: h.source,
@@ -214,20 +269,33 @@ public struct OwnShipFusion: Sendable {
         return age <= limit ? age : 0
     }
 
-    private var allowedHeadingOrigins: [Origin] { config.useNMEAHeading ? [.nmeaHeading, .ownAIS] : [.ownAIS] }
+    private var allowedHeadingOrigins: [Origin] {
+        var list: [Origin] = []
+        if config.useNMEAHeading { list.append(.nmeaHeading) }
+        if !config.ignoreOwnAISHeading { list.append(.ownAIS) }
+        return list
+    }
 
     private mutating func ingestHeading(_ h: Double, _ o: Origin, _ source: String, _ t: Double) {
         if let last = headings[o]?.t, t < last { return }      // 乱序旧数据不得覆盖较新观测
-        put(&headings, o, h, t, source)          // 先记录，供源间比对；是否进融合由下面的白名单决定
+        let adjusted: Double
+        if o == .nmeaHeading {
+            var v = (h + config.nmeaHeadingOffsetDeg).truncatingRemainder(dividingBy: 360)
+            if v < 0 { v += 360 }
+            adjusted = v
+        } else {
+            adjusted = h
+        }
+        put(&headings, o, adjusted, t, source)          // 先记录，供源间比对；是否进融合由下面的白名单决定
         guard allowedHeadingOrigins.contains(o) || config.pinned[.heading] == o else { return }
         // 滤波器跟随当前选中的艏向来源；来源切换时重置。
         let chosen = chooseHeadingOrigin(at: t)
         if chosen != kalmanOrigin { kalman = HeadingKalman(config: config.kalman); kalmanOrigin = chosen }
-        if chosen == o { kalman.updateHeading(h, at: t) }
+        if chosen == o { kalman.updateHeading(adjusted, at: t) }
     }
 
     private func chooseHeadingOrigin(at t: Double) -> Origin? {
-        let order: [Origin] = config.pinned[.heading].map { [$0] } ?? (config.useNMEAHeading ? [.nmeaHeading, .ownAIS] : [.ownAIS])
+        let order: [Origin] = config.pinned[.heading].map { [$0] } ?? allowedHeadingOrigins
         for o in order {
             if let tr = headings[o], t - tr.t <= Freshness.threshold(isVDO: o.isVDO, medianInterval: tr.median) { return o }
         }
@@ -238,9 +306,17 @@ public struct OwnShipFusion: Sendable {
         if let p = config.pinned[q] { return [p] }
         switch q {
         case .position, .velocity: return [.gnss, .ownAIS]
-        case .heading: return config.useNMEAHeading ? [.nmeaHeading, .ownAIS] : [.ownAIS]
-        case .rot: return [.terminalROT, .ownAIS]
+        case .heading: return allowedHeadingOrigins
+        case .rot: return config.ignoreOwnAISROT ? [.terminalROT] : [.terminalROT, .ownAIS]
         }
+    }
+
+    private mutating func putFilteredVelocity(origin: Origin, sogKnots: Double?, cogTrue: Double?, t: Double, source: String) {
+        var vf = velocityFilters[origin] ?? VelocityFilter(tauSeconds: config.velocitySmoothingTau)
+        vf.tauSeconds = config.velocitySmoothingTau
+        let res = vf.update(sogKnots: sogKnots, cogDeg: cogTrue, at: t)
+        velocityFilters[origin] = vf
+        put(&velocities, origin, Velocity(sogKnots: res.sogKnots, cogTrue: res.cogDeg), t, source)
     }
 
     private func put<V>(_ dict: inout [Origin: Track<V>], _ o: Origin, _ v: V, _ t: Double, _ source: String) {

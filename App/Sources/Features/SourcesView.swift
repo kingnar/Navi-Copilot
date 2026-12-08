@@ -3,13 +3,41 @@ import NaviCore
 
 struct SourcesView: View {
     @Bindable var model: ConnectionModel
+    @AppStorage("allowActiveAISQuery") private var allowQuery = true
+    @State private var showQuickSheet = false
 
     var body: some View {
         NavigationStack {
             List {
                 Section("连接") {
-                    Menu("设备预设") {
-                        ForEach(DevicePresets.all) { p in
+                    Button {
+                        model.autoScanPlugs(autoConnectBest: true)
+                    } label: {
+                        HStack {
+                            Label(model.scanning ? "正在扫描局域网引航插头…" : "一键自动扫描并连接插头", systemImage: "dot.radiowaves.left.and.right")
+                            Spacer()
+                            if model.scanning { ProgressView() }
+                        }
+                    }.disabled(model.scanning)
+
+                    if let msg = model.scanMessage {
+                        Text(msg).font(.caption).foregroundStyle(model.discoveredPlugs.isEmpty ? .orange : .secondary)
+                    }
+                    ForEach(model.discoveredPlugs) { plug in
+                        Button {
+                            model.connect(to: plug)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(plug.name)（\(plug.transport.rawValue.uppercased()) \(plug.host ?? "*"):\(plug.port)）")
+                                    .font(.callout)
+                                Text(plug.capabilities.map(\.rawValue).sorted().joined(separator: " · "))
+                                    .font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+
+                    Menu("设备预设（\(DevicePresets.all.count) 款）") {
+                        ForEach(DevicePresets.recommended(forLocalIPv4: DevicePresets.localWiFiIPv4())) { p in
                             Button("\(p.name)（\(p.transport.rawValue.uppercased())）") { model.applyPreset(p) }
                         }
                     }
@@ -27,6 +55,7 @@ struct SourcesView: View {
                         Button("演示 +200 船") { model.startDemo(targets: 200) }.buttonStyle(.bordered)
                         Button("断开") { model.disconnect() }.buttonStyle(.bordered)
                     }
+                    Toggle("建连自动发送 AIS 静态查询（$ECAIQ）", isOn: $allowQuery)
                     LabeledContent("状态", value: statusText)
                     if model.link == .localNetworkDenied {
                         Text("本地网络权限被拒绝：请到 设置 → 隐私与安全性 → 本地网络，打开本 App。")
@@ -65,6 +94,7 @@ struct SourcesView: View {
                 }
             }
             .navigationTitle("数据源")
+            .sheet(isPresented: $showQuickSheet) { OwnShipQuickSheet(model: model) }
         }
     }
 
@@ -206,9 +236,9 @@ private struct OwnDataChecklist: View {
     private func stat(_ src: ProfileSource, _ value: String, hasLive: Bool) -> State {
         switch src {
         case .ais: return .ok("自动 · AIS · \(value)")
-        case .cached: return .warn("缓存 · \(value)（等待本次报告）")
-        case .manual: return modeRaw == ProfileMode.manual.rawValue ? .manual("手动 · \(value)") : .warn("手填值 · \(value)（未收到 AIS 静态）")
-        case .default: return model.isLive ? .waiting("等待 AIS 静态报告 · 暂用演示值 \(value)") : .waiting("未连接 · 演示值 \(value)")
+        case .cached: return .warn("MMSI 档案 · \(value)（等待本次更新）")
+        case .manual: return .manual("手填备选 · \(value)")
+        case .default: return model.isLive ? .waiting("等待 AIS 静态（已发查询）· 暂未套用假尺寸") : .waiting("未连接 · 无实船尺寸")
         }
     }
 
@@ -220,16 +250,18 @@ private struct OwnDataChecklist: View {
         Group {
             Text("本船数据获取（默认全自动）").font(.subheadline.bold())
             line("位置", dynamic(s.position, none: "无数据"))
+            if let q = s.gnssQuality { line("定位质量", .ok(q)) }
             line("航速 / 航向", dynamic(s.velocity, none: "无数据"))
             line("艏向", dynamic(s.heading, none: "无数据"))
             line("转首率 ROT", dynamic(s.rot, none: "无（靠泊降级为单一横移速度）"))
-            line("船名 / MMSI", o.map { .ok("自动 · " + [$0.name, "MMSI \($0.mmsi)"].compactMap { $0 }.joined(separator: " · ")) }
-                 ?? (model.isLive ? .waiting("等待 AIS 静态报告（类型 5 / 24，约 6 分钟一次）") : .missing("未连接")))
-            line("船长 × 船宽", stat(p.dimsSource, String(format: "%.0f × %.0f m", d.length, d.beam), hasLive: o != nil))
-            line("天线位置（距首 / 尾 / 左 / 右）", stat(p.dimsSource, String(format: "%.0f / %.0f / %.0f / %.0f m", d.toBow, d.toStern, d.toPort, d.toStarboard), hasLive: o != nil))
+            line("船名 / MMSI", o.map { .ok("自动 · " + [$0.name, $0.mmsi > 0 ? "MMSI \($0.mmsi)" : nil].compactMap { $0 }.joined(separator: " · ")) }
+                 ?? (model.isLive ? .waiting("等待 AIS 静态（已发送 $ECAIQ 查询）") : .missing("未连接")))
+            line("船长 × 船宽", p.effectiveDims.map { stat(p.dimsSource, String(format: "%.0f × %.0f m", $0.length, $0.beam), hasLive: o != nil) }
+                 ?? .waiting("等待实船尺寸（已安全拦截 190m 演示值）"))
+            line("天线位置（距首 / 尾 / 左 / 右）", stat(p.antennaSource, String(format: "%.0f / %.0f / %.0f / %.0f m", d.toBow, d.toStern, d.toPort, d.toStarboard), hasLive: o != nil))
             line("吃水", p.draught.map { stat(p.draughtSource, String(format: "%.1f m", $0), hasLive: o != nil) } ?? .waiting("AIS 未录入吃水，请手填"))
             ForEach(p.issues, id: \.self) { Text("⚠︎ \($0)").font(.caption).foregroundStyle(.orange) }
-            Text("尺寸来自船上 AIS 自己的 GNSS 天线（A/B/C/D）；吃水为船员手录，可能过期，请与引航卡核对。自动取不到或不对时，在 设置 → 本船 切到「手动」。")
+            Text("TCP 建连自动请求 $ECAIQ,SSD/VSD 并结合 MMSI 档案库秒级恢复尺寸；手填仅作分项备选，不被自动数据覆盖。")
                 .font(.caption2).foregroundStyle(.secondary)
         }
     }
