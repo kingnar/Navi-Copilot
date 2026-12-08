@@ -58,6 +58,10 @@ enum S52Symbols {
     static func properties(for f: S57Feature, depthAreas: [S57Hazard.DepthArea]) -> [String: Any] {
         guard let lookup, let m = lookup.match(acronym: f.acronym, attrs: f.attrs) else { return [:] }
         var x: [String: Any] = [:]
+        // 要素文字（名称等）：只写进有符号或有条件符号的点要素
+        if let t = m.text?.render(f.attrs) { x["lbl"] = t }
+        // 水下危险物的水深值（SNDFRM02）：有 VALSOU 的障碍物 / 礁石 / 沉船
+        if ["OBSTRN", "UWTROC", "WRECKS"].contains(f.acronym), let v = S57Hazard.double(f.attrs["VALSOU"]) { x["vlbl"] = S57GeoJSON.soundingLabel(v) }
         if m.csp == "LIGHTS06" || m.csp == "LIGHTS05" {   // OpenCPN 的 LIGHTS05 直接转调 LIGHTS06
             let r = S57Light.evaluate(attrs: f.attrs)
             if let sec = r.sector {

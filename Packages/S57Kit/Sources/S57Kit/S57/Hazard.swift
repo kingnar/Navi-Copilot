@@ -16,10 +16,10 @@ public enum S57Hazard {
         public let isolatedCandidate: Bool
     }
 
-    static func double(_ a: S57Attr?) -> Double? {
+    public static func double(_ a: S57Attr?) -> Double? {
         switch a { case .double(let d)?: return d; case .int(let i)?: return Double(i); default: return nil }
     }
-    static func int(_ a: S57Attr?) -> Int? {
+    public static func int(_ a: S57Attr?) -> Int? {
         switch a { case .int(let i)?: return i; case .double(let d)?: return Int(d); case .list(let l)?: return l.first; default: return nil }
     }
 

@@ -19,8 +19,26 @@ public struct S52PointLookup: Sendable {
         public let rotationAttr: String?   // `SY(名,ORIENT)` 里的属性名
         public let rotationDeg: Double?    // `SY(名,90)` 里的固定角度
         public let csp: String?
+        public let text: TextRule?          // `TE(...)` / `TX(...)`：要素文字（名称、流速等）
         public let displayCategory: String
         public let viewingGroup: String
+    }
+
+    /// 要素文字规则：`TE('%s','OBJNAM',...)` 的格式串与属性，或 `TX(OBJNAM,...)` 的裸属性；`group` 为 S-52 文字组（21 = 名称等）。
+    public struct TextRule: Equatable, Sendable {
+        public let format: String
+        public let attribute: String
+        public let group: Int?
+        /// 按规则格式化属性值；属性缺失或为空返回 nil。仅支持 `%s` 与 `%.1lf` 一类浮点格式。
+        public func render(_ attrs: [String: S57Attr]) -> String? {
+            guard let v = attrs[attribute] else { return nil }
+            switch v {
+            case .string(let t): return t.isEmpty ? nil : format.replacingOccurrences(of: "%s", with: t)
+            case .int(let i): return format.contains("%s") ? format.replacingOccurrences(of: "%s", with: String(i)) : String(format: format.replacingOccurrences(of: "lf", with: "f"), Double(i))
+            case .double(let d): return format.contains("%s") ? format.replacingOccurrences(of: "%s", with: String(d)) : String(format: format.replacingOccurrences(of: "lf", with: "f"), d)
+            case .list: return nil
+            }
+        }
     }
 
     private let tables: [String: [String: [Entry]]]
@@ -60,7 +78,28 @@ public struct S52PointLookup: Sendable {
         let sy = call("SY")
         var rotAttr: String?, rotDeg: Double?
         if let sy, sy.count > 1 { if let d = Double(sy[1]) { rotDeg = d } else { rotAttr = sy[1] } }
-        return Match(symbol: sy?.first, rotationAttr: rotAttr, rotationDeg: rotDeg, csp: call("CS")?.first,
+        var text: TextRule?
+        if let te = splitArgs(e.i, "TE"), te.count >= 2 {
+            text = TextRule(format: unquote(te[0]), attribute: unquote(te[1]), group: te.count > 9 ? Int(te[9]) : nil)
+        } else if let tx = splitArgs(e.i, "TX"), let a = tx.first {
+            text = TextRule(format: "%s", attribute: unquote(a), group: tx.count > 8 ? Int(tx[8]) : nil)
+        }
+        return Match(symbol: sy?.first, rotationAttr: rotAttr, rotationDeg: rotDeg, csp: call("CS")?.first, text: text,
                      displayCategory: e.c, viewingGroup: e.g)
+    }
+
+    static func unquote(_ s: String) -> String { s.trimmingCharacters(in: CharacterSet(charactersIn: "'")) }
+
+    /// 取 `TAG(a,b,...)` 的参数，尊重单引号（格式串里可能含逗号）。
+    static func splitArgs(_ instr: String, _ tag: String) -> [String]? {
+        guard let r = instr.range(of: tag + "(") else { return nil }
+        var out: [String] = [], cur = "", quoted = false
+        for ch in instr[r.upperBound...] {
+            if ch == "'" { quoted.toggle(); cur.append(ch) }
+            else if ch == ")" && !quoted { out.append(cur.trimmingCharacters(in: .whitespaces)); return out }
+            else if ch == "," && !quoted { out.append(cur.trimmingCharacters(in: .whitespaces)); cur = "" }
+            else { cur.append(ch) }
+        }
+        return nil
     }
 }

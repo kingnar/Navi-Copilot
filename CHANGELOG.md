@@ -26,6 +26,10 @@
 - **灯符号与扇形灯弧（P3c）**：新增 `S57Light`（S57Kit），转述 OpenCPN 的 `LIGHTS06`（`LIGHTS05` 直接转调）：按 COLOUR / CATLIT 选闪光符号 LIGHTS11（红）/ 12（绿）/ 13（白·黄·橙）/ LITDEF11、航空灯 LIGHTS82、LIGHTS81；非扇形与全向灯统一画闪光符号并旋转 135°（与 IHO 一致，不取 OpenCPN 对 VALNMR ≥ 10 画圆弧的做法；方向灯 / 莫尔灯也画闪光符号而不画问号，偏离 OpenCPN）。扇形灯（SECTR1/2 张角 ≥ 1° 且 ≠ 360°）按 LITRD / LITGN / LITYW / CHMGD 画弧加两条虚线腿线，弧半径按 VALNMR 分 10 / 15 / 20 mm、腿线 25 mm，起点方位 = SECTR1 + 180°；LITVIS 为 3 / 7 / 8 时改画细黑弧。弧图经 MapLibre `didFailToLoadImage` 按名字即时绘制，主题切换时清除重画。调色板新增 LITRD / LITGN / LITYW / CHMGD / OUTLW。`cacheVersion` 8 → 10，S57Kit 测试 55 → 59。
 - 未做：模拟器旧金山湾视口内没有扇形灯，扇形弧只由单测与图名绘制路径覆盖，**未目视**；多个灯同位置时的扇区叠放半径扩展、灯质文字的 IHO 简写规则、SNDFRM 水深文字、QUAPNT01、线 / 面危险物线型、点要素文字仍待做。
 
+### Added（P3d 文字）
+- **点要素名称与水下危险物水深值（P3d）**：`S52PointLookup.Match.text`（`TextRule`）解析查找指令里的 `TE('格式','属性',…)` / `TX(属性,…)`，按格式渲染 OBJNAM 等属性（`%s`、`%4.1lf` 一类）；浮标、灯、立标等名称以及障碍物 / 礁石 / 沉船的 VALSOU 数值（按 SNDFRM04 的位数规则，深度 ≤ 安全水深用 SNDG2、否则 SNDG1）作为新增文字层显示，孤立危险物不另写水深值。`cacheVersion` 10 → 11，S57Kit 测试 59 → 61。
+- **未做 QUAPNT01 低精度圈**：QUAPOS 是空间记录（节点 / 边）上的属性，当前解析只合并要素记录的属性，须先在 `S57Cell` 读 VRID 的 ATTV 并随几何传到要素，另立一步。文字标注当前为统一右侧偏移、未按 S-52 文字组与显示类别过滤。
+
 ### Added
 - **M_COVR 数据覆盖（P1b-2）**：新增 `S57Coverage`（`CATCOV=1` 有数据面、`CATCOV=2` 无数据洞，射线法判点）；`ChartInfo` 记录覆盖范围，`cacheVersion` 4 → 5（旧图幅启动时自动用已保存的基础图幅与更新重建）；净空计算（UKC）门禁的 `activeChartDatumNote` 与图幅提示改按 M_COVR 判定本船 / 地图中心所在图幅，不再把外包框内的无数据区当成有图。
 - **海图更新文件导入与应用（P1b-1）**：导入 ZIP / 单文件里的 `.001+` 现在会保存到本地并应用（`ChartStore` 用 `S57Cell.applyAll` 按序号依次应用，遇到第一个失败即停）；支持只含更新文件的包并入已有图幅；失败或缺失的更新记入 `unappliedUpdates` 与 `updateNote`，图幅仍可用但继续被净空计算（UKC）门禁拦截；无新进展的更新包不会改动原图幅。DEBUG 新增启动参数 `-debugImportCharts "a.zip;b.001"` 供模拟器验收。

@@ -129,6 +129,25 @@ final class S57MapLayer {
                 iso.iconIgnoresPlacement = NSExpression(forConstantValue: true)
                 add(iso)
 
+                // 点要素名称（TE / TX 的 OBJNAM 等）与水下危险物的水深值
+                let ptext = MLNSymbolStyleLayer(identifier: "\(sid)-ptext", source: src)
+                ptext.minimumZoomLevel = 12
+                ptext.text = NSExpression(forKeyPath: "lbl")
+                ptext.textFontSize = NSExpression(forConstantValue: 10.5)
+                ptext.textAnchor = NSExpression(forConstantValue: "left")
+                ptext.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 1.1, dy: 0)))
+                ptext.textAllowsOverlap = NSExpression(forConstantValue: false)
+                ptext.predicate = NSPredicate(format: "lbl != nil")
+                add(ptext)
+                let vtext = MLNSymbolStyleLayer(identifier: "\(sid)-vtext", source: src)
+                vtext.minimumZoomLevel = 11
+                vtext.text = NSExpression(forKeyPath: "vlbl")
+                vtext.textFontSize = NSExpression(forConstantValue: 10.5)
+                vtext.textAnchor = NSExpression(forConstantValue: "top-left")
+                vtext.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0.7, dy: 0.5)))
+                vtext.textAllowsOverlap = NSExpression(forConstantValue: false)
+                add(vtext)
+
                 let aton = MLNCircleStyleLayer(identifier: "\(sid)-aton", source: src)
                 aton.minimumZoomLevel = 10
                 aton.circleRadius = NSExpression(forConstantValue: 4.5)
@@ -231,6 +250,17 @@ final class S57MapLayer {
                 sy.predicate = NSPredicate(format: "sym != nil AND NOT (\(isoCond))")
                 // 沉船有 VALSOU 时：浅于安全等深线用 DANGER51，否则 DANGER52（OpenCPN WRECKS02 的取法）
                 sy.iconImageName = NSExpression(format: "TERNARY(symS != nil AND VALSOU != nil AND VALSOU < %f, symS, sym)", sd)
+            }
+            for n in ["ptext", "vtext"] {
+                guard let t = style.layer(withIdentifier: "\(sid)-\(n)") as? MLNSymbolStyleLayer else { continue }
+                t.textFontNames = NSExpression(forConstantValue: [fontName])
+                t.textHaloColor = NSExpression(forConstantValue: pal("DEPDW").withAlphaComponent(0.85)); t.textHaloWidth = NSExpression(forConstantValue: 1.2)
+                if n == "ptext" { t.textColor = NSExpression(forConstantValue: pal("CHBLK")) }
+                else {
+                    // 孤立危险物不再另写水深值；深度 ≤ 安全水深用 SNDG2，否则 SNDG1（同 SNDFRM04 的取色）
+                    t.predicate = NSPredicate(format: "vlbl != nil AND NOT (\(isoCond))")
+                    t.textColor = NSExpression(format: "TERNARY(VALSOU <= %f, %@, %@)", sd, pal("SNDG2"), pal("SNDG1"))
+                }
             }
             (style.layer(withIdentifier: "\(sid)-iso") as? MLNSymbolStyleLayer)?.predicate = NSPredicate(format: isoCond)
             if let at = style.layer(withIdentifier: "\(sid)-aton") as? MLNCircleStyleLayer {

@@ -40,6 +40,21 @@ import Foundation
         let has = try lookup().match(acronym: "BOYLAT", attrs: ["DRVAL1": .double(1)])
         #expect(has?.symbol == "BOYDEF")
     }
+    @Test func 要素文字规则() throws {
+        let m = try lookup().match(acronym: "BOYLAT", attrs: ["BOYSHP": .int(2), "COLOUR": .list([3, 4, 3])])
+        #expect(m?.text == .init(format: "%s", attribute: "OBJNAM", group: 21))
+        #expect(m?.text?.render(["OBJNAM": .string("No 3")]) == "No 3")
+        #expect(m?.text?.render([:]) == nil)
+        #expect(m?.text?.render(["OBJNAM": .string("")]) == nil)
+        let bn = S52PointLookup.TextRule(format: "bn %s", attribute: "OBJNAM", group: 21)
+        #expect(bn.render(["OBJNAM": .string("7")]) == "bn 7")
+        let kn = S52PointLookup.TextRule(format: "%4.1lf kn", attribute: "CURVEL", group: 31)
+        #expect(kn.render(["CURVEL": .double(2.34)]) == " 2.3 kn")
+    }
+    @Test func 参数切分尊重引号() {
+        #expect(S52PointLookup.splitArgs("SY(X);TE('a, b','OBJNAM',2)", "TE") == ["'a, b'", "'OBJNAM'", "2"])
+        #expect(S52PointLookup.splitArgs("SY(X)", "TE") == nil)
+    }
     @Test func 未知物标无结果() throws {
         #expect(try lookup().match(acronym: "NOPE", attrs: [:]) == nil)
     }
