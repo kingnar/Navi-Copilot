@@ -22,6 +22,12 @@ struct ChartsView: View {
                     if let c = store.safetyContour { Text("安全等深线取现有最小 ≥ 设定值：\(String(format: "%g", c)) m").font(.caption).foregroundStyle(.secondary) }
                     else { Text("当前图幅没有 DEPCNT 等深线").font(.caption).foregroundStyle(.secondary) }
                 }
+                Section("显示类别（S-52）") {
+                    Picker("显示类别", selection: Binding(get: { store.displayCategory }, set: { store.displayCategory = $0 })) {
+                        Text("基本").tag(0); Text("标准").tag(1); Text("全部").tag(2)
+                    }.pickerStyle(.segmented)
+                    Text("只影响按查找表绘制的要素；手写图层（水深面、陆地、等深线等）不受影响。").font(.caption).foregroundStyle(.secondary)
+                }
                 Section("水深着色（S-52）") {
                     Toggle("四色水深（默认两色）", isOn: Binding(get: { store.fourShades }, set: { store.fourShades = $0 }))
                     if store.fourShades {

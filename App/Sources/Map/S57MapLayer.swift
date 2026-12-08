@@ -315,7 +315,7 @@ final class S57MapLayer {
             // SCAMIN 门控：要素的 `zb`（最小可见缩放桶）≤ 当前缩放桶才显示；缩放桶变化时由 MapController 重新 apply。
             // （MapLibre 7.1.0 的 filter 里不能用 ["zoom"]，故用桶 + 重设谓词。）
             let gated = ["gfill", "gpat", "gSOLD", "gDASH", "gDOTT", "glc", "slcons", "slconsDash", "sym", "iso", "qual", "ptext", "vtext", "labels", "aton", "danger"]
-            let scaleP = NSPredicate(format: "zb <= %d", zoomBucket)
+            let scaleP = NSPredicate(format: "zb <= %d AND (dc == nil OR dc <= %d)", zoomBucket, store.displayCategory)
             for n in gated {
                 guard let layer = style.layer(withIdentifier: "\(sid)-\(n)") as? MLNVectorStyleLayer else { continue }
                 layer.predicate = layer.predicate.map { NSCompoundPredicate(andPredicateWithSubpredicates: [$0, scaleP]) } ?? scaleP

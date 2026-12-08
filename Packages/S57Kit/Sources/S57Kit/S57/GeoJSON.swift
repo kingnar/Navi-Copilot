@@ -104,10 +104,14 @@ public enum S57GeoJSON {
             // 面中心符号：`asym` 是符号名，在面内部点另输出一个点要素（属性 `sym`），面本身不带
             faceProps["asym"] = nil
             feats.append(["type": "Feature", "properties": faceProps, "geometry": geom])
-            if case .polygon(let rings) = g, case let name as String = props["asym"], let c = interiorPoint(rings) {
-                var p = props; p["sym"] = name; p["asym"] = nil
-                for k in ["ac", "ap", "lsP", "lsW", "lsC", "lc", "lcW"] { p[k] = nil }
-                feats.append(["type": "Feature", "properties": p, "geometry": ["type": "Point", "coordinates": pos(c)]])
+            faceProps["asym2"] = nil
+            if case .polygon(let rings) = g, let c = interiorPoint(rings) {
+                for key in ["asym", "asym2"] {
+                    guard case let name as String = props[key] else { continue }
+                    var p = props; p["sym"] = name; p["asym"] = nil; p["asym2"] = nil
+                    for k in ["ac", "ap", "lsP", "lsW", "lsC", "lc", "lcW"] { p[k] = nil }
+                    feats.append(["type": "Feature", "properties": p, "geometry": ["type": "Point", "coordinates": pos(c)]])
+                }
             }
             // 贴着海岸的边（与 LNDARE 共边）对警戒区 / 限制区等区域符号线型不画：NOAA 同视口也不画，且码头一圈会被洋红线缠满。
             let dropShore: Set<String> = ["CTNARE", "PRCARE", "RESARE", "ACHARE", "CBLARE", "PIPARE", "MIPARE", "DMPGRD", "FAIRWY", "TSSLPT", "TSSBND", "TSEZNE", "ISTZNE", "SPLARE", "ICNARE", "OSPARE", "EXEZNE"]
@@ -116,7 +120,7 @@ public enum S57GeoJSON {
                 bnd = zip(bnd, f.boundaryOnShore).filter { !$0.1 }.map(\.0)
             }
             if case .polygon = g, !bnd.isEmpty {
-                var p = props; p["_edge"] = 1; p["ac"] = nil; p["ap"] = nil; p["asym"] = nil
+                var p = props; p["_edge"] = 1; p["ac"] = nil; p["ap"] = nil; p["asym"] = nil; p["asym2"] = nil
                 feats.append(["type": "Feature", "properties": p, "geometry": ["type": "MultiLineString", "coordinates": bnd.map { $0.map(pos) }]])
             }
         }

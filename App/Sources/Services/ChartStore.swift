@@ -46,7 +46,7 @@ enum ChartImportError: Error { case noCells, badZip, parse(String), tooLarge }
 @Observable
 final class ChartStore {
     static let schema = 1
-    static let cacheVersion = 19
+    static let cacheVersion = 20
     private struct FileModel: Codable { var schemaVersion: Int; var charts: [ChartInfo] }
 
     private(set) var charts: [ChartInfo] = []
@@ -60,6 +60,8 @@ final class ChartStore {
     /// 浅水 / 深水等深线（米，S-52 默认 2 / 30）与「四色水深」开关（默认两色）。只改样式，不重建缓存。
     var shallowContour: Double { didSet { UserDefaults.standard.set(shallowContour, forKey: "shallowContourM"); revision += 1 } }
     var deepContour: Double { didSet { UserDefaults.standard.set(deepContour, forKey: "deepContourM"); revision += 1 } }
+    /// S-52 显示类别：0 = 仅基本（Displaybase），1 = 标准，2 = 全部（含 Other，默认：NOAA ENC Online 即全显示）。只改样式，不重建缓存。
+    var displayCategory: Int { didSet { UserDefaults.standard.set(displayCategory, forKey: "s52DisplayCategory"); revision += 1 } }
     var fourShades: Bool { didSet { UserDefaults.standard.set(fourShades, forKey: "fourShades"); revision += 1 } }
 
     nonisolated static var dir: URL { URL.applicationSupportDirectory.appending(path: "Charts", directoryHint: .isDirectory) }
@@ -74,6 +76,7 @@ final class ChartStore {
         shallowContour = sh > 0 ? sh : 2
         deepContour = dp > 0 ? dp : 30
         fourShades = UserDefaults.standard.bool(forKey: "fourShades")
+        displayCategory = UserDefaults.standard.object(forKey: "s52DisplayCategory") as? Int ?? 2
         if let data = try? Data(contentsOf: indexURL) {
             do {
                 let f = try JSONDecoder().decode(FileModel.self, from: data)

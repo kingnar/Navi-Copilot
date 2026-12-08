@@ -51,4 +51,16 @@ public enum S57Restrict {
         else { sym = any(catrea, catB) ? "INFARE51" : "RSRDEF51" }
         return Result(symbol: sym, boundary: "CTYARE51")
     }
+
+    /// RESTRN01 / RESCSP01：只按 RESTRN 选符号（不看 CATREA）；无 RESTRN 返回 nil。
+    public static func restrn01(_ attrs: [String: S57Attr]) -> String? {
+        let r = list(attrs["RESTRN"])
+        guard !r.isEmpty else { return nil }
+        func any(_ s: [Int]) -> Bool { r.contains { s.contains($0) } }
+        let other = any([9, 10, 11, 12, 13])
+        if any([7, 8, 14]) { return any([1, 2, 3, 4, 5, 6]) ? "ENTRES61" : (other ? "ENTRES71" : "ENTRES51") }
+        if any([1, 2]) { return any([3, 4, 5, 6]) ? "ACHRES61" : (other ? "ACHRES71" : "ACHRES51") }
+        if any([3, 4, 5, 6]) { return other ? "FSHRES71" : "FSHRES51" }
+        return other ? "INFARE51" : "RSRDEF51"
+    }
 }

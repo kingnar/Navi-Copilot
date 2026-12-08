@@ -35,6 +35,11 @@
 - **低精度圈 QUAPNT01**：新增 `S57Quality`，QUAPOS 为 2…9 的水下危险物（OBSTRN / WRECKS / UWTROC 点）叠加 QUAPOS01（4，近似）/ QUAPOS02（5，不确定）/ QUAPOS03（7、8，报告）或低精度问号；OpenCPN 的 `LOWACC03` 图集里没有，改用同族 `LOWACC01`。模拟器里已看到 PA 标记。`cacheVersion` 11 → 12，S57Kit 测试 61 → 64。
 - 未做：QUALIN01（线要素边上的 QUAPOS 线型）、QUAPNT01 对灯 / 浮标等其他点要素的应用（OpenCPN 只在 OBSTRN04 / WRECKS02 里调用它）。
 
+### Added（P4h RESTRN01 与显示类别）
+- **RESTRN01（P4h）**：`S57Restrict.restrn01`（只按 RESTRN 选符号，移植 RESCSP01，1 个单测）；ACHARE 等面同时有 `SY(..)` 与 `CS(RESTRN01)` 时输出两个中心符号（`asym` / `asym2`）。
+- **S-52 显示类别**：查找表的类别经 `dc`（0 基本 / 1 标准 / 2 其他）写进要素，通用线 / 面 / 点符号层谓词追加 `dc == nil OR dc <= 设定`；「海图」页新增「显示类别」分段（基本 / 标准 / 全部），**默认「全部」**（NOAA ENC Online 对照时码头名称、沼泽 / 岩石图案、警戒圈都显示，选「标准」会让这些消失）。手写图层（水深面、陆地、等深线、码头等）不受影响。`cacheVersion` 19 → 20。
+- 未做：文字组（TX 的 text group）单独开关、按显示类别过滤水深点与手写图层、与 NOAA「标准 / 全部」两档逐项对比。
+
 ### Added（P4g 面中心符号）
 - **面要素的中心符号（P4g）**：`S57GeoJSON.interiorPoint`（多条水平扫描线取最宽内部线段中点，凹形 / 带洞面保证落在面内，3 个单测）；查找表里面要素的 `SY(..)` 与 RESARE02 选出的符号（ENTRES / ACHRES / FSHRES / RESTRN / INFARE / CTYARE / RSRDEF）经新属性 `asym` 在面内部点另输出一个点要素（属性 `sym`），复用现有符号层。Embarcadero 视口（37.8035, -122.4, z15）对 NOAA：Pier 27 旁的粉色限制 / 警戒符号出现并与 NOAA 位置一致。`cacheVersion` 18 → 19。未做：符号随面积缩放或多个大面重复摆放、中心符号的显示类别过滤、RESTRN01 对 ACHARE 的符号选择（仍用查找表自带 SY）。
 

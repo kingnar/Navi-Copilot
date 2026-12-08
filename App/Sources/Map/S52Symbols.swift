@@ -57,7 +57,7 @@ enum S52Symbols {
     /// 最后与安全等深线的比较由图层谓词在渲染时完成（安全等深线可随时调整）。
     static func properties(for f: S57Feature, depthAreas: [S57Hazard.DepthArea]) -> [String: Any] {
         guard let lookup, let m = lookup.match(acronym: f.acronym, attrs: f.attrs) else { return [:] }
-        var x: [String: Any] = [:]
+        var x: [String: Any] = ["dc": categoryCode(m.displayCategory)]
         // 要素文字（名称等）：只写进有符号或有条件符号的点要素
         if let t = m.text?.render(f.attrs) { x["lbl"] = t }
         // 水下危险物的水深值（SNDFRM02）：有 VALSOU 的障碍物 / 礁石 / 沉船
@@ -136,12 +136,15 @@ enum S52Symbols {
                                            "BRIDGE", "CBLOHD",
                                            "M_COVR", "M_QUAL", "M_NSYS", "M_ACCY"]
 
+    /// 查找表的显示类别 → 0 基本 / 1 标准 / 2 其他（用于 `dc` 属性与图层门控）。
+    static func categoryCode(_ c: String) -> Int { c == "Displaybase" ? 0 : (c == "Standard" ? 1 : 2) }
+
     static func shapeProperties(for f: S57Feature) -> [String: Any] {
         guard let lookup, !handwritten.contains(f.acronym) else { return [:] }
         let table: S52PointLookup.Table
         switch f.geometry { case .lines?: table = .lines; case .polygon?: table = .symbolized; default: return [:] }
         guard let m = lookup.match(acronym: f.acronym, attrs: f.attrs, table: table) else { return [:] }
-        var x: [String: Any] = [:]
+        var x: [String: Any] = ["dc": categoryCode(m.displayCategory)]
         if table == .symbolized, let c = m.areaColour { x["ac"] = c }
         if let l = m.line { x["lsP"] = l.pattern.rawValue; x["lsW"] = l.width; x["lsC"] = l.colour }
         if table == .symbolized, let a = m.pattern, S52HpglImages.has(pattern: a) { x["ap"] = "AP|" + a }
@@ -149,6 +152,7 @@ enum S52Symbols {
         if table == .symbolized {
             if m.csp == "RESARE02" { x["asym"] = S57Restrict.resare02(f.attrs).symbol }
             else if let sy = m.symbol, cells[sy] != nil { x["asym"] = sy }
+            if m.csp == "RESTRN01", let r = S57Restrict.restrn01(f.attrs) { x[x["asym"] == nil ? "asym" : "asym2"] = r }
         }
         let lcName = m.complexLine
         // RESARE02 默认按「平边界」LS(DASH,2,CHMGD) 绘制（S-52 ECDIS 默认；符号化边界 `S57Restrict.boundary` 留作开关）。

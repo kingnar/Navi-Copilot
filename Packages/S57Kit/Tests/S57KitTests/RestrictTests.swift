@@ -19,4 +19,12 @@ import Testing
         #expect(S57Restrict.resare02(["CATREA": .int(4)]).symbol == "INFARE51")
         #expect(S57Restrict.resare02(["CATREA": .list([1, 4])]).symbol == "CTYARE71")
     }
+    @Test func restrn01() {
+        #expect(S57Restrict.restrn01([:]) == nil)
+        #expect(S57Restrict.restrn01(["RESTRN": .int(1)]) == "ACHRES51")
+        #expect(S57Restrict.restrn01(["RESTRN": .list([1, 3])]) == "ACHRES61")
+        #expect(S57Restrict.restrn01(["RESTRN": .list([8, 9])]) == "ENTRES71")
+        #expect(S57Restrict.restrn01(["RESTRN": .int(4)]) == "FSHRES51")
+        #expect(S57Restrict.restrn01(["RESTRN": .int(11)]) == "INFARE51")
+    }
 }
