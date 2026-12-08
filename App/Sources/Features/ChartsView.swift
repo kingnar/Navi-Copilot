@@ -52,7 +52,7 @@ struct ChartsView: View {
                 }
             }
             if c.hasUnappliedUpdates {
-                Label("未更新：含 \(c.updateFiles.count) 个 .001+ 更新文件（v1 不应用）。EDTN \(c.edition) UPDN \(c.update) ISDT \(c.issueDate)；禁止用于净空计算。", systemImage: "exclamationmark.triangle.fill")
+                Label("未更新：\(c.unappliedCount) 个 .001+ 更新文件未应用\(c.updateNote.map { "（\($0)）" } ?? "")。当前 EDTN \(c.edition) UPDN \(c.update) ISDT \(c.issueDate)；禁止用于净空计算。", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(.orange)
             }
             if let n = c.note { Text(n).font(.caption).foregroundStyle(.orange) }

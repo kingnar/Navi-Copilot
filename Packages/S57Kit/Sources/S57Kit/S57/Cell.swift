@@ -13,6 +13,19 @@ public enum S57UpdateError: Error, Equatable {
     case danglingReference(String)
 }
 
+/// 一批更新的应用结果：按顺序应用到第一个失败为止，其后的更新不再尝试（序号已不连续）。
+public struct S57UpdateReport: Sendable, Equatable {
+    public struct Failure: Sendable, Equatable {
+        public var name: String
+        public var error: S57UpdateError
+    }
+    public var applied: [String] = []
+    public var failed: Failure?
+    public var skipped: [String] = []
+    /// 没有应用上的更新文件名（失败的那份 + 其后被跳过的）。
+    public var unapplied: [String] { (failed.map { [$0.name] } ?? []) + skipped }
+}
+
 /// 指针 / 坐标控制字段（VRPC、SGCC、FFPC、FSPC）：1 插入、2 删除、3 修改；`ix` 为 1 起算的索引，`n` 为项数。
 struct PtrCtl: Sendable, Equatable { var ui: Int; var ix: Int; var n: Int }
 struct AttrRow: Sendable, Equatable { var code: Int; var raw: [UInt8] }
@@ -199,6 +212,25 @@ public struct S57Cell: Sendable {
         work.metadata.update = pf.meta.update
         work.metadata.issueDate = pf.meta.issueDate
         self = work
+    }
+
+    /// 按给定顺序应用一批更新；遇到第一个失败即停（该份与其后全部不应用，图幅停在最后一个成功的更新上）。
+    public mutating func applyAll(_ updates: [(name: String, data: Data)]) -> S57UpdateReport {
+        var report = S57UpdateReport()
+        for (i, u) in updates.enumerated() {
+            do { try apply(update: u.data); report.applied.append(u.name) }
+            catch let e as S57UpdateError {
+                report.failed = .init(name: u.name, error: e)
+                report.skipped = updates[(i + 1)...].map(\.name)
+                return report
+            }
+            catch {
+                report.failed = .init(name: u.name, error: .malformed("\(error)"))
+                report.skipped = updates[(i + 1)...].map(\.name)
+                return report
+            }
+        }
+        return report
     }
 
     private static func name(_ rcnm: Int, _ rcid: Int) -> String { "RCNM\(rcnm)/RCID\(rcid)" }

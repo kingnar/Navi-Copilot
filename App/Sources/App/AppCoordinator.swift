@@ -50,6 +50,13 @@ final class AppCoordinator {
         controller.routeStore = routes
         controller.chartHint = { [weak self] in self?.chartHint = $0 }
         controller.chartStore = charts
+        #if DEBUG
+        // 模拟器验收：simctl 点不了文件选择器，用启动参数 `-debugImportCharts "/path/a.zip;/path/b.001"` 依次导入。
+        if let paths = UserDefaults.standard.string(forKey: "debugImportCharts") {
+            let store = charts
+            Task { @MainActor in for p in paths.split(separator: ";") { await store.importFile(URL(fileURLWithPath: String(p))) } }
+        }
+        #endif
         model.onTick = { [weak self] snap in
             guard let self else { return }
             // 仅实船模式推进航线 / 走锚 / ROT / 轨迹；演示与回放一律不碰实船状态（审核 C-01）

@@ -200,7 +200,7 @@ final class S57MapLayer {
             parts.append(String(format: "超比例尺（图 1:%d，当前约 1:%.0f）", top.compilationScale, den))
         }
         for c in here where c.hasUnappliedUpdates {
-            parts.append("\(c.id) 未更新（EDTN \(c.edition) UPDN \(c.update) ISDT \(c.issueDate)，含 \(c.updateFiles.count) 个未应用的更新文件）")
+            parts.append("\(c.id) 未更新（EDTN \(c.edition) UPDN \(c.update) ISDT \(c.issueDate)，含 \(c.unappliedCount) 个未应用的更新文件）")
         }
         return parts.isEmpty ? nil : parts.joined(separator: "；")
     }

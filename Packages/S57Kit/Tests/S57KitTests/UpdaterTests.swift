@@ -53,6 +53,23 @@ import Foundation
         #expect(Golden.digest(try S57Dataset(cell: cell, catalogue: try Catalogue.bundled())) == digestBefore)
     }
 
+    @Test func applyAllStopsAtFirstFailure() throws {
+        guard let base = RealChartISO8211Tests.load("US4CA2CK.000"), let u1 = RealChartISO8211Tests.load("US4CA2CK.001"),
+              let u2 = RealChartISO8211Tests.load("US4CA2CK.002") else { return }
+        // 正常序列
+        var ok = try S57Cell(data: base)
+        let r1 = ok.applyAll([("US4CA2CK.001", u1), ("US4CA2CK.002", u2)])
+        #expect(r1.applied == ["US4CA2CK.001", "US4CA2CK.002"] && r1.failed == nil && r1.unapplied.isEmpty)
+        #expect(ok.updateNumber == 2)
+        // .001 重复：第二份失败，.002 被跳过，图幅停在 UPDN=1
+        var bad = try S57Cell(data: base)
+        let r2 = bad.applyAll([("a.001", u1), ("b.001", u1), ("c.002", u2)])
+        #expect(r2.applied == ["a.001"])
+        #expect(r2.failed == .init(name: "b.001", error: .sequenceGap(expected: 2, got: 1)))
+        #expect(r2.skipped == ["c.002"] && r2.unapplied == ["b.001", "c.002"])
+        #expect(bad.updateNumber == 1)
+    }
+
     @Test func rejectsGapDuplicateAndWrongCell() throws {
         guard let base = RealChartISO8211Tests.load("US4CA2CK.000"), let u1 = RealChartISO8211Tests.load("US4CA2CK.001"),
               let u2 = RealChartISO8211Tests.load("US4CA2CK.002"), let other = RealChartISO8211Tests.load("US4CA2BK.001") else { return }
