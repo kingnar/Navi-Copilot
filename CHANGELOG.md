@@ -35,6 +35,11 @@
 - **低精度圈 QUAPNT01**：新增 `S57Quality`，QUAPOS 为 2…9 的水下危险物（OBSTRN / WRECKS / UWTROC 点）叠加 QUAPOS01（4，近似）/ QUAPOS02（5，不确定）/ QUAPOS03（7、8，报告）或低精度问号；OpenCPN 的 `LOWACC03` 图集里没有，改用同族 `LOWACC01`。模拟器里已看到 PA 标记。`cacheVersion` 11 → 12，S57Kit 测试 61 → 64。
 - 未做：QUALIN01（线要素边上的 QUAPOS 线型）、QUAPNT01 对灯 / 浮标等其他点要素的应用（OpenCPN 只在 OBSTRN04 / WRECKS02 里调用它）。
 
+### Added（P4p QUALIN01 与 P5 基线）
+- **QUALIN01 低精度边（P4p）**：边（空间记录）上的 `QUAPOS` 现在被解析（`Edge.quapos`）；`COALNE` / `LNDARE` / `SLCONS` 里 QUAPOS 为 2…9 的边另输出一条 `LC|LOWACC21` 复合线型要素（`S57Feature.lowAccuracy`），叠在原线上（S-52 是替换原线，这里为叠加）。样例数据 6 幅图里有 QUAPOS=4 的边共约 970 条；模拟器（37.8211, -122.3302, z17）可见海岸线的低精度点划标记，未与 NOAA 对比。`cacheVersion` 25 → 26。
+- **P5 基线与 GPL 清单**：新增 `docs/spec/S52_P5_REPORT.md`——每幅 39 个图层（312 层 / 8 幅）、GeoJSON 共 86.2 MB / 34 618 个要素、模拟器 60 fps（非真机，未用 Instruments）；列出全部 GPL 派生资产与三条替换路线（按 GPL 开源 / IHO 原文派生 / 净室自制），**未执行替换**，须用户选定来源；`THIRD_PARTY_NOTICES.md` 中过期的 `lookups-point.json` 已改。
+- 未做：多行文字（多条 TE）在点文字层的版式（样例数据里没有点要素带多条文字，未能验证）；真机性能测量。
+
 ### Added（P4o 多条文字规则）
 - **一个要素多条 TE / TX（P4o）**：`S52PointLookup.Match.texts` 保留指令里的全部文字规则，`renderTexts` 把非空的按顺序用换行连接（如桥梁的「clr cl …」「clr op …」两行）；点 / 线要素的 `lbl` 都改用它，`tg` 取第一条的文字组。1 个单测。`cacheVersion` 24 → 25。仅单测与构建验证，未在模拟器里看多行文字的版式（点文字层默认居中换行行为未核对）。
 - **仍未做**：`QUALIN01`（需解析边 `ATTV` 的 QUAPOS，当前只有点的）；P5 的 GPL 数据替换（分发前硬性前置，须先定数据来源）。

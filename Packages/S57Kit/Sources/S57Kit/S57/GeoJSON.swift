@@ -129,6 +129,12 @@ public enum S57GeoJSON {
             faceProps["asym"] = nil
             feats.append(["type": "Feature", "properties": faceProps, "geometry": geom])
             faceProps["asym2"] = nil; faceProps["asym"] = nil; faceProps["asymRot"] = nil
+            // QUALIN01：定位质量低的边另画 LOWACC21 标记（叠在原线上；`lcW` ≈ 图高 4 pt）
+            if !f.lowAccuracy.isEmpty, ["COALNE", "LNDARE", "SLCONS"].contains(f.acronym) {
+                var p = props; p["lc"] = "LC|LOWACC21"; p["lcW"] = 4; p["_edge"] = 1
+                for k in ["ac", "ap", "lsP", "lsW", "lsC", "asym", "asym2", "lbl"] { p[k] = nil }
+                feats.append(["type": "Feature", "properties": p, "geometry": ["type": "MultiLineString", "coordinates": f.lowAccuracy.map { $0.map(pos) }]])
+            }
             // 线要素的中点符号：`asym`（符号名）+ 可选 `asymRot`（旋转角），在线中点另输出点要素
             if case .lines(let ls) = g, case let name as String = props["asym"], let c = lineMidpoint(ls) {
                 var p = props; p["sym"] = name; p["asym"] = nil; p["asym2"] = nil

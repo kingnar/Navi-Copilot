@@ -63,6 +63,8 @@ public struct S57Feature: Sendable {
     /// 与 `boundary` 一一对应：该边同时是陆地（LNDARE）的边，即贴着海岸线。
     public var boundaryOnShore: [Bool] = []
     var boundaryKeys: [UInt64] = []
+    /// 定位质量低的边（边上的 QUAPOS 为 2…9，QUALIN01）的坐标；供另画 LOWACC21 标记。
+    public var lowAccuracy: [[Coord]] = []
     public var attrs: [String: S57Attr]
 }
 
@@ -123,7 +125,10 @@ public struct S57Dataset: Sendable {
                 for p in r.vrpt {
                     if p.topi == 1 { begin = p.key } else if p.topi == 2 { end = p.key }
                 }
-                edges[key] = Edge(begin: begin, end: end, xy: r.sg2d)
+                var quapos: Int?
+                if let a = r.attv.last(where: { catalogue.attributes[$0.code]?.acronym == "QUAPOS" }),
+                   let def = catalogue.attributes[a.code], case .int(let v)? = Self.attr(a.raw, def.type, level: meta.attrLevel) { quapos = v }
+                edges[key] = Edge(begin: begin, end: end, xy: r.sg2d, quapos: quapos)
             }
         }
 
@@ -203,6 +208,7 @@ public struct S57Dataset: Sendable {
                 var cur: [Coord] = []
                 for p in ptrs {
                     guard let e = edges[p.key], var cs = edgeCoords(e) else { continue }
+                    if let q = e.quapos, (2..<10).contains(q) { f.lowAccuracy.append(cs) }
                     if p.ornt == 2 { cs.reverse() }
                     if let last = cur.last, last == cs.first { cur += cs.dropFirst() }
                     else { if !cur.isEmpty { parts.append(cur) }; cur = cs }
@@ -226,6 +232,7 @@ public struct S57Dataset: Sendable {
                 for p in ptrs where p.rcnm == 130 && p.mask != 1 && p.usag != 3 {
                     guard let e = edges[p.key], let cs = edgeCoords(e) else { continue }
                     f.boundary.append(cs); f.boundaryKeys.append(p.key)
+                    if let q = e.quapos, (2..<10).contains(q) { f.lowAccuracy.append(cs) }
                 }
             default: break
             }
@@ -256,7 +263,7 @@ public struct S57Dataset: Sendable {
     // MARK: 内部
 
     struct Node { var xy: [(Int, Int)]; var xyz: [(Int, Int, Int)]; var attv: [AttrRow] = [] }
-    struct Edge { var begin: UInt64?; var end: UInt64?; var xy: [(Int, Int)] }
+    struct Edge { var begin: UInt64?; var end: UInt64?; var xy: [(Int, Int)]; var quapos: Int? = nil }
     struct Ptr { var key: UInt64; var rcnm: Int; var ornt: Int; var usag: Int; var mask: Int }
 
     static func key(_ rcnm: Int, _ rcid: Int) -> UInt64 { UInt64(UInt8(truncatingIfNeeded: rcnm)) << 32 | UInt64(UInt32(truncatingIfNeeded: rcid)) }
