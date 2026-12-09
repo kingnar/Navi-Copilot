@@ -91,6 +91,31 @@ enum S52Symbols {
         return x
     }
 
+    // MARK: 水深点（SNDFRM04：小数下沉），图名 `SND|A或B|整数|小数`
+
+    static func isSounding(_ name: String) -> Bool { name.hasPrefix("SND|") }
+
+    static func soundingImage(named name: String, theme: ThemeMode) -> UIImage? {
+        let p = name.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        guard p.count == 4 else { return nil }
+        let color = S52Palette.color(p[1] == "A" ? "SNDG2" : "SNDG1", theme)
+        let halo = S52Palette.color("DEPDW", theme).withAlphaComponent(0.9)
+        let big = UIFont.systemFont(ofSize: 11, weight: .medium), small = UIFont.systemFont(ofSize: 8, weight: .medium)
+        let w = (p[2] as NSString).size(withAttributes: [.font: big]), f = (p[3] as NSString).size(withAttributes: [.font: small])
+        let pad: CGFloat = 2, drop: CGFloat = 3
+        let size = CGSize(width: ceil(w.width + f.width) + 2 * pad, height: ceil(w.height + drop) + 2 * pad)
+        let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 3; fmt.opaque = false; fmt.preferredRange = .standard
+        return UIGraphicsImageRenderer(size: size, format: fmt).image { _ in
+            func draw(_ dx: CGFloat, _ dy: CGFloat, _ c: UIColor) {
+                (p[2] as NSString).draw(at: CGPoint(x: pad + dx, y: pad + dy), withAttributes: [.font: big, .foregroundColor: c])
+                // 小数与整数共用基线再下沉 drop：小字顶部对齐 = 大字顶部 + (大字高 − 小字高) + drop
+                (p[3] as NSString).draw(at: CGPoint(x: pad + w.width + dx, y: pad + (w.height - f.height) + drop + dy), withAttributes: [.font: small, .foregroundColor: c])
+            }
+            for (dx, dy) in [(-1.0, 0.0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)] { draw(CGFloat(dx), CGFloat(dy), halo) }
+            draw(0, 0, color)
+        }
+    }
+
     // MARK: 扇形灯弧（按名字即时绘制，MapLibre 找不到图时回调 `didFailToLoadImage`）
 
     /// 图名形如 `SEC|LITRD|90|10|0`（颜色、张角、弧半径 mm、是否模糊）；弧从正北顺时针画起，图标旋转角 = 起点方位。
@@ -139,8 +164,18 @@ enum S52Symbols {
     /// 查找表的显示类别 → 0 基本 / 1 标准 / 2 其他（用于 `dc` 属性与图层门控）。
     static func categoryCode(_ c: String) -> Int { c == "Displaybase" ? 0 : (c == "Standard" ? 1 : 2) }
 
+    /// 手写图层物标的显示类别：只取查找表的类别，不取其符号 / 线型（这些由手写图层负责）。
+    static func handwrittenCategory(for f: S57Feature) -> Int? {
+        guard let lookup else { return nil }
+        for t in [S52PointLookup.Table.lines, .symbolized, .plain, .paper, .simplified] {
+            if let m = lookup.match(acronym: f.acronym, attrs: f.attrs, table: t) { return categoryCode(m.displayCategory) }
+        }
+        return nil
+    }
+
     static func shapeProperties(for f: S57Feature) -> [String: Any] {
-        guard let lookup, !handwritten.contains(f.acronym) else { return [:] }
+        if handwritten.contains(f.acronym) { return handwrittenCategory(for: f).map { ["dc": $0] } ?? [:] }
+        guard let lookup else { return [:] }
         let table: S52PointLookup.Table
         switch f.geometry { case .lines?: table = .lines; case .polygon?: table = .symbolized; default: return [:] }
         guard let m = lookup.match(acronym: f.acronym, attrs: f.attrs, table: table) else { return [:] }
@@ -148,11 +183,16 @@ enum S52Symbols {
         // 线要素上的文字（TE / TX，如航向线的「045 deg」）：沿线放置
         if table == .lines, let t = m.renderTexts(f.attrs) { x["lbl"] = t; if let g = m.text?.group { x["tg"] = g } }
         // 线要素的中点符号（RDOCAL02 / SNDWAV02 / WATTUR02 …）；有旋转属性（如 ORIENT）时带上
-        if table == .lines, let sy = m.symbol, cells[sy] != nil {
-            x["asym"] = sy
-            if let d = m.rotationDeg { x["asymRot"] = d }
-            else if let a = m.rotationAttr {
-                switch f.attrs[a] { case .double(let d)?: x["asymRot"] = d; case .int(let i)?: x["asymRot"] = Double(i); default: break }
+        func rot(_ s: S52PointLookup.SymbolRef) -> Double? {
+            if let d = s.rotationDeg { return d }
+            guard let a = s.rotationAttr else { return nil }
+            switch f.attrs[a] { case .double(let d)?: return d; case .int(let i)?: return Double(i); default: return nil }
+        }
+        if table == .lines {
+            for (i, s) in m.symbols.filter({ cells[$0.name] != nil }).prefix(2).enumerated() {
+                let k = i == 0 ? "asym" : "asym2"
+                x[k] = s.name
+                if let d = rot(s) { x[k + "Rot"] = d }
             }
         }
         if table == .symbolized, let c = m.areaColour { x["ac"] = c }
@@ -161,7 +201,13 @@ enum S52Symbols {
         // 面中心符号：SY(..) 直接取；RESARE02 由限制区过程选
         if table == .symbolized {
             if m.csp == "RESARE02" { x["asym"] = S57Restrict.resare02(f.attrs).symbol }
-            else if let sy = m.symbol, cells[sy] != nil { x["asym"] = sy }
+            else {
+                for (i, s) in m.symbols.filter({ cells[$0.name] != nil }).prefix(2).enumerated() {
+                    let k = i == 0 ? "asym" : "asym2"
+                    x[k] = s.name
+                    if let d = rot(s) { x[k + "Rot"] = d }
+                }
+            }
             if m.csp == "RESTRN01", let r = S57Restrict.restrn01(f.attrs) { x[x["asym"] == nil ? "asym" : "asym2"] = r }
         }
         let lcName = m.complexLine

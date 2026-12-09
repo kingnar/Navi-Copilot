@@ -25,6 +25,7 @@ public struct S52PointLookup: Sendable {
         public let complexLine: String?     // `LC(线型名)`：复合线型
         public let text: TextRule?          // `TE(...)` / `TX(...)`：要素文字（名称、流速等）；多条时是第一条
         public let texts: [TextRule]        // 全部 `TE` / `TX`（按指令顺序）
+        public let symbols: [SymbolRef]     // 全部 `SY(...)`（按指令顺序；`symbol` 等是其第一条）
 
         /// 渲染全部文字规则，非空的按顺序用换行连接；全部为空返回 nil。
         public func renderTexts(_ attrs: [String: S57Attr]) -> String? {
@@ -33,6 +34,13 @@ public struct S52PointLookup: Sendable {
         }
         public let displayCategory: String
         public let viewingGroup: String
+    }
+
+    /// 一条 `SY(名[,旋转])`：旋转是固定角度或取自属性。
+    public struct SymbolRef: Equatable, Sendable {
+        public let name: String
+        public let rotationAttr: String?
+        public let rotationDeg: Double?
     }
 
     /// `LS(SOLD|DASH|DOTT, 线宽, 色名)`；线宽单位为 S-52 的 0.32 mm 像素。
@@ -107,13 +115,21 @@ public struct S52PointLookup: Sendable {
             }
         }
         let text = texts.first
+        var syms: [SymbolRef] = []
+        for part in e.i.split(separator: ";") {
+            let p = String(part).trimmingCharacters(in: .whitespaces)
+            guard p.hasPrefix("SY("), let a = splitArgs(p, "SY"), let n = a.first, !n.isEmpty else { continue }
+            var ra: String?, rd: Double?
+            if a.count > 1, !a[1].isEmpty { if let d = Double(a[1]) { rd = d } else { ra = a[1] } }
+            syms.append(SymbolRef(name: n, rotationAttr: ra, rotationDeg: rd))
+        }
         var ls: LineStyle?
         if let a = splitArgs(e.i, "LS"), a.count >= 3, let p = LineStyle.Pattern(rawValue: a[0]), let w = Int(a[1]) {
             ls = LineStyle(pattern: p, width: w, colour: a[2])
         }
         return Match(symbol: sy?.first, rotationAttr: rotAttr, rotationDeg: rotDeg, csp: call("CS")?.first,
                      areaColour: splitArgs(e.i, "AC")?.first, line: ls, pattern: splitArgs(e.i, "AP")?.first,
-                     complexLine: splitArgs(e.i, "LC")?.first, text: text, texts: texts,
+                     complexLine: splitArgs(e.i, "LC")?.first, text: text, texts: texts, symbols: syms,
                      displayCategory: e.c, viewingGroup: e.g)
     }
 

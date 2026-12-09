@@ -65,6 +65,10 @@ public struct S57Feature: Sendable {
     var boundaryKeys: [UInt64] = []
     /// 定位质量低的边（边上的 QUAPOS 为 2…9，QUALIN01）的坐标；供另画 LOWACC21 标记。
     public var lowAccuracy: [[Coord]] = []
+    /// 线要素去掉低精度边后的几何（QUALIN01：低精度边改用 LOWACC21 线型替换，而不是叠加）；无低精度边时为 nil。
+    public var normalLines: [[Coord]]? = nil
+    /// 与 `boundary` 一一对应：该边是否低精度。
+    public var boundaryLow: [Bool] = []
     public var attrs: [String: S57Attr]
 }
 
@@ -206,15 +210,22 @@ public struct S57Dataset: Sendable {
             case 2:
                 var parts: [[Coord]] = []
                 var cur: [Coord] = []
+                var nParts: [[Coord]] = [], nCur: [Coord] = []
                 for p in ptrs {
                     guard let e = edges[p.key], var cs = edgeCoords(e) else { continue }
-                    if let q = e.quapos, (2..<10).contains(q) { f.lowAccuracy.append(cs) }
+                    let low = e.quapos.map { (2..<10).contains($0) } ?? false
+                    if low { f.lowAccuracy.append(cs) }
                     if p.ornt == 2 { cs.reverse() }
                     if let last = cur.last, last == cs.first { cur += cs.dropFirst() }
                     else { if !cur.isEmpty { parts.append(cur) }; cur = cs }
+                    if low { if !nCur.isEmpty { nParts.append(nCur); nCur = [] } }
+                    else if let last = nCur.last, last == cs.first { nCur += cs.dropFirst() }
+                    else { if !nCur.isEmpty { nParts.append(nCur) }; nCur = cs }
                 }
                 if !cur.isEmpty { parts.append(cur) }
+                if !nCur.isEmpty { nParts.append(nCur) }
                 if !parts.isEmpty { f.geometry = .lines(parts) }
+                if !f.lowAccuracy.isEmpty { f.normalLines = nParts }
             case 3:
                 var rings: [[Coord]] = []
                 for interior in [false, true] {
@@ -232,7 +243,9 @@ public struct S57Dataset: Sendable {
                 for p in ptrs where p.rcnm == 130 && p.mask != 1 && p.usag != 3 {
                     guard let e = edges[p.key], let cs = edgeCoords(e) else { continue }
                     f.boundary.append(cs); f.boundaryKeys.append(p.key)
-                    if let q = e.quapos, (2..<10).contains(q) { f.lowAccuracy.append(cs) }
+                    let low = e.quapos.map { (2..<10).contains($0) } ?? false
+                    f.boundaryLow.append(low)
+                    if low { f.lowAccuracy.append(cs) }
                 }
             default: break
             }

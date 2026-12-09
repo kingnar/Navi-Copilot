@@ -105,9 +105,12 @@ public enum S57GeoJSON {
             case .point(let c): geom = ["type": "Point", "coordinates": pos(c)]
             case .soundings(let pts):
                 // 每个水深点单独成要素，水深放进 `depth` 属性（MapLibre 不读第三维）
-                for (c, d) in pts { var p = props; p["depth"] = d; p["label"] = soundingLabel(d); let sp = soundingParts(d); p["sw"] = sp.whole; p["sf"] = sp.frac; feats.append(["type": "Feature", "properties": p, "geometry": ["type": "Point", "coordinates": pos(c)]]) }
+                for (c, d) in pts { var p = props; p["depth"] = d; p["label"] = soundingLabel(d); let sp = soundingParts(d); p["sw"] = sp.whole; p["sf"] = sp.frac; p["sa"] = "SND|A|\(sp.whole)|\(sp.frac)"; p["sb"] = "SND|B|\(sp.whole)|\(sp.frac)"; feats.append(["type": "Feature", "properties": p, "geometry": ["type": "Point", "coordinates": pos(c)]]) }
                 continue
-            case .lines(let ls): geom = ls.count == 1 ? ["type": "LineString", "coordinates": ls[0].map(pos)] : ["type": "MultiLineString", "coordinates": ls.map { $0.map(pos) }]
+            case .lines(let rawLs):
+                // QUALIN01：低精度边由 LOWACC21 替换，正常线只画其余部分（全是低精度时本要素不画正常线）
+                let ls = (["COALNE", "SLCONS"].contains(f.acronym) ? f.normalLines : nil) ?? rawLs
+                geom = ls.count == 1 ? ["type": "LineString", "coordinates": ls[0].map(pos)] : ["type": "MultiLineString", "coordinates": ls.map { $0.map(pos) }]
             case .polygon(let rings):
                 // 多个外环（逆时针）拆成 MultiPolygon，内环归入前一个外环
                 var polys: [[[[Double]]]] = []
@@ -126,9 +129,9 @@ public enum S57GeoJSON {
             var faceProps = props
             if case .polygon = g { for k in ["lsP", "lsW", "lsC", "lc"] { faceProps[k] = nil } }
             // 面中心符号：`asym` 是符号名，在面内部点另输出一个点要素（属性 `sym`），面本身不带
-            faceProps["asym"] = nil
+            faceProps["asym"] = nil; faceProps["asym2"] = nil; faceProps["asymRot"] = nil; faceProps["asym2Rot"] = nil
             feats.append(["type": "Feature", "properties": faceProps, "geometry": geom])
-            faceProps["asym2"] = nil; faceProps["asym"] = nil; faceProps["asymRot"] = nil
+            faceProps["asym2"] = nil; faceProps["asym"] = nil; faceProps["asymRot"] = nil; faceProps["asym2Rot"] = nil
             // QUALIN01：定位质量低的边另画 LOWACC21 标记（叠在原线上；`lcW` ≈ 图高 4 pt）
             if !f.lowAccuracy.isEmpty, ["COALNE", "LNDARE", "SLCONS"].contains(f.acronym) {
                 var p = props; p["lc"] = "LC|LOWACC21"; p["lcW"] = 4; p["_edge"] = 1
@@ -136,17 +139,20 @@ public enum S57GeoJSON {
                 feats.append(["type": "Feature", "properties": p, "geometry": ["type": "MultiLineString", "coordinates": f.lowAccuracy.map { $0.map(pos) }]])
             }
             // 线要素的中点符号：`asym`（符号名）+ 可选 `asymRot`（旋转角），在线中点另输出点要素
-            if case .lines(let ls) = g, case let name as String = props["asym"], let c = lineMidpoint(ls) {
-                var p = props; p["sym"] = name; p["asym"] = nil; p["asym2"] = nil
-                if let r = props["asymRot"] { p["symRot"] = r }
-                p["asymRot"] = nil
-                for k in ["lsP", "lsW", "lsC", "lc", "lcW", "lbl"] { p[k] = nil }
-                feats.append(["type": "Feature", "properties": p, "geometry": ["type": "Point", "coordinates": pos(c)]])
+            if case .lines(let ls) = g, let c = lineMidpoint(ls) {
+                for (key, rk) in [("asym", "asymRot"), ("asym2", "asym2Rot")] {
+                    guard case let name as String = props[key] else { continue }
+                    var p = props; p["sym"] = name
+                    for k in ["asym", "asym2", "asymRot", "asym2Rot", "lsP", "lsW", "lsC", "lc", "lcW", "lbl"] { p[k] = nil }
+                    if let r = props[rk] { p["symRot"] = r }
+                    feats.append(["type": "Feature", "properties": p, "geometry": ["type": "Point", "coordinates": pos(c)]])
+                }
             }
             if case .polygon(let rings) = g, let c = interiorPoint(rings) {
-                for key in ["asym", "asym2"] {
+                for (key, rk) in [("asym", "asymRot"), ("asym2", "asym2Rot")] {
                     guard case let name as String = props[key] else { continue }
-                    var p = props; p["sym"] = name; p["asym"] = nil; p["asym2"] = nil
+                    var p = props; p["sym"] = name; p["asym"] = nil; p["asym2"] = nil; p["asymRot"] = nil; p["asym2Rot"] = nil
+                    if let r = props[rk] { p["symRot"] = r }
                     for k in ["ac", "ap", "lsP", "lsW", "lsC", "lc", "lcW"] { p[k] = nil }
                     feats.append(["type": "Feature", "properties": p, "geometry": ["type": "Point", "coordinates": pos(c)]])
                 }
@@ -157,8 +163,11 @@ public enum S57GeoJSON {
             if dropShore.contains(f.acronym), f.boundaryOnShore.count == bnd.count {
                 bnd = zip(bnd, f.boundaryOnShore).filter { !$0.1 }.map(\.0)
             }
+            if f.acronym == "LNDARE", f.boundaryLow.count == bnd.count, bnd.count == f.boundary.count {
+                bnd = zip(bnd, f.boundaryLow).filter { !$0.1 }.map(\.0)   // QUALIN01：低精度边由 LOWACC21 替换
+            }
             if case .polygon = g, !bnd.isEmpty {
-                var p = props; p["_edge"] = 1; p["ac"] = nil; p["ap"] = nil; p["asym"] = nil; p["asym2"] = nil
+                var p = props; p["_edge"] = 1; p["ac"] = nil; p["ap"] = nil; p["asym"] = nil; p["asym2"] = nil; p["asymRot"] = nil; p["asym2Rot"] = nil
                 feats.append(["type": "Feature", "properties": p, "geometry": ["type": "MultiLineString", "coordinates": bnd.map { $0.map(pos) }]])
             }
         }

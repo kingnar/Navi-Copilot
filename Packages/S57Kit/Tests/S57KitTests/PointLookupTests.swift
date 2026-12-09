@@ -93,3 +93,15 @@ import Foundation
         #expect(m.renderTexts([:]) == nil)
     }
 }
+
+@Suite struct MultiSymbolTests {
+    @Test func parsesAllSymbolsWithRotation() throws {
+        let json = #"{"symbolized":{"ZZZARE":[{"a":[],"i":"SY(AAA01,ORIENT);SY(BBB02,90);LS(DASH,2,CHMGD)","c":"Standard","g":"1"}]}}"#
+        let lk = try S52PointLookup(json: Data(json.utf8))
+        let m = try #require(lk.match(acronym: "ZZZARE", attrs: [:], table: .symbolized))
+        #expect(m.symbols.count == 2)
+        #expect(m.symbols[0] == .init(name: "AAA01", rotationAttr: "ORIENT", rotationDeg: nil))
+        #expect(m.symbols[1] == .init(name: "BBB02", rotationAttr: nil, rotationDeg: 90))
+        #expect(m.symbol == "AAA01")
+    }
+}

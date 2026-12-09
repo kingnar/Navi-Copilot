@@ -199,6 +199,10 @@ final class MapController: NSObject, @preconcurrency MLNMapViewDelegate {
             s57Layer.noteSectorImage(imageName)
             return S52Symbols.sectorImage(named: imageName, theme: theme)
         }
+        if S52Symbols.isSounding(imageName) {
+            s57Layer.noteSectorImage(imageName)
+            return S52Symbols.soundingImage(named: imageName, theme: theme)
+        }
         if S52HpglImages.isHpgl(imageName) {
             s57Layer.noteSectorImage(imageName)
             return S52HpglImages.image(named: imageName, theme: theme)

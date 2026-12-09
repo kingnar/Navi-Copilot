@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### Added（P4 补齐，2026-12-08）
+- **显示类别过滤覆盖手写图层**：DEPARE / LNDARE / COALNE / DEPCNT / SLCONS / BRIDGE / SOUNDG 等要素按查找表写入 `dc`，「基本」档只剩水深面、陆地与岸线（模拟器已验）；`cacheVersion` 现为 30。
+- **QUALIN01 改为替换**：COALNE / SLCONS 线与 LNDARE 边界中 QUAPOS 2..9 的边不再画原线，改画 LOWACC21 线型（模拟器已验）。
+- **线 / 面 SY 多符号与旋转**：`S52PointLookup.Match.symbols` 解析全部 `SY(名[,旋转])`；线中点与面中心各至多 2 枚，旋转取固定角或属性（单测 `MultiSymbolTests`；样例数据里没有此类要素，渲染未见实物）。
+- **水深点小数下沉**：整个水深值按名字即时绘成图（`SND|A/B|整数|小数`），小数缩小并下沉（SNDFRM04 的下标效果），模拟器已验。
+- 修复：启动参数 `-s52DisplayCategory` 为字符串，原先读不到而退回默认。
+
 ### Changed
 - **图幅叠放顺序（P1b-3）**：同一用途级别内按编制比例尺分母降序绘制（大比例尺、更详细的图幅在上），重叠处由更详细的图幅盖住。
 

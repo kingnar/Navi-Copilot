@@ -100,13 +100,9 @@ final class S57MapLayer {
                 for b in [0, 10, 12, 14, 16, 18] {
                     let sd = MLNSymbolStyleLayer(identifier: "\(sid)-sound-\(b)", source: src)
                     sd.minimumZoomLevel = Float(b)
-                    // SNDFRM04：整数部分正常字号，小数部分缩小（MapLibre 7.1.0 的富文本没有基线偏移，只能缩小代替下标）
-                    sd.text = NSExpression(forAttributedExpressions: [
-                        NSExpression(forConstantValue: MLNAttributedExpression(NSExpression(forKeyPath: "sw"))),
-                        NSExpression(forConstantValue: MLNAttributedExpression(NSExpression(forKeyPath: "sf"), attributes: [.fontScaleAttribute: NSExpression(forConstantValue: 0.7)]))
-                    ])
-                    sd.textFontSize = NSExpression(forConstantValue: 11)
-                    sd.textAllowsOverlap = NSExpression(forConstantValue: false)
+                    // SNDFRM04：小数部分缩小并下沉。MapLibre 7.1.0 的富文本没有基线偏移，故整个水深值按名字即时画成图（`SND|A/B|整数|小数`，A = SNDG2 深色，B = SNDG1 灰）
+                    sd.iconAllowsOverlap = NSExpression(forConstantValue: false)
+                    sd.iconPadding = NSExpression(forConstantValue: 1)
                     sd.predicate = NSPredicate(format: "class == 'SOUNDG' AND zb == %d", b)
                     add(sd)
                 }
@@ -284,10 +280,8 @@ final class S57MapLayer {
 
             for b in [0, 10, 12, 14, 16, 18] {
                 let s = style.layer(withIdentifier: "\(sid)-sound-\(b)") as? MLNSymbolStyleLayer
-                // SNDFRM04：≤ 安全水深用 SNDG2（深色），其余 SNDG1（灰）
-                s?.textColor = NSExpression(format: "TERNARY(depth <= %f, %@, %@)", sd, pal("SNDG2"), pal("SNDG1"))
-                s?.textFontNames = NSExpression(forConstantValue: [fontName])
-                s?.textHaloColor = NSExpression(forConstantValue: pal("DEPDW").withAlphaComponent(0.85)); s?.textHaloWidth = NSExpression(forConstantValue: 1.2)
+                // SNDFRM04：≤ 安全水深用 SNDG2（深色，图名 A），其余 SNDG1（灰，图名 B）
+                s?.iconImageName = NSExpression(format: "TERNARY(depth <= %f, sa, sb)", sd)
             }
             if let lbl = style.layer(withIdentifier: "\(sid)-labels") as? MLNSymbolStyleLayer {
                 // 仅重要文字时：泊位名（组 29）与灯质（组 23）隐藏，桥梁净空保留（OpenCPN 规则：组号 ≥ 20 隐藏）
@@ -330,7 +324,7 @@ final class S57MapLayer {
 
             // SCAMIN 门控：要素的 `zb`（最小可见缩放桶）≤ 当前缩放桶才显示；缩放桶变化时由 MapController 重新 apply。
             // （MapLibre 7.1.0 的 filter 里不能用 ["zoom"]，故用桶 + 重设谓词。）
-            let gated = ["gfill", "gpat", "gSOLD", "gDASH", "gDOTT", "glc", "slcons", "slconsDash", "sym", "iso", "qual", "ptext", "vtext", "ltext", "labels", "aton", "danger"]
+            let gated = ["it", "vs", "ms", "md", "dw", "land", "edge", "drgEdge", "contour", "coast", "bridge", "sound-0", "sound-10", "sound-12", "sound-14", "sound-16", "sound-18", "gfill", "gpat", "gSOLD", "gDASH", "gDOTT", "glc", "slcons", "slconsDash", "sym", "iso", "qual", "ptext", "vtext", "ltext", "labels", "aton", "danger"]
             let scaleP = NSPredicate(format: "zb <= %d AND (dc == nil OR dc <= %d)", zoomBucket, store.displayCategory)
             let textP = store.showAllText ? nil : NSPredicate(format: "tg == nil OR tg < 20")
             for n in gated {
