@@ -64,3 +64,6 @@ NOAA 每周更新，SHA256 会变；变了先核对再更新表。
 | US5OAKFH.001 | e054b452d5f3abb3558bde51e2a94525dcc7e1b95789faed2d44738abff706c7 |
 
 这些文件当前没有被任何测试引用；S57Kit 现有测试仍只读上面三幅旧样例。
+
+## 固定视口对比集（C 批）
+`docs/testdata/viewports.tsv` 列出固定视口（名称 / 纬度 / 经度 / 缩放 / 说明）；`scripts/shoot_viewports.sh <模拟器UDID> [输出目录]` 逐个启动 App 并截屏到 `build/viewports/`（需先把上面的图幅播种到模拟器容器 `Library/Application Support/Charts/` 并写 `index.json`，`cacheVersion: 0` 触发重建）。NOAA ENC Online 的同视口截图需人工补；IHO S-64 测试数据集的可得性与许可【待核实】，暂未接入。

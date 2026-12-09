@@ -355,6 +355,11 @@ final class S57MapLayer {
             dg?.circleColor = NSExpression(forConstantValue: UIColor.clear)
             dg?.circleStrokeColor = NSExpression(forConstantValue: c.danger)
 
+            // 文字大小随尺寸档
+            let tfs = S52Symbols.textFactor
+            for (n, base) in [("ctxt", 9.5), ("labels", 10.5), ("ptext", 10.5), ("vtext", 10.5), ("ltext", 10.5)] {
+                (style.layer(withIdentifier: "\(sid)-\(n)") as? MLNSymbolStyleLayer)?.textFontSize = NSExpression(forConstantValue: base * tfs)
+            }
             // —— 航海员选项（B6）——
             l("hodata")?.lineWidth = NSExpression(forConstantValue: ((S52HpglImages.lineHeight("HODATA01") ?? 8).rounded(.up) + 1) * lf)
             // 浅水图案 DIAMOND1：两色时 = 浅于安全水深的水深面，四色时 = 浅于浅水等深线的（干出之外）

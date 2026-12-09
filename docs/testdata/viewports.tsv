@@ -1,0 +1,6 @@
+# 名称	纬度	经度	缩放	说明（同视口对照 NOAA ENC Online）
+embarcadero	37.8035	-122.4	15	旧金山 Embarcadero 码头区：水深点、泊位、码头
+oakland	37.8065	-122.345	16	奥克兰：深浅水分界、浮标、航道
+lowacc-coast	37.6448	-122.3927	15	低精度海岸线（QUALIN01）
+foul-area	37.6151	-122.1573	16	障碍物面（FOULAR01）与桥下净空
+overscale	37.8035	-122.4	17	超比例尺斜线与覆盖界限

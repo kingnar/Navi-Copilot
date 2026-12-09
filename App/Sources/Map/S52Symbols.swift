@@ -43,6 +43,8 @@ enum S52Symbols {
     /// 图标显示倍率：图集按约 0.32 mm 像素制作；紧凑档在 Retina 屏上取 1.5 以接近 NOAA 在线图的相对大小。
     static var imageScale: CGFloat { sizePreset.imageScale }
     /// 手写线宽 / 常量线宽的放大系数（相对紧凑档）：线宽以符号像素计，与图标同比。
+    /// 文字大小系数：不做 mm 换算（S-52 文字高度按字体不同，手机屏上直接取物理尺寸会过大），三档取 1 / 1.2 / 1.5 倍。
+    static var textFactor: Double { [SizePreset.compact: 1.0, .medium: 1.2, .physical: 1.5][sizePreset] ?? 1 }
     static var lineFactor: Double { Double(SizePreset.compact.imageScale / sizePreset.imageScale) }
 
     /// 裁出一枚符号，并把画布补成「枢轴点在正中」，这样 MapLibre 默认的居中锚点就是 S-52 的枢轴点。
@@ -134,7 +136,8 @@ enum S52Symbols {
         let swept = flags.contains("s"), lowAcc = flags.contains("q"), drying = flags.contains("u")
         let color = S52Palette.color(p[1] == "A" ? "SNDG2" : "SNDG1", theme)
         let halo = S52Palette.color("DEPDW", theme).withAlphaComponent(0.9)
-        let big = UIFont.systemFont(ofSize: 11, weight: .medium), small = UIFont.systemFont(ofSize: 8, weight: .medium)
+        let tf = CGFloat(textFactor)
+        let big = UIFont.systemFont(ofSize: 11 * tf, weight: .medium), small = UIFont.systemFont(ofSize: 8 * tf, weight: .medium)
         let w = (p[2] as NSString).size(withAttributes: [.font: big]), f = (p[3] as NSString).size(withAttributes: [.font: small])
         let pad: CGFloat = lowAcc ? 5 : 2, drop: CGFloat = 3
         let topExtra: CGFloat = swept ? 4 : 0, botExtra: CGFloat = drying ? 3 : 0
