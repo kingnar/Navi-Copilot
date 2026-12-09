@@ -35,6 +35,10 @@
 - **低精度圈 QUAPNT01**：新增 `S57Quality`，QUAPOS 为 2…9 的水下危险物（OBSTRN / WRECKS / UWTROC 点）叠加 QUAPOS01（4，近似）/ QUAPOS02（5，不确定）/ QUAPOS03（7、8，报告）或低精度问号；OpenCPN 的 `LOWACC03` 图集里没有，改用同族 `LOWACC01`。模拟器里已看到 PA 标记。`cacheVersion` 11 → 12，S57Kit 测试 61 → 64。
 - 未做：QUALIN01（线要素边上的 QUAPOS 线型）、QUAPNT01 对灯 / 浮标等其他点要素的应用（OpenCPN 只在 OBSTRN04 / WRECKS02 里调用它）。
 
+### Added（P4m 线要素文字）
+- **沿线文字（P4m）**：查找表线要素的 `TE / TX`（推荐航迹 RECTRC、航向线 NAVLNE、深水航路中心线 DWRTCL、RCRTCL 等的「057 deg」）经 `lbl` / `tg` 写进线要素，新增沿线放置的文字层 `ltext`（`symbol-placement: line`，同样受 SCAMIN、显示类别与文字组开关控制）；点文字层改为只吃点要素（`$geometryType == 'Point'`）。`cacheVersion` 22 → 23。模拟器在 Oakland Outer 附近（37.8065, -122.345, z16）验证：推荐航迹旁出现「057 deg」并沿线旋转；未与 NOAA 同视口对比。
+- **未做**：线要素上的 `SY`（RDOCAL02 / SNDWAV02 / WATTUR02 等线中点符号）、多条 TE 同一要素只取第一条、`QUALIN01`（需要解析边的 QUAPOS 属性，当前只解析了点的）；这些列入 P4n。
+
 ### Added（P4l 水深点 SNDFRM04）
 - **水深点整数 / 小数分写（P4l）**：`S57GeoJSON.soundingParts`（1 个单测）把水深点拆成 `sw`（整数）与 `sf`（一位小数）；水深点层用 `MLNAttributedExpression` 把小数部分缩到 0.7 倍字号（MapLibre 7.1.0 富文本只有字体 / 字号比例 / 颜色三种属性，没有基线偏移，所以是「缩小」而非真下标）。Embarcadero 视口（z15）：`7₃`、`14₉` 形式与 NOAA 的整数 + 小数下标一致，仅小数没有下沉。`cacheVersion` 21 → 22。
 - **评估后不迁移的手写图层**：DEPCNT02（安全等深线与浅 / 深水等深线逻辑已由 `depthEdges` 与 `S52` 水深面表达，查找表只给 `CS(DEPCNT02)` 占位）与 COALNE（手写层与查找表 `LS(DASH/SOLD,1,CSTLN)` 视觉等价）迁移收益低、会动到深度着色，保持手写；`QUALIN` / 线上 `SY` / `TX` 仍待做。

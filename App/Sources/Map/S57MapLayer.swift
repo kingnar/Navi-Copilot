@@ -153,7 +153,7 @@ final class S57MapLayer {
                 ptext.textAnchor = NSExpression(forConstantValue: "left")
                 ptext.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 1.1, dy: 0)))
                 ptext.textAllowsOverlap = NSExpression(forConstantValue: false)
-                ptext.predicate = NSPredicate(format: "lbl != nil")
+                ptext.predicate = NSPredicate(format: "lbl != nil AND $geometryType == 'Point'")
                 add(ptext)
                 let vtext = MLNSymbolStyleLayer(identifier: "\(sid)-vtext", source: src)
                 vtext.minimumZoomLevel = 11
@@ -163,6 +163,16 @@ final class S57MapLayer {
                 vtext.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0.7, dy: 0.5)))
                 vtext.textAllowsOverlap = NSExpression(forConstantValue: false)
                 add(vtext)
+
+                // 线要素上的文字（查找表 TE / TX）：沿线放置
+                let ltext = MLNSymbolStyleLayer(identifier: "\(sid)-ltext", source: src)
+                ltext.minimumZoomLevel = 12
+                ltext.text = NSExpression(forKeyPath: "lbl")
+                ltext.textFontSize = NSExpression(forConstantValue: 10.5)
+                ltext.symbolPlacement = NSExpression(forConstantValue: "line")
+                ltext.textAllowsOverlap = NSExpression(forConstantValue: false)
+                ltext.predicate = NSPredicate(format: "lbl != nil AND $geometryType == 'LineString'")
+                add(ltext)
 
                 let aton = MLNCircleStyleLayer(identifier: "\(sid)-aton", source: src)
                 aton.minimumZoomLevel = 10
@@ -295,10 +305,11 @@ final class S57MapLayer {
                 // 沉船有 VALSOU 时：浅于安全等深线用 DANGER51，否则 DANGER52（OpenCPN WRECKS02 的取法）
                 sy.iconImageName = NSExpression(format: "TERNARY(symS != nil AND VALSOU != nil AND VALSOU < %f, symS, sym)", sd)
             }
-            for n in ["ptext", "vtext"] {
+            for n in ["ptext", "vtext", "ltext"] {
                 guard let t = style.layer(withIdentifier: "\(sid)-\(n)") as? MLNSymbolStyleLayer else { continue }
                 t.textFontNames = NSExpression(forConstantValue: [fontName])
                 t.textHaloColor = NSExpression(forConstantValue: pal("DEPDW").withAlphaComponent(0.85)); t.textHaloWidth = NSExpression(forConstantValue: 1.2)
+                if n == "ltext" { t.textColor = NSExpression(forConstantValue: pal("CHBLK")); continue }
                 if n == "ptext" { t.textColor = NSExpression(forConstantValue: pal("CHBLK")) }
                 else {
                     // 孤立危险物不再另写水深值；深度 ≤ 安全水深用 SNDG2，否则 SNDG1（同 SNDFRM04 的取色）
@@ -319,13 +330,13 @@ final class S57MapLayer {
 
             // SCAMIN 门控：要素的 `zb`（最小可见缩放桶）≤ 当前缩放桶才显示；缩放桶变化时由 MapController 重新 apply。
             // （MapLibre 7.1.0 的 filter 里不能用 ["zoom"]，故用桶 + 重设谓词。）
-            let gated = ["gfill", "gpat", "gSOLD", "gDASH", "gDOTT", "glc", "slcons", "slconsDash", "sym", "iso", "qual", "ptext", "vtext", "labels", "aton", "danger"]
+            let gated = ["gfill", "gpat", "gSOLD", "gDASH", "gDOTT", "glc", "slcons", "slconsDash", "sym", "iso", "qual", "ptext", "vtext", "ltext", "labels", "aton", "danger"]
             let scaleP = NSPredicate(format: "zb <= %d AND (dc == nil OR dc <= %d)", zoomBucket, store.displayCategory)
             let textP = store.showAllText ? nil : NSPredicate(format: "tg == nil OR tg < 20")
             for n in gated {
                 guard let layer = style.layer(withIdentifier: "\(sid)-\(n)") as? MLNVectorStyleLayer else { continue }
                 var parts = [scaleP]
-                if n == "ptext", let textP { parts.append(textP) }
+                if n == "ptext" || n == "ltext", let textP { parts.append(textP) }
                 if let base = layer.predicate { parts.insert(base, at: 0) }
                 layer.predicate = parts.count == 1 ? parts[0] : NSCompoundPredicate(andPredicateWithSubpredicates: parts)
             }

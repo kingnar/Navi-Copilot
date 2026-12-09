@@ -145,6 +145,8 @@ enum S52Symbols {
         switch f.geometry { case .lines?: table = .lines; case .polygon?: table = .symbolized; default: return [:] }
         guard let m = lookup.match(acronym: f.acronym, attrs: f.attrs, table: table) else { return [:] }
         var x: [String: Any] = ["dc": categoryCode(m.displayCategory)]
+        // 线要素上的文字（TE / TX，如航向线的「045 deg」）：沿线放置
+        if table == .lines, let t = m.text?.render(f.attrs) { x["lbl"] = t; if let g = m.text?.group { x["tg"] = g } }
         if table == .symbolized, let c = m.areaColour { x["ac"] = c }
         if let l = m.line { x["lsP"] = l.pattern.rawValue; x["lsW"] = l.width; x["lsC"] = l.colour }
         if table == .symbolized, let a = m.pattern, S52HpglImages.has(pattern: a) { x["ap"] = "AP|" + a }
