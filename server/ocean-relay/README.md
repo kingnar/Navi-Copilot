@@ -1,6 +1,6 @@
 # ocean-relay（Copernicus Marine 浪 / 海流中转）
 
-部署位置：`oci-sg:/opt/ocean-relay`（systemd：`ocean-relay.service`，监听 `127.0.0.1:8789`，Caddy 在 `relay.example.com:8443/api/v1/ocean/*` 转发）。
+部署位置：`oci-sg:/opt/ocean-relay`（systemd：`ocean-relay.service`，监听 `127.0.0.1:8789`，Caddy 在 `<你的中转域名>/api/v1/ocean/*` 转发）。
 
 - `GET /api/v1/ocean/health` → `{ok, loggedIn}`
 - `GET /api/v1/ocean/points?lat=a,b&lon=c,d&t=unix[,unix…]` → 每点 `waveM / waveFrom（来向）/ curKn / curTo（去向）`

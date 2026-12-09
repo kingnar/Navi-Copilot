@@ -10,6 +10,7 @@
 *.key
 115_open_token*.json
 CLAUDE.local.md
+App/Config/Local.xcconfig
 .claude/settings.local.json
 AGENTS.override.md
 HANDOFF.md.bak

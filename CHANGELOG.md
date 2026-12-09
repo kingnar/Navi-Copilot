@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Changed（中转地址可配置，2026-12-09）
+- 潮汐 / 海流中转的默认地址不再硬编码：由 `App/Config/Base.xcconfig`（默认空）+ 本机 `Local.xcconfig`（已 .gitignore，样例见 `Local.xcconfig.example`）经 Info.plist 注入；空 = 不用中转（潮汐回退离线 37 港调和，海流回退 Open-Meteo Marine）。App 内「取数线路 / 中转」输入框仍可手改。已推送的旧历史里仍含原域名（未改写历史）。
+
 ### Changed（公开源码，2026-12-09）
 - 用户决定公开源码于 https://github.com/kingnar/Navi-Copilot：「关于」页加源码链接；README / Info.plist / THIRD_PARTY_NOTICES 里与 GPL v3 冲突的「保留所有权利」改为按 GPL v3 发布。
 

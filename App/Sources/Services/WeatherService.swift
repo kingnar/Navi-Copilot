@@ -54,7 +54,7 @@ final class WeatherModel {
     private(set) var marineSource = "Copernicus Marine"
     /// 中转地址（与气象导航同一台新加坡服务器）。只发送格点经纬度与时刻；设为空则直接用 Open-Meteo Marine。
     var oceanRelay: String { didSet { UserDefaults.standard.set(oceanRelay, forKey: "oceanRelayURL"); marineUpdated = nil; refreshSoon() } }
-    static let defaultRelay = "https://relay.example.com:8443/api/v1/ocean"
+    static let defaultRelay = RelayConfig.value("NaviOceanRelayURL")
     private(set) var busy = false
     private(set) var marineFallbackNote: String?
 

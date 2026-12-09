@@ -31,7 +31,8 @@ final class OfficialTideService: @unchecked Sendable {
     // 中转不可达时自动回退本地缓存，并在界面提示可切换「离线 37 港调和」同名站。
     // 中转地址可在「官方 485 站」的「取数线路」里配置；服务器只收到港口代码与日期。
 
-    static let defaultRelay = "https://relay.example.com:8443"
+    /// 默认中转地址来自 Info.plist（由 `App/Config/*.xcconfig` 注入，公开源码里为空）；空 = 不用中转。
+    static let defaultRelay = RelayConfig.value("NaviTideRelayURL")
     private var relayBase: URL? {
         let raw = (UserDefaults.standard.object(forKey: "tideRelayURL") as? String) ?? Self.defaultRelay
         let t = raw.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))

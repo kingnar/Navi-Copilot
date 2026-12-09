@@ -1,0 +1,6 @@
+// 构建配置（入库）：中转服务默认地址，公开源码里留空——不带任何自有服务器地址。
+// 自用构建：复制 Local.xcconfig.example 为 Local.xcconfig（已 .gitignore）并填入自己的地址。
+// 空值 = 不用中转：官方 485 站潮汐回退「离线 37 港调和」，海流 / 浪回退 Open-Meteo Marine。
+NAVI_TIDE_RELAY_URL =
+NAVI_OCEAN_RELAY_URL =
+#include? "Local.xcconfig"
