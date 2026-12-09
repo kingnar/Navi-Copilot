@@ -57,6 +57,23 @@ public enum S57GeoJSON {
         return "\(sign)\(whole)"
     }
 
+    /// 线的中点（按长度取一半的位置，用平面经纬度近似；取最长的一条线）。
+    public static func lineMidpoint(_ lines: [[Coord]]) -> Coord? {
+        func len(_ l: [Coord]) -> Double { zip(l, l.dropFirst()).reduce(0) { $0 + hypot($1.1.lon - $1.0.lon, $1.1.lat - $1.0.lat) } }
+        guard let l = lines.max(by: { len($0) < len($1) }), l.count >= 2 else { return lines.first?.first }
+        let half = len(l) / 2
+        var acc = 0.0
+        for (a, b) in zip(l, l.dropFirst()) {
+            let d = hypot(b.lon - a.lon, b.lat - a.lat)
+            if acc + d >= half, d > 0 {
+                let t = (half - acc) / d
+                return Coord(lon: a.lon + (b.lon - a.lon) * t, lat: a.lat + (b.lat - a.lat) * t)
+            }
+            acc += d
+        }
+        return l[l.count / 2]
+    }
+
     /// 水深点的整数部分与小数部分（小数部分供 SNDFRM04 缩小显示；无小数时为空串）。两者拼起来等于 `soundingLabel` 去掉小数点。
     public static func soundingParts(_ d: Double) -> (whole: String, frac: String) {
         let l = soundingLabel(d)
@@ -111,7 +128,15 @@ public enum S57GeoJSON {
             // 面中心符号：`asym` 是符号名，在面内部点另输出一个点要素（属性 `sym`），面本身不带
             faceProps["asym"] = nil
             feats.append(["type": "Feature", "properties": faceProps, "geometry": geom])
-            faceProps["asym2"] = nil
+            faceProps["asym2"] = nil; faceProps["asym"] = nil; faceProps["asymRot"] = nil
+            // 线要素的中点符号：`asym`（符号名）+ 可选 `asymRot`（旋转角），在线中点另输出点要素
+            if case .lines(let ls) = g, case let name as String = props["asym"], let c = lineMidpoint(ls) {
+                var p = props; p["sym"] = name; p["asym"] = nil; p["asym2"] = nil
+                if let r = props["asymRot"] { p["symRot"] = r }
+                p["asymRot"] = nil
+                for k in ["lsP", "lsW", "lsC", "lc", "lcW", "lbl"] { p[k] = nil }
+                feats.append(["type": "Feature", "properties": p, "geometry": ["type": "Point", "coordinates": pos(c)]])
+            }
             if case .polygon(let rings) = g, let c = interiorPoint(rings) {
                 for key in ["asym", "asym2"] {
                     guard case let name as String = props[key] else { continue }

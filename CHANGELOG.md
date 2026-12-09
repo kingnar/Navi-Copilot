@@ -35,6 +35,10 @@
 - **低精度圈 QUAPNT01**：新增 `S57Quality`，QUAPOS 为 2…9 的水下危险物（OBSTRN / WRECKS / UWTROC 点）叠加 QUAPOS01（4，近似）/ QUAPOS02（5，不确定）/ QUAPOS03（7、8，报告）或低精度问号；OpenCPN 的 `LOWACC03` 图集里没有，改用同族 `LOWACC01`。模拟器里已看到 PA 标记。`cacheVersion` 11 → 12，S57Kit 测试 61 → 64。
 - 未做：QUALIN01（线要素边上的 QUAPOS 线型）、QUAPNT01 对灯 / 浮标等其他点要素的应用（OpenCPN 只在 OBSTRN04 / WRECKS02 里调用它）。
 
+### Added（P4n 线要素中点符号）
+- **线中点符号（P4n）**：查找表线要素的 `SY(..)`（WATTUR02 水流 / SNDWAV02 沙波 / GATCON 闸门 / RDOCAL02 无线电呼叫点等）经 `asym` / `asymRot` 在线的长度中点另输出点要素；`S57GeoJSON.lineMidpoint`（取最长线按长度一半定位，1 个单测）。模拟器（37.8296, -122.3608, z16）可见 WATTUR02 波纹符号；未与 NOAA 同视口对比。`cacheVersion` 23 → 24。
+- **仍未做**：同一线要素多条 TE（只取第一条）；`QUALIN01`（需解析边 `ATTV` 的 QUAPOS）；P5：性能评估与用可分发数据替换 OpenCPN 的 GPL 数据（符号表 / 查找表 / 调色板 / 光栅符号），后者是分发前的硬性前置，需另行决定来源。
+
 ### Added（P4m 线要素文字）
 - **沿线文字（P4m）**：查找表线要素的 `TE / TX`（推荐航迹 RECTRC、航向线 NAVLNE、深水航路中心线 DWRTCL、RCRTCL 等的「057 deg」）经 `lbl` / `tg` 写进线要素，新增沿线放置的文字层 `ltext`（`symbol-placement: line`，同样受 SCAMIN、显示类别与文字组开关控制）；点文字层改为只吃点要素（`$geometryType == 'Point'`）。`cacheVersion` 22 → 23。模拟器在 Oakland Outer 附近（37.8065, -122.345, z16）验证：推荐航迹旁出现「057 deg」并沿线旋转；未与 NOAA 同视口对比。
 - **未做**：线要素上的 `SY`（RDOCAL02 / SNDWAV02 / WATTUR02 等线中点符号）、多条 TE 同一要素只取第一条、`QUALIN01`（需要解析边的 QUAPOS 属性，当前只解析了点的）；这些列入 P4n。

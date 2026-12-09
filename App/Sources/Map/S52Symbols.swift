@@ -147,6 +147,14 @@ enum S52Symbols {
         var x: [String: Any] = ["dc": categoryCode(m.displayCategory)]
         // 线要素上的文字（TE / TX，如航向线的「045 deg」）：沿线放置
         if table == .lines, let t = m.text?.render(f.attrs) { x["lbl"] = t; if let g = m.text?.group { x["tg"] = g } }
+        // 线要素的中点符号（RDOCAL02 / SNDWAV02 / WATTUR02 …）；有旋转属性（如 ORIENT）时带上
+        if table == .lines, let sy = m.symbol, cells[sy] != nil {
+            x["asym"] = sy
+            if let d = m.rotationDeg { x["asymRot"] = d }
+            else if let a = m.rotationAttr {
+                switch f.attrs[a] { case .double(let d)?: x["asymRot"] = d; case .int(let i)?: x["asymRot"] = Double(i); default: break }
+            }
+        }
         if table == .symbolized, let c = m.areaColour { x["ac"] = c }
         if let l = m.line { x["lsP"] = l.pattern.rawValue; x["lsW"] = l.width; x["lsC"] = l.colour }
         if table == .symbolized, let a = m.pattern, S52HpglImages.has(pattern: a) { x["ap"] = "AP|" + a }

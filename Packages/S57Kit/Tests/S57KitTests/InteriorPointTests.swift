@@ -22,4 +22,12 @@ import Testing
         let p = S57GeoJSON.interiorPoint([outer, hole])!
         #expect(S57GeoJSON.contains(outer, p) && !S57GeoJSON.contains(hole, p))
     }
+
+    @Test func lineMidpoint() {
+        let l = ring([(0, 0), (4, 0), (4, 4)])      // 总长 8，中点在 (4, 0)
+        let m = S57GeoJSON.lineMidpoint([l])!
+        #expect(abs(m.lon - 4) < 1e-9 && abs(m.lat) < 1e-9)
+        let short = ring([(0, 0), (1, 0)])
+        #expect(S57GeoJSON.lineMidpoint([short, l])!.lon == 4, "取最长的线")
+    }
 }
