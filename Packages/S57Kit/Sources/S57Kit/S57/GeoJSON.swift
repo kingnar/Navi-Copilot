@@ -91,6 +91,7 @@ public enum S57GeoJSON {
             for (k, v) in f.attrs {
                 switch v { case .int(let i): props[k] = i; case .double(let d): if d.isFinite { props[k] = d }; case .string(let s): props[k] = s; case .list(let l): props[k] = l }
             }
+            let avl = props.removeValue(forKey: "avl") as? String   // 线 / 面的水深值：另输出一个点要素放文字
             if f.acronym == "LIGHTS", let lbl = S57Portrayal.lightLabel(attrs: f.attrs) {
                 props["lightLabel"] = lbl
             }
@@ -127,7 +128,7 @@ public enum S57GeoJSON {
             }
             // 面要素：填充色 `ac` 留在面上，边界线型 `lsP/lsW/lsC` 只放在 `_edge` 线要素上（否则线图层会连被屏蔽的边一起描）
             var faceProps = props
-            if case .polygon = g { for k in ["lsP", "lsW", "lsC", "lc"] { faceProps[k] = nil } }
+            if case .polygon = g { for k in ["lsP", "lsW", "lsC", "lc", "lbl", "tg", "tj", "tc"] { faceProps[k] = nil } }
             // 面中心符号：`asym` 是符号名，在面内部点另输出一个点要素（属性 `sym`），面本身不带
             faceProps["asym"] = nil; faceProps["asym2"] = nil; faceProps["asymRot"] = nil; faceProps["asym2Rot"] = nil
             feats.append(["type": "Feature", "properties": faceProps, "geometry": geom])
@@ -153,7 +154,23 @@ public enum S57GeoJSON {
                     guard case let name as String = props[key] else { continue }
                     var p = props; p["sym"] = name; p["asym"] = nil; p["asym2"] = nil; p["asymRot"] = nil; p["asym2Rot"] = nil
                     if let r = props[rk] { p["symRot"] = r }
-                    for k in ["ac", "ap", "lsP", "lsW", "lsC", "lc", "lcW"] { p[k] = nil }
+                    for k in ["ac", "ap", "lsP", "lsW", "lsC", "lc", "lcW", "lbl", "tg", "tj", "tc"] { p[k] = nil }
+                    feats.append(["type": "Feature", "properties": p, "geometry": ["type": "Point", "coordinates": pos(c)]])
+                }
+                // 面上的文字（TE / TX，如海域名、锚地名）：在面内部点另输出一个文字点
+                if props["lbl"] is String {
+                    var p = props
+                    for k in ["ac", "ap", "lsP", "lsW", "lsC", "lc", "lcW", "asym", "asym2", "asymRot", "asym2Rot", "sym", "iso", "dv", "hostD1"] { p[k] = nil }
+                    p["vo"] = 1; p["tk"] = 2   // 面文字放置优先级低于点要素名称（冲突时让位）
+                    feats.append(["type": "Feature", "properties": p, "geometry": ["type": "Point", "coordinates": pos(c)]])
+                }
+            }
+            if let avl {
+                var c: Coord?
+                if case .lines(let ls) = g { c = lineMidpoint(ls) } else if case .polygon(let rs) = g { c = interiorPoint(rs) }
+                if let c {
+                    var p = props; p["vlbl"] = avl; p["vo"] = 1
+                    for k in ["ac", "ap", "lsP", "lsW", "lsC", "lc", "lcW", "asym", "asym2", "asymRot", "asym2Rot", "lbl", "iso", "dv", "hostD1", "sym"] { p[k] = nil }
                     feats.append(["type": "Feature", "properties": p, "geometry": ["type": "Point", "coordinates": pos(c)]])
                 }
             }
@@ -167,7 +184,7 @@ public enum S57GeoJSON {
                 bnd = zip(bnd, f.boundaryLow).filter { !$0.1 }.map(\.0)   // QUALIN01：低精度边由 LOWACC21 替换
             }
             if case .polygon = g, !bnd.isEmpty {
-                var p = props; p["_edge"] = 1; p["ac"] = nil; p["ap"] = nil; p["asym"] = nil; p["asym2"] = nil; p["asymRot"] = nil; p["asym2Rot"] = nil
+                var p = props; p["_edge"] = 1; p["lbl"] = nil; p["ac"] = nil; p["ap"] = nil; p["asym"] = nil; p["asym2"] = nil; p["asymRot"] = nil; p["asym2Rot"] = nil
                 feats.append(["type": "Feature", "properties": p, "geometry": ["type": "MultiLineString", "coordinates": bnd.map { $0.map(pos) }]])
             }
         }

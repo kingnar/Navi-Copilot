@@ -97,6 +97,17 @@ def parse_symbols(root):
         out[name] = {"x": int(g.attrib["x"]), "y": int(g.attrib["y"]),
                      "w": int(bm.attrib["width"]), "h": int(bm.attrib["height"]),
                      "px": int(pv.attrib["x"]), "py": int(pv.attrib["y"])}
+    # 位图面图案（如 FOULAR01、CROSSX02）：图集里的一块方形，作为整幅平铺图，键为「AP|名」，不做枢轴补边
+    pats = root.find("patterns")
+    for it in (pats if pats is not None else []):
+        bm = it.find("bitmap")
+        name = (it.findtext("name") or "").strip()
+        if bm is None or not name:
+            continue
+        g, pv = bm.find("graphics-location"), bm.find("pivot")
+        out["AP|" + name] = {"x": int(g.attrib["x"]), "y": int(g.attrib["y"]),
+                             "w": int(bm.attrib["width"]), "h": int(bm.attrib["height"]),
+                             "px": int(pv.attrib["x"]), "py": int(pv.attrib["y"])}
     return out
 
 

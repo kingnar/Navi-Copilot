@@ -42,13 +42,13 @@ import Foundation
     }
     @Test func 要素文字规则() throws {
         let m = try lookup().match(acronym: "BOYLAT", attrs: ["BOYSHP": .int(2), "COLOUR": .list([3, 4, 3])])
-        #expect(m?.text == .init(format: "%s", attribute: "OBJNAM", group: 21))
+        #expect(m?.text?.format == "%s" && m?.text?.attribute == "OBJNAM" && m?.text?.group == 21)
         #expect(m?.text?.render(["OBJNAM": .string("No 3")]) == "No 3")
         #expect(m?.text?.render([:]) == nil)
         #expect(m?.text?.render(["OBJNAM": .string("")]) == nil)
-        let bn = S52PointLookup.TextRule(format: "bn %s", attribute: "OBJNAM", group: 21)
+        let bn = S52PointLookup.TextRule(format: "bn %s", attribute: "OBJNAM", group: 21, hjust: 3, vjust: 1, xoffs: 0, yoffs: 0, colour: nil)
         #expect(bn.render(["OBJNAM": .string("7")]) == "bn 7")
-        let kn = S52PointLookup.TextRule(format: "%4.1lf kn", attribute: "CURVEL", group: 31)
+        let kn = S52PointLookup.TextRule(format: "%4.1lf kn", attribute: "CURVEL", group: 31, hjust: 3, vjust: 1, xoffs: 0, yoffs: 0, colour: nil)
         #expect(kn.render(["CURVEL": .double(2.34)]) == " 2.3 kn")
     }
     @Test func 线型与面填充指令() throws {
@@ -103,5 +103,29 @@ import Foundation
         #expect(m.symbols[0] == .init(name: "AAA01", rotationAttr: "ORIENT", rotationDeg: nil))
         #expect(m.symbols[1] == .init(name: "BBB02", rotationAttr: nil, rotationDeg: 90))
         #expect(m.symbol == "AAA01")
+    }
+}
+
+@Suite struct UnknownObjectTests {
+    @Test func unknownAndMalformed() throws {
+        let q = "\"######\""   // 物标名 ######
+        let json = "{\"paper\":{" + q + ":[{\"a\":[],\"i\":\"SY(QUESMRK1)\",\"c\":\"Standard\",\"g\":\"21010\"}],"
+            + "\"DAYMAR\":[{\"a\":[],\"i\":\"SY(TOPSHP09;TE('%s','OBJNAM',2,1,2,'15110',-1,-1,CHBLK,21)\",\"c\":\"Standard\",\"g\":\"1\"}]}}"
+        let lk = try S52PointLookup(json: Data(json.utf8))
+        #expect(lk.match(acronym: "NEWOBJ", attrs: [:])?.symbol == "QUESMRK1")
+        #expect(lk.match(acronym: "M_COVR", attrs: [:]) == nil)
+        #expect(lk.match(acronym: "C_AGGR", attrs: [:]) == nil)
+        let m = try #require(lk.match(acronym: "DAYMAR", attrs: [:]))
+        #expect(m.symbol == "TOPSHP09" && m.symbols.first?.name == "TOPSHP09" && m.texts.count == 1)
+    }
+}
+
+@Suite struct TextLayoutTests {
+    @Test func parsesJustAndOffsets() throws {
+        let json = "{\"paper\":{\"X\":[{\"a\":[],\"i\":\"TE('%s','OBJNAM',2,1,2,'15110',-1,-2,CHMGD,21);TX(NATSUR,3,2,2,'15110',1,0,CHBLK,25)\",\"c\":\"Standard\",\"g\":\"1\"}]}}"
+        let lk = try S52PointLookup(json: Data(json.utf8))
+        let m = try #require(lk.match(acronym: "X", attrs: [:]))
+        #expect(m.texts[0].layoutKey == "2|1|-1|-2" && m.texts[0].colour == "CHMGD")
+        #expect(m.texts[1].layoutKey == "3|2|1|0" && m.texts[1].colour == "CHBLK" && m.texts[1].group == 25)
     }
 }

@@ -90,6 +90,19 @@ final class S57MapLayer {
                 add(fill("it")); add(fill("vs")); add(fill("ms")); add(fill("md")); add(fill("dw")); add(fill("land"))
                 add(fill("gfill"))   // 通用面填充（查找表 AC）
                 add(fill("gpat"))    // 通用面图案（查找表 AP）
+                // DATCVR01：超比例尺图案（显示比例尺比图的编制比例尺更大时，在该图覆盖范围内铺 OVERSC01）与覆盖界限 HODATA01
+                if let z = Self.overscaleZoom(ch) {
+                    let ov = fill("ovsc")
+                    ov.minimumZoomLevel = z
+                    ov.fillPattern = NSExpression(forConstantValue: "AP|OVERSC01")
+                    ov.predicate = NSPredicate(format: "class == 'M_COVR' AND CATCOV == 1 AND $geometryType == 'Polygon'")
+                    add(ov)
+                }
+                let hd = line("hodata")
+                hd.predicate = NSPredicate(format: "_edge == 1 AND class == 'M_COVR'")
+                hd.linePattern = NSExpression(forConstantValue: "LC|HODATA01")
+                hd.lineWidth = NSExpression(forConstantValue: (S52HpglImages.lineHeight("HODATA01") ?? 8).rounded(.up) + 1)
+                add(hd)
                 // 2. 航道/限制区/锚地与码头面
                 add(fill("slconsFill"))
                 add(line("gSOLD")); add(line("gDASH")); add(line("gDOTT")); add(line("glc"))   // 通用线 / 面边界（查找表 LS）
@@ -187,6 +200,7 @@ final class S57MapLayer {
         let c = colors(for: theme), sd = store.safetyDepth, sc = store.safetyContour
         func pal(_ t: String) -> UIColor { S52Palette.color(t, theme) }
         let shallowC = store.shallowContour, deepC = store.deepContour, four = store.fourShades
+        let layoutExprs = S52Symbols.textLayout
         let fontName = baseStyle == .offline ? "NotoSans-Regular" : "Noto Sans Regular"
         if symbolTheme != theme {
             symbolTheme = theme
@@ -304,7 +318,11 @@ final class S57MapLayer {
                 t.textFontNames = NSExpression(forConstantValue: [fontName])
                 t.textHaloColor = NSExpression(forConstantValue: pal("DEPDW").withAlphaComponent(0.85)); t.textHaloWidth = NSExpression(forConstantValue: 1.2)
                 if n == "ltext" { t.textColor = NSExpression(forConstantValue: pal("CHBLK")); continue }
-                if n == "ptext" { t.textColor = NSExpression(forConstantValue: pal("CHBLK")) }
+                if n == "ptext" {
+                    t.textColor = S52Symbols.colourMatch(key: "tc", theme: theme, fallback: pal("CHBLK"))   // TE / TX 指定的文字色
+                    t.textAnchor = layoutExprs.anchor; t.textOffset = layoutExprs.offset
+                    t.symbolSortKey = NSExpression(format: "TERNARY(tk != nil, tk, 1)")
+                }
                 else {
                     // 孤立危险物不再另写水深值；深度 ≤ 安全水深用 SNDG2，否则 SNDG1（同 SNDFRM04 的取色）
                     t.predicate = NSPredicate(format: "vlbl != nil AND NOT (\(isoCond))")
@@ -313,12 +331,12 @@ final class S57MapLayer {
             }
             (style.layer(withIdentifier: "\(sid)-iso") as? MLNSymbolStyleLayer)?.predicate = NSPredicate(format: isoCond)
             if let at = style.layer(withIdentifier: "\(sid)-aton") as? MLNCircleStyleLayer {
-                at.predicate = NSPredicate(format: "sym == nil AND class IN %@", ["LIGHTS", "BOYLAT", "BOYCAR", "BOYISD", "BOYSAW", "BOYSPP", "BCNLAT", "BCNCAR", "BCNISD", "BCNSAW", "BCNSPP", "MORFAC"])
+                at.predicate = NSPredicate(format: "sym == nil AND vo == nil AND $geometryType == 'Point' AND class IN %@", ["LIGHTS", "BOYLAT", "BOYCAR", "BOYISD", "BOYSAW", "BOYSPP", "BCNLAT", "BCNCAR", "BCNISD", "BCNSAW", "BCNSPP", "MORFAC"])
                 at.circleColor = NSExpression(forConstantValue: c.aton)
                 at.circleStrokeColor = NSExpression(forConstantValue: pal("DEPDW"))
             }
             let dg = style.layer(withIdentifier: "\(sid)-danger") as? MLNCircleStyleLayer
-            dg?.predicate = NSPredicate(format: "sym == nil AND NOT (\(isoCond)) AND class IN %@", ["OBSTRN", "WRECKS", "UWTROC"])
+            dg?.predicate = NSPredicate(format: "sym == nil AND vo == nil AND $geometryType == 'Point' AND NOT (\(isoCond)) AND class IN %@", ["OBSTRN", "WRECKS", "UWTROC"])
             dg?.circleColor = NSExpression(forConstantValue: UIColor.clear)
             dg?.circleStrokeColor = NSExpression(forConstantValue: c.danger)
 
@@ -335,6 +353,15 @@ final class S57MapLayer {
                 layer.predicate = parts.count == 1 ? parts[0] : NSCompoundPredicate(andPredicateWithSubpredicates: parts)
             }
         }
+    }
+
+    /// 超比例尺起始缩放：显示比例尺分母 < 该图编制比例尺分母时为超比例尺；按图幅中心纬度换算（1 级缩放 = 分母减半）。
+    /// 阈值取「显示比例尺比编制比例尺更大」即 1 倍，与顶栏提示一致【待核实：S-52 原文是否另有倍数】。
+    static func overscaleZoom(_ ch: ChartInfo) -> Float? {
+        guard ch.compilationScale > 0, ch.bbox.count == 4 else { return nil }
+        let lat = (ch.bbox[1] + ch.bbox[3]) / 2
+        let den10 = ChartStore.displayScale(zoom: 10, lat: lat)
+        return Float(10 + log2(den10 / Double(ch.compilationScale)))
     }
 
     /// 当前缩放对应的 SCAMIN 桶（与 `ChartStore.scaminBucket` 的 0 / 10 / 12 / 14 / 16 / 18 一致）。

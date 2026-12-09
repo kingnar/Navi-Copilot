@@ -56,6 +56,13 @@ public struct S52PointLookup: Sendable {
         public let format: String
         public let attribute: String
         public let group: Int?
+        public let hjust: Int      // 1 居中 / 2 右对齐 / 3 左对齐（枢轴点在文字的哪一侧）
+        public let vjust: Int      // 1 底 / 2 中 / 3 顶
+        public let xoffs: Int      // 水平偏移，单位 = 平均字宽，正为右
+        public let yoffs: Int      // 垂直偏移，单位 = 字高，正为下（OpenCPN 取法）
+        public let colour: String? // 色名
+        /// 版式串 `h|v|x|y`，供图层按它选锚点与偏移。
+        public var layoutKey: String { "\(hjust)|\(vjust)|\(xoffs)|\(yoffs)" }
         /// 按规则格式化属性值；属性缺失或为空返回 nil。仅支持 `%s` 与 `%.1lf` 一类浮点格式。
         public func render(_ attrs: [String: S57Attr]) -> String? {
             guard let v = attrs[attribute] else { return nil }
@@ -74,8 +81,19 @@ public struct S52PointLookup: Sendable {
         tables = try JSONDecoder().decode([String: [String: [Entry]]].self, from: json)
     }
 
+    /// 查找表里出现过的全部文字版式串（`h|v|x|y`），供图层按版式建匹配表。
+    public var allTextLayouts: Set<String> {
+        var out: Set<String> = []
+        for (_, objs) in tables { for (_, es) in objs { for e in es where e.i.contains("TE(") || e.i.contains("TX(") {
+            for t in Self.parse(e).texts { out.insert(t.layoutKey) }
+        } } }
+        return out
+    }
+
     public func match(acronym: String, attrs: [String: S57Attr], table: Table = .paper) -> Match? {
-        guard let entries = tables[table.rawValue]?[acronym] else { return nil }
+        // 查找表里没有的物标按 S-52 画未知物标符号（条目名 `######`）；元数据 `M_*`、集合 `C_*`、制图物标 `$*` 不画
+        let unknown = tables[table.rawValue]?[acronym] == nil && !(acronym.hasPrefix("M_") || acronym.hasPrefix("C_") || acronym.hasPrefix("$"))
+        guard let entries = tables[table.rawValue]?[unknown ? "######" : acronym] else { return nil }
         for e in entries where e.a.allSatisfy({ Self.satisfied($0[0], $0[1], attrs) }) {
             return Self.parse(e)
         }
@@ -102,23 +120,32 @@ public struct S52PointLookup: Sendable {
             guard let end = rest.firstIndex(of: ")") else { return nil }
             return rest[..<end].split(separator: ",", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
         }
-        let sy = call("SY")
+        var sy = call("SY")
+        // 个别源数据缺右括号，写成 `SY(TOPSHP09;TE(...`：符号名只取到 `;` 或 `(` 之前
+        if sy != nil, let first = sy?.first, let cut = first.firstIndex(where: { $0 == ";" || $0 == "(" }) { sy?[0] = String(first[..<cut]) }
         var rotAttr: String?, rotDeg: Double?
         if let sy, sy.count > 1 { if let d = Double(sy[1]) { rotDeg = d } else { rotAttr = sy[1] } }
+        // 版式参数：对齐可能写成 `$JUSTH=3` 这类变量，取等号后的数；缺省左 / 底（S-52 缺省）
+        func just(_ a: [String], _ i: Int) -> Int { a.count > i ? Int(a[i].split(separator: "=").last.map(String.init) ?? "") ?? 3 : 3 }
+        func int(_ a: [String], _ i: Int) -> Int { a.count > i ? Int(a[i]) ?? 0 : 0 }
         var texts: [TextRule] = []
         for part in e.i.split(separator: ";") {
             let p = String(part).trimmingCharacters(in: .whitespaces)
             if p.hasPrefix("TE("), let te = splitArgs(p, "TE"), te.count >= 2 {
-                texts.append(TextRule(format: unquote(te[0]), attribute: unquote(te[1]), group: te.count > 9 ? Int(te[9]) : nil))
+                texts.append(TextRule(format: unquote(te[0]), attribute: unquote(te[1]), group: te.count > 9 ? Int(te[9]) : nil,
+                                      hjust: just(te, 2), vjust: just(te, 3), xoffs: int(te, 6), yoffs: int(te, 7), colour: te.count > 8 ? te[8] : nil))
             } else if p.hasPrefix("TX("), let tx = splitArgs(p, "TX"), let a = tx.first {
-                texts.append(TextRule(format: "%s", attribute: unquote(a), group: tx.count > 8 ? Int(tx[8]) : nil))
+                texts.append(TextRule(format: "%s", attribute: unquote(a), group: tx.count > 8 ? Int(tx[8]) : nil,
+                                      hjust: just(tx, 1), vjust: just(tx, 2), xoffs: int(tx, 5), yoffs: int(tx, 6), colour: tx.count > 7 ? tx[7] : nil))
             }
         }
         let text = texts.first
         var syms: [SymbolRef] = []
         for part in e.i.split(separator: ";") {
             let p = String(part).trimmingCharacters(in: .whitespaces)
-            guard p.hasPrefix("SY("), let a = splitArgs(p, "SY"), let n = a.first, !n.isEmpty else { continue }
+            guard p.hasPrefix("SY(") else { continue }
+            let a = splitArgs(p, "SY") ?? [String(p.dropFirst(3))]   // 缺右括号时整段就是符号名
+            guard let n = a.first, !n.isEmpty else { continue }
             var ra: String?, rd: Double?
             if a.count > 1, !a[1].isEmpty { if let d = Double(a[1]) { rd = d } else { ra = a[1] } }
             syms.append(SymbolRef(name: n, rotationAttr: ra, rotationDeg: rd))

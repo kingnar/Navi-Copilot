@@ -46,7 +46,7 @@ enum ChartImportError: Error { case noCells, badZip, parse(String), tooLarge }
 @Observable
 final class ChartStore {
     static let schema = 1
-    static let cacheVersion = 30
+    static let cacheVersion = 37
     private struct FileModel: Codable { var schemaVersion: Int; var charts: [ChartInfo] }
 
     private(set) var charts: [ChartInfo] = []
@@ -383,12 +383,16 @@ final class ChartStore {
                 if case .double(let v)? = f.attrs["VALDCO"] { return v }; if case .int(let v)? = f.attrs["VALDCO"] { return Double(v) }; return nil
             }).sorted()
             let depthAreas = ds.features.compactMap { S57Hazard.DepthArea(feature: $0) }
+            let floatingAtons = Set(ds.features.compactMap { f -> String? in
+                guard S57Topmark.floatingHosts.contains(f.acronym), case .point(let c)? = f.geometry else { return nil }
+                return S57Topmark.key(c)
+            })
             let json = S57GeoJSON.data(ds.features, depthEdges: ds.depthEdges, extra: { f in
                 var x: [String: Any] = [:]
                 if case .int(let sc)? = f.attrs["SCAMIN"], sc > 0 { x["zb"] = scaminBucket(sc, lat: lat0) } else { x["zb"] = 0 }
-                if case .point? = f.geometry { for (k, v) in S52Symbols.properties(for: f, depthAreas: depthAreas) { x[k] = v } }
+                if case .point? = f.geometry { for (k, v) in S52Symbols.properties(for: f, depthAreas: depthAreas, floatingAtons: floatingAtons) { x[k] = v } }
                 else if case .soundings? = f.geometry { if let d = S52Symbols.handwrittenCategory(for: f) { x["dc"] = d } }
-                else { for (k, v) in S52Symbols.shapeProperties(for: f) { x[k] = v } }
+                else { for (k, v) in S52Symbols.shapeProperties(for: f, depthAreas: depthAreas) { x[k] = v } }
                 return x
             })
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

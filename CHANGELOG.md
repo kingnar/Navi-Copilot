@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+### Added（P5 增量：A1–A6、B1–B3，2026-12-08）
+- **OBSTRN04 / WRECKS02 线、面分支**（移植自 OpenCPN `s52cnsy.cpp`，GPL-2+）：`S57Hazard.evaluateShape`；障碍物 / 沉船面与线按水深与水位给色、图案（FOULAR01 等）、低精度线与水深值标签；DEPVAL01 未实现【待核实】。
+- **缺失图案补齐**：`gen_s52_tables.py` 把图集位图图案以 `AP|名` 收入 `symbols.json`（FOULAR01 / CROSSX02 等）；LC NEWOBJ01 / ARCSLN01 在 OpenCPN 数据里不存在，未补。
+- **未知物标兜底**：查找表无该类物标时按 `######` 条目画；NEWOBJ 无符号时画问号（QUESMRK1）。
+- **SY 解析容错**：`SY(名;TE(…)` 缺右括号不再丢符号。
+- **TOPMAR01 顶标**：`S57Topmark` 按 TOPSHP 与宿主（浮标 / 灯船）选符号。
+- **超比例尺（DATCVR01 部分）**：每图一层 M_COVR 面铺 `AP(OVERSC01)`，minzoom 由编制比例尺换算（阈值取 1 倍【待核实】）；覆盖界限画 `LC(HODATA01)`。
+- **面文字**：SEAARE / LNDRGN / BUAARE 等面在内部点出文字（优先级低于点要素）。
+- **TE / TX 版式**：`TextRule` 解析 hjust / vjust / xoffs / yoffs / 颜色，图层按版式设锚点、偏移与文字色。
+- **SBDARE 底质文字**：`S57Seabed` 把 NATSUR / NATQUA 译成缩写；码值已对 OpenCPN 数据核对，**缩写与组合写法凭 INT 1 记忆，【待核实】**。
+- `cacheVersion` 30 → 37；S57Kit 测试 88 项。覆盖统计：手写层之外 6099 个要素，有表达者由约 89% 升至约 93%（脚本粗算，不代表画得对）。
+
 ### Added（P4 补齐，2026-12-08）
 - **显示类别过滤覆盖手写图层**：DEPARE / LNDARE / COALNE / DEPCNT / SLCONS / BRIDGE / SOUNDG 等要素按查找表写入 `dc`，「基本」档只剩水深面、陆地与岸线（模拟器已验）；`cacheVersion` 现为 30。
 - **QUALIN01 改为替换**：COALNE / SLCONS 线与 LNDARE 边界中 QUAPOS 2..9 的边不再画原线，改画 LOWACC21 线型（模拟器已验）。

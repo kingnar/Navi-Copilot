@@ -75,6 +75,74 @@ public enum S57Hazard {
         return Result(symbol: sym, shallowSymbol: shallow, depthValue: dv, isolatedCandidate: candidate)
     }
 
+    /// 线 / 面分支的表达（OBSTRN04 / WRECKS02，转述自 OpenCPN `s52cnsy.cpp`）。与点分支一样，孤立危险物的最后比较留给渲染层。
+    public struct ShapeResult: Equatable, Sendable {
+        public let line: (pattern: String, width: Int, colour: String)?   // LS：SOLD / DASH / DOTT
+        public let areaColour: String?                                    // AC
+        public let areaPattern: String?                                   // AP
+        public let lowAccuracyLine: String?                               // LC（QUAPOS 2..9 时替换 LS）
+        public let valueLabel: Double?                                    // 在线中点 / 面中心写的水深值（SNDFRM02）
+        public let depthValue: Double?                                    // UDWHAZ 比较用深度
+        public let isolatedCandidate: Bool
+        public static func == (a: Self, b: Self) -> Bool {
+            a.line?.pattern == b.line?.pattern && a.line?.width == b.line?.width && a.line?.colour == b.line?.colour
+                && a.areaColour == b.areaColour && a.areaPattern == b.areaPattern && a.lowAccuracyLine == b.lowAccuracyLine
+                && a.valueLabel == b.valueLabel && a.depthValue == b.depthValue && a.isolatedCandidate == b.isolatedCandidate
+        }
+    }
+
+    /// `CS(OBSTRN04)` / `CS(WRECKS02)` 的线、面分支。`isArea` 区分面与线。面要素无 VALSOU 时 OpenCPN 还会调 `_DEPVAL01` 取下方水深面的最小深度，
+    /// 这里未实现（按属性取缺省深度）【待核实：与 OpenCPN 在无 VALSOU 的面障碍物上可能不同】。
+    public static func evaluateShape(csp: String, attrs: [String: S57Attr], isArea: Bool) -> ShapeResult? {
+        let isWreck = csp == "WRECKS02"
+        guard csp == "OBSTRN04" || isWreck else { return nil }
+        let valsou = double(attrs["VALSOU"])
+        let watlev = int(attrs["WATLEV"]), catobs = int(attrs["CATOBS"])
+        let quapos = int(attrs["QUAPOS"])
+        let lowAcc = quapos.map { (2..<10).contains($0) } ?? false
+        // UDWHAZ 比较深度与候选：沿用点分支（evaluate 对 UWTROC 等的差异只在符号，深度规则相同）
+        let pt = evaluate(acronym: isWreck ? "WRECKS" : "OBSTRN", csp: csp, attrs: attrs)
+        let dv = pt?.depthValue, cand = pt?.isolatedCandidate ?? false
+        func ls(_ p: String, _ c: String) -> (String, Int, String) { (p, 2, c) }
+
+        if isWreck {
+            var line: (String, Int, String)?, ac: String?
+            if lowAcc { /* LC 替换线型 */ }
+            else if let v = valsou { line = v <= 20 ? ls("DOTT", "CHBLK") : ls("DASH", "CHBLK") }
+            else {
+                switch watlev {
+                case 1?, 2?: line = ls("SOLD", "CSTLN")
+                case 4?: line = ls("DASH", "CSTLN")
+                default: line = ls("DOTT", "CSTLN")
+                }
+            }
+            if valsou == nil, isArea {
+                switch watlev { case 1?, 2?: ac = "CHBRN"; case 4?: ac = "DEPIT"; default: ac = "DEPVS" }
+            }
+            return ShapeResult(line: line, areaColour: ac, areaPattern: nil, lowAccuracyLine: lowAcc ? "LOWACC41" : nil,
+                               valueLabel: (valsou ?? 99) <= 20 ? valsou : nil, depthValue: dv, isolatedCandidate: cand)
+        }
+        if !isArea {
+            if lowAcc { return ShapeResult(line: nil, areaColour: nil, areaPattern: nil, lowAccuracyLine: "LOWACC31", valueLabel: nil, depthValue: dv, isolatedCandidate: cand) }
+            let l = (valsou ?? 0) > 20 ? ls("DASH", "CHBLK") : ls("DOTT", "CHBLK")
+            return ShapeResult(line: l, areaColour: nil, areaPattern: nil, lowAccuracyLine: nil,
+                               valueLabel: (valsou ?? 99) <= 20 ? valsou : nil, depthValue: dv, isolatedCandidate: cand)
+        }
+        // OBSTRN04 面
+        if let v = valsou {
+            return ShapeResult(line: v <= 20 ? ls("DOTT", "CHBLK") : ls("DASH", "CHBLK"), areaColour: nil, areaPattern: nil, lowAccuracyLine: nil,
+                               valueLabel: v, depthValue: dv, isolatedCandidate: cand)
+        }
+        switch watlev {
+        case 1?, 2?: return ShapeResult(line: ls("SOLD", "CSTLN"), areaColour: "CHBRN", areaPattern: nil, lowAccuracyLine: nil, valueLabel: nil, depthValue: dv, isolatedCandidate: cand)
+        case 4?: return ShapeResult(line: ls("DASH", "CSTLN"), areaColour: "DEPIT", areaPattern: nil, lowAccuracyLine: nil, valueLabel: nil, depthValue: dv, isolatedCandidate: cand)
+        case 3?, 5?:
+            return ShapeResult(line: ls("DOTT", "CHBLK"), areaColour: "DEPVS", areaPattern: catobs == 6 ? "FOULAR01" : nil, lowAccuracyLine: nil, valueLabel: nil, depthValue: dv, isolatedCandidate: cand)
+        default:
+            return ShapeResult(line: ls("DOTT", "CHBLK"), areaColour: "DEPVS", areaPattern: nil, lowAccuracyLine: nil, valueLabel: nil, depthValue: dv, isolatedCandidate: cand)
+        }
+    }
+
     /// 点落在哪些深度面（DEPARE / DRGARE）里；取其中最大的 DRVAL1（缺失按 −1 记，DEPARE 缺值即干出）。点不在任何面内返回 nil。
     /// `areas`：每个面的外包框与各环（含内环，奇偶规则判点）。
     public struct DepthArea: Sendable {
