@@ -29,6 +29,17 @@ struct ChartsView: View {
                     Toggle("显示全部文字（关闭＝仅重要文字）", isOn: Binding(get: { store.showAllText }, set: { store.showAllText = $0 }))
                     Text("只影响按查找表绘制的要素；手写图层（水深面、陆地、等深线等）不受影响。").font(.caption).foregroundStyle(.secondary)
                 }
+                Section("航海员选项（S-52）") {
+                    Toggle("简化点符号（默认纸海图符号）", isOn: Binding(get: { store.simplifiedSymbols }, set: { store.simplifiedSymbols = $0 }))
+                    Toggle("平直边界（默认符号化边界）", isOn: Binding(get: { store.plainBoundaries }, set: { store.plainBoundaries = $0 }))
+                    Toggle("浅水图案（DIAMOND1）", isOn: Binding(get: { store.shallowPattern }, set: { store.shallowPattern = $0 }))
+                    Toggle("等深线数值标注", isOn: Binding(get: { store.contourLabels }, set: { store.contourLabels = $0 }))
+                    Toggle("数据质量区（CATZOC）", isOn: Binding(get: { store.showQuality }, set: { store.showQuality = $0 }))
+                    Picker("符号与线宽尺寸", selection: Binding(get: { store.sizePreset }, set: { store.sizePreset = $0 })) {
+                        ForEach(S52Symbols.SizePreset.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
+                    }
+                    Text("实物尺寸按 0.32 mm / 像素、1 pt ≈ 1/160 英寸近似换算，手机屏上会偏大；文字大小暂不随档位变化。").font(.caption).foregroundStyle(.secondary)
+                }
                 Section("水深着色（S-52）") {
                     Toggle("四色水深（默认两色）", isOn: Binding(get: { store.fourShades }, set: { store.fourShades = $0 }))
                     if store.fourShades {

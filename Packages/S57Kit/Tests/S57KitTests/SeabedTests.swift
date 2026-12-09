@@ -12,3 +12,16 @@ import Testing
         #expect(S57Seabed.label([:]) == nil)
     }
 }
+
+@Suite struct SoundingFlagTests {
+    @Test func flags() {
+        #expect(S57GeoJSON.soundingFlags([:], depth: 5) == "")
+        #expect(S57GeoJSON.soundingFlags(["TECSOU": .list([6])], depth: 5) == "s")
+        #expect(S57GeoJSON.soundingFlags(["QUASOU": .list([3])], depth: 5) == "q")
+        #expect(S57GeoJSON.soundingFlags(["QUAPOS": .int(4)], depth: 5) == "q")
+        #expect(S57GeoJSON.soundingFlags(["QUASOU": .list([1])], depth: 5) == "")
+        #expect(S57GeoJSON.soundingFlags([:], depth: -1.2) == "u")
+        #expect(S57GeoJSON.soundingFlags(["TECSOU": .list([6]), "STATUS": .list([18])], depth: -0.5) == "squ")
+        #expect(S57GeoJSON.soundingFlags([:], depth: -0.02) == "")
+    }
+}

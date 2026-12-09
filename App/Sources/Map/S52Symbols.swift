@@ -28,8 +28,22 @@ enum S52Symbols {
         return img.cgImage
     }
 
-    /// 图标显示倍率：图集按约 0.32 mm 像素制作，Retina 屏上取 2× 以接近 NOAA 在线图的相对大小。
-    static let imageScale: CGFloat = 1.5
+    /// 符号 / 线宽尺寸档（B5）。S-52 的 1 个符号像素 = 0.32 mm；iOS 1 pt ≈ 1/160 英寸（近似值，未按机型取【待核实】），
+    /// 故物理尺寸下 1 像素 ≈ 0.32 × 160 / 25.4 ≈ 2.0 pt。`紧凑` 是此前目测定的 0.67 pt / 像素（手机屏上更合适）。
+    enum SizePreset: Int, CaseIterable {
+        case compact = 0, medium = 1, physical = 2
+        /// 每个 pt 含多少符号像素（UIImage.scale）
+        var imageScale: CGFloat { switch self { case .compact: 1.5; case .medium: 1.0; case .physical: CGFloat(1 / (0.32 * 160 / 25.4)) } }
+        var title: String { switch self { case .compact: "紧凑"; case .medium: "适中"; case .physical: "S-52 实物尺寸" } }
+    }
+    nonisolated(unsafe) static var sizePreset: SizePreset = {
+        let v = UserDefaults.standard.object(forKey: "s52SizePreset") == nil ? 0 : UserDefaults.standard.integer(forKey: "s52SizePreset")
+        return SizePreset(rawValue: v) ?? .compact
+    }()
+    /// 图标显示倍率：图集按约 0.32 mm 像素制作；紧凑档在 Retina 屏上取 1.5 以接近 NOAA 在线图的相对大小。
+    static var imageScale: CGFloat { sizePreset.imageScale }
+    /// 手写线宽 / 常量线宽的放大系数（相对紧凑档）：线宽以符号像素计，与图标同比。
+    static var lineFactor: Double { Double(SizePreset.compact.imageScale / sizePreset.imageScale) }
 
     /// 裁出一枚符号，并把画布补成「枢轴点在正中」，这样 MapLibre 默认的居中锚点就是 S-52 的枢轴点。
     static func images(for theme: ThemeMode) -> [String: UIImage] {
@@ -100,6 +114,8 @@ enum S52Symbols {
         let sName = (f.acronym == "NEWOBJ" && m.symbol.map({ cells[$0] == nil }) == true) ? "QUESMRK1" : m.symbol
         guard let s = sName, cells[s] != nil else { return x["lbl"] != nil ? x : [:] }   // 只有文字规则（如 SBDARE 底质）时保留文字
         x["sym"] = s
+        // 简化点符号表（航海员选项）：与纸海图符号不同时另存，由图层按设置二选一
+        if let sm = lookup.match(acronym: f.acronym, attrs: f.attrs, table: .simplified), let ss = sm.symbol, ss != s, cells[ss] != nil { x["symSimp"] = ss }
         if let d = m.rotationDeg { x["symRot"] = d }
         else if let a = m.rotationAttr {
             switch f.attrs[a] { case .double(let d)?: x["symRot"] = d; case .int(let i)?: x["symRot"] = Double(i); default: break }
@@ -113,22 +129,42 @@ enum S52Symbols {
 
     static func soundingImage(named name: String, theme: ThemeMode) -> UIImage? {
         let p = name.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
-        guard p.count == 4 else { return nil }
+        guard p.count == 4 || p.count == 5 else { return nil }
+        let flags = p.count == 5 ? p[4] : ""
+        let swept = flags.contains("s"), lowAcc = flags.contains("q"), drying = flags.contains("u")
         let color = S52Palette.color(p[1] == "A" ? "SNDG2" : "SNDG1", theme)
         let halo = S52Palette.color("DEPDW", theme).withAlphaComponent(0.9)
         let big = UIFont.systemFont(ofSize: 11, weight: .medium), small = UIFont.systemFont(ofSize: 8, weight: .medium)
         let w = (p[2] as NSString).size(withAttributes: [.font: big]), f = (p[3] as NSString).size(withAttributes: [.font: small])
-        let pad: CGFloat = 2, drop: CGFloat = 3
-        let size = CGSize(width: ceil(w.width + f.width) + 2 * pad, height: ceil(w.height + drop) + 2 * pad)
+        let pad: CGFloat = lowAcc ? 5 : 2, drop: CGFloat = 3
+        let topExtra: CGFloat = swept ? 4 : 0, botExtra: CGFloat = drying ? 3 : 0
+        let textW = ceil(w.width + f.width), textH = ceil(w.height + drop)
+        let size = CGSize(width: textW + 2 * pad, height: textH + 2 * pad + topExtra + botExtra)
         let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 3; fmt.opaque = false; fmt.preferredRange = .standard
         return UIGraphicsImageRenderer(size: size, format: fmt).image { _ in
+            let y0 = pad + topExtra   // 文字顶
             func draw(_ dx: CGFloat, _ dy: CGFloat, _ c: UIColor) {
-                (p[2] as NSString).draw(at: CGPoint(x: pad + dx, y: pad + dy), withAttributes: [.font: big, .foregroundColor: c])
+                (p[2] as NSString).draw(at: CGPoint(x: pad + dx, y: y0 + dy), withAttributes: [.font: big, .foregroundColor: c])
                 // 小数与整数共用基线再下沉 drop：小字顶部对齐 = 大字顶部 + (大字高 − 小字高) + drop
-                (p[3] as NSString).draw(at: CGPoint(x: pad + w.width + dx, y: pad + (w.height - f.height) + drop + dy), withAttributes: [.font: small, .foregroundColor: c])
+                (p[3] as NSString).draw(at: CGPoint(x: pad + w.width + dx, y: y0 + (w.height - f.height) + drop + dy), withAttributes: [.font: small, .foregroundColor: c])
             }
             for (dx, dy) in [(-1.0, 0.0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)] { draw(CGFloat(dx), CGFloat(dy), halo) }
             draw(0, 0, color)
+            // SNDFRM02 的附加符号（SOUNDx B1 / C2 / A1 的画法按其含义示意：扫测括线、低可靠度虚圈、干出下划线）【具体形状待核实】
+            color.setStroke()
+            if swept {   // 数字上方一条横线，两端向下的短竖
+                let b = UIBezierPath(); let l = pad - 1, r = pad + textW + 1, y = y0 - 2
+                b.move(to: CGPoint(x: l, y: y + 2)); b.addLine(to: CGPoint(x: l, y: y)); b.addLine(to: CGPoint(x: r, y: y)); b.addLine(to: CGPoint(x: r, y: y + 2))
+                b.lineWidth = 1; b.stroke()
+            }
+            if drying {   // 数字下方一条横线（代替负号）
+                let b = UIBezierPath(); let y = y0 + textH + 1
+                b.move(to: CGPoint(x: pad, y: y)); b.addLine(to: CGPoint(x: pad + textW, y: y)); b.lineWidth = 1; b.stroke()
+            }
+            if lowAcc {   // 包住数字的虚线圆
+                let rect = CGRect(x: 1, y: y0 - 4, width: textW + 2 * pad - 2, height: textH + 8)
+                let b = UIBezierPath(ovalIn: rect); b.lineWidth = 0.8; b.setLineDash([2, 2], count: 2, phase: 0); b.stroke()
+            }
         }
     }
 
@@ -223,6 +259,12 @@ enum S52Symbols {
     }
 
     static func shapeProperties(for f: S57Feature, depthAreas: [S57Hazard.DepthArea] = []) -> [String: Any] {
+        if f.acronym == "M_QUAL", case .polygon? = f.geometry, let lookup,   // 数据质量区（CATZOC）：图案由「数据质量」开关控制，不走通用图案层
+           let m = lookup.match(acronym: "M_QUAL", attrs: f.attrs, table: .symbolized) {
+            var x: [String: Any] = ["dc": categoryCode(m.displayCategory)]
+            if let a = m.pattern, S52HpglImages.has(pattern: a) { x["zap"] = "AP|" + a }
+            return x
+        }
         if handwritten.contains(f.acronym) { return handwrittenCategory(for: f).map { ["dc": $0] } ?? [:] }
         guard let lookup else { return [:] }
         let table: S52PointLookup.Table
@@ -266,6 +308,18 @@ enum S52Symbols {
             x["lc"] = "LC|" + c
             x["lcW"] = (S52HpglImages.lineHeight(c) ?? 8).rounded(.up) + 1
         }
+        // 平直边界（航海员选项）：面按「平」表取填充色与边线，不用图案 / 复合线型；与符号化表不同的另存 pAc / pLsP / pLsW / pLsC
+        if table == .symbolized {
+            if let pm = lookup.match(acronym: f.acronym, attrs: f.attrs, table: .plain), pm.csp == nil || pm.csp != m.csp {
+                if let c = pm.areaColour { x["pAc"] = c }
+                if let l = pm.line { x["pLsP"] = l.pattern.rawValue; x["pLsW"] = l.width; x["pLsC"] = l.colour } else { x["pLsP"] = "NONE"; x["pLsW"] = 0; x["pLsC"] = "CHBLK" }
+            } else {   // 平表与符号化表用同一过程（RESARE02、OBSTRN04 …）：边线 / 填充同符号化表，复合线型降为实线
+                if let c = x["ac"] { x["pAc"] = c }
+                if let p = x["lsP"] { x["pLsP"] = p; x["pLsW"] = x["lsW"] ?? 1; x["pLsC"] = x["lsC"] ?? "CHBLK" }
+                else if x["lc"] != nil { x["pLsP"] = "SOLD"; x["pLsW"] = 1; x["pLsC"] = "CHMGD" }
+                else { x["pLsP"] = "NONE"; x["pLsW"] = 0; x["pLsC"] = "CHBLK" }
+            }
+        }
         // OBSTRN04 / WRECKS02 的线、面分支：覆盖上面按查找表静态取的线型 / 填充
         if let csp = m.csp, let r = S57Hazard.evaluateShape(csp: csp, attrs: f.attrs, isArea: table == .symbolized) {
             for k in ["lsP", "lsW", "lsC", "ac", "ap", "lc", "lcW"] { x[k] = nil }
@@ -285,8 +339,11 @@ enum S52Symbols {
 
     /// 色名 → 颜色的 MapLibre 匹配表达式（键为要素属性 `key`）。
     static func colourMatch(key: String, theme: ThemeMode, fallback: UIColor) -> NSExpression {
+        colourMatch(keyExpr: NSExpression(forKeyPath: key), theme: theme, fallback: fallback)
+    }
+    static func colourMatch(keyExpr: NSExpression, theme: ThemeMode, fallback: UIColor) -> NSExpression {
         var dict: [NSExpression: NSExpression] = [:]
         for (t, _) in S52Palette.rgb(theme) { dict[NSExpression(forConstantValue: t)] = NSExpression(forConstantValue: S52Palette.color(t, theme)) }
-        return NSExpression(forMLNMatchingKey: NSExpression(forKeyPath: key), in: dict, default: NSExpression(forConstantValue: fallback))
+        return NSExpression(forMLNMatchingKey: keyExpr, in: dict, default: NSExpression(forConstantValue: fallback))
     }
 }

@@ -22,7 +22,7 @@ enum S52HpglImages {
     static func lineHeight(_ n: String) -> Double? {
         guard let d = table?.lines[n] else { return nil }
         let half = Double(max(d.py - d.oy, d.oy + d.ht - d.py, 1))
-        return 2 * half / unitsPerPx / S52Symbols.imageScale
+        return 2 * half / unitsPerPx / S52Symbols.SizePreset.compact.imageScale   // 以紧凑档为基准存进缓存；实际线宽 = 此值 × `S52Symbols.lineFactor`
     }
     /// 只有矢量图案 / 线型才由 `didFailToLoadImage` 即时生成；位图图案在 `S52Symbols.images` 里已预先登记。
     static func isHpgl(_ name: String) -> Bool { (name.hasPrefix("AP|") && hasVector(pattern: String(name.dropFirst(3)))) || name.hasPrefix("LC|") }

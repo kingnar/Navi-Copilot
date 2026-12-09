@@ -46,7 +46,7 @@ enum ChartImportError: Error { case noCells, badZip, parse(String), tooLarge }
 @Observable
 final class ChartStore {
     static let schema = 1
-    static let cacheVersion = 37
+    static let cacheVersion = 38
     private struct FileModel: Codable { var schemaVersion: Int; var charts: [ChartInfo] }
 
     private(set) var charts: [ChartInfo] = []
@@ -64,6 +64,14 @@ final class ChartStore {
     var displayCategory: Int { didSet { UserDefaults.standard.set(displayCategory, forKey: "s52DisplayCategory"); revision += 1 } }
     /// 文字组：false 时只显示重要文字（文字组号 < 20；OpenCPN `s52plib.cpp` 的 ImportantTextOnly 规则：组号 ≥ 20 即隐藏）。只改样式，不重建缓存。
     var showAllText: Bool { didSet { UserDefaults.standard.set(showAllText, forKey: "s52ShowAllText"); revision += 1 } }
+    /// 航海员显示选项（B6）。全部只改样式，不重建缓存（缓存里同时存了两套属性）。
+    var simplifiedSymbols: Bool { didSet { UserDefaults.standard.set(simplifiedSymbols, forKey: "s52SimplifiedSymbols"); revision += 1 } }
+    var plainBoundaries: Bool { didSet { UserDefaults.standard.set(plainBoundaries, forKey: "s52PlainBoundaries"); revision += 1 } }
+    var shallowPattern: Bool { didSet { UserDefaults.standard.set(shallowPattern, forKey: "s52ShallowPattern"); revision += 1 } }
+    var contourLabels: Bool { didSet { UserDefaults.standard.set(contourLabels, forKey: "s52ContourLabels"); revision += 1 } }
+    var showQuality: Bool { didSet { UserDefaults.standard.set(showQuality, forKey: "s52ShowQuality"); revision += 1 } }
+    /// 符号 / 线宽尺寸档（B5）：紧凑 / 适中 / S-52 实物尺寸。
+    var sizePreset: Int { didSet { UserDefaults.standard.set(sizePreset, forKey: "s52SizePreset"); S52Symbols.sizePreset = S52Symbols.SizePreset(rawValue: sizePreset) ?? .compact; revision += 1 } }
     var fourShades: Bool { didSet { UserDefaults.standard.set(fourShades, forKey: "fourShades"); revision += 1 } }
 
     nonisolated static var dir: URL { URL.applicationSupportDirectory.appending(path: "Charts", directoryHint: .isDirectory) }
@@ -78,6 +86,13 @@ final class ChartStore {
         shallowContour = sh > 0 ? sh : 2
         deepContour = dp > 0 ? dp : 30
         fourShades = UserDefaults.standard.bool(forKey: "fourShades")
+        let ud = UserDefaults.standard
+        simplifiedSymbols = ud.bool(forKey: "s52SimplifiedSymbols")
+        plainBoundaries = ud.bool(forKey: "s52PlainBoundaries")
+        shallowPattern = ud.bool(forKey: "s52ShallowPattern")
+        contourLabels = ud.object(forKey: "s52ContourLabels") == nil ? true : ud.bool(forKey: "s52ContourLabels")
+        showQuality = ud.bool(forKey: "s52ShowQuality")
+        sizePreset = ud.object(forKey: "s52SizePreset") == nil ? 0 : ud.integer(forKey: "s52SizePreset")
         showAllText = UserDefaults.standard.object(forKey: "s52ShowAllText") == nil ? true : UserDefaults.standard.bool(forKey: "s52ShowAllText")
         displayCategory = UserDefaults.standard.object(forKey: "s52DisplayCategory") == nil ? 2 : UserDefaults.standard.integer(forKey: "s52DisplayCategory")   // 启动参数是字符串，object as? Int 取不到
         if let data = try? Data(contentsOf: indexURL) {

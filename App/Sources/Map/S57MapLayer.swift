@@ -22,6 +22,7 @@ final class S57MapLayer {
     private var chartLayerIDs: [String] = []
     private var chartSourceIDs: [String] = []
     private var symbolTheme: ThemeMode?
+    private var symbolPreset: S52Symbols.SizePreset?
     private var sectorImages: Set<String> = []
     var zoomBucket = 0
     func noteSectorImage(_ n: String) { sectorImages.insert(n) }
@@ -54,7 +55,7 @@ final class S57MapLayer {
     }
 
     func resetSignature() {
-        chartSig = ""; chartLayerIDs = []; chartSourceIDs = []; symbolTheme = nil
+        chartSig = ""; chartLayerIDs = []; chartSourceIDs = []; symbolTheme = nil; symbolPreset = nil
     }
 
     func apply(in style: MLNStyle, store: ChartStore?, theme: ThemeMode, baseStyle: BaseStyle) {
@@ -89,7 +90,9 @@ final class S57MapLayer {
                 // S-52 SEABED01 依次覆盖：干出(DEPIT) → 0 m 以深(DEPVS) → 浅水等深线(DEPMS) → 安全等深线(DEPMD / 两色时 DEPDW) → 深水等深线(DEPDW)
                 add(fill("it")); add(fill("vs")); add(fill("ms")); add(fill("md")); add(fill("dw")); add(fill("land"))
                 add(fill("gfill"))   // 通用面填充（查找表 AC）
+                add(fill("dpat"))    // 浅水图案 DIAMOND1（航海员选项）
                 add(fill("gpat"))    // 通用面图案（查找表 AP）
+                add(fill("zocf"))    // 数据质量区 CATZOC 图案（航海员选项）
                 // DATCVR01：超比例尺图案（显示比例尺比图的编制比例尺更大时，在该图覆盖范围内铺 OVERSC01）与覆盖界限 HODATA01
                 if let z = Self.overscaleZoom(ch) {
                     let ov = fill("ovsc")
@@ -101,10 +104,10 @@ final class S57MapLayer {
                 let hd = line("hodata")
                 hd.predicate = NSPredicate(format: "_edge == 1 AND class == 'M_COVR'")
                 hd.linePattern = NSExpression(forConstantValue: "LC|HODATA01")
-                hd.lineWidth = NSExpression(forConstantValue: (S52HpglImages.lineHeight("HODATA01") ?? 8).rounded(.up) + 1)
                 add(hd)
                 // 2. 航道/限制区/锚地与码头面
                 add(fill("slconsFill"))
+                add(line("zoce"))
                 add(line("gSOLD")); add(line("gDASH")); add(line("gDOTT")); add(line("glc"))   // 通用线 / 面边界（查找表 LS）
                 add(line("edge")); add(line("drgEdge")); add(line("contour")); add(line("safe")); add(line("safeEdge")); add(line("coast"))
                 add(line("slcons")); add(line("slconsDash")); add(line("fairway")); add(line("restricted")); add(line("bridge"))
@@ -120,6 +123,14 @@ final class S57MapLayer {
                     add(sd)
                 }
 
+                // 等深线数值标注（航海员选项）：沿线放
+                let ctxt = MLNSymbolStyleLayer(identifier: "\(sid)-ctxt", source: src)
+                ctxt.minimumZoomLevel = 12
+                ctxt.symbolPlacement = NSExpression(forConstantValue: "line")
+                ctxt.textFontSize = NSExpression(forConstantValue: 9.5)
+                ctxt.textAllowsOverlap = NSExpression(forConstantValue: false)
+                ctxt.text = NSExpression(format: "CAST(VALDCO, 'NSString')")
+                add(ctxt)
                 // 4. 泊位号 / 净空 / 灯质标签
                 let txt = MLNSymbolStyleLayer(identifier: "\(sid)-labels", source: src)
                 txt.minimumZoomLevel = 11
@@ -201,9 +212,10 @@ final class S57MapLayer {
         func pal(_ t: String) -> UIColor { S52Palette.color(t, theme) }
         let shallowC = store.shallowContour, deepC = store.deepContour, four = store.fourShades
         let layoutExprs = S52Symbols.textLayout
+        let lf = S52Symbols.lineFactor, plain = store.plainBoundaries
         let fontName = baseStyle == .offline ? "NotoSans-Regular" : "Noto Sans Regular"
-        if symbolTheme != theme {
-            symbolTheme = theme
+        if symbolTheme != theme || symbolPreset != S52Symbols.sizePreset {
+            symbolTheme = theme; symbolPreset = S52Symbols.sizePreset
             for n in sectorImages { style.removeImage(forName: n) }   // 颜色随主题变，旧弧图作废
             sectorImages = []
             for (n, img) in S52Symbols.images(for: theme) { style.setImage(img, forName: n) }
@@ -230,23 +242,25 @@ final class S57MapLayer {
             f("dw")?.predicate = four ? NSPredicate(format: cond(deepC), depthClasses) : any(NSPredicate(format: cond(sd), depthClasses), drgNil)
             f("dw")?.fillColor = NSExpression(forConstantValue: pal("DEPDW"))
             if let g = f("gfill") {
-                g.predicate = NSPredicate(format: "ac != nil")
-                g.fillColor = S52Symbols.colourMatch(key: "ac", theme: theme, fallback: .clear)
+                g.predicate = NSPredicate(format: plain ? "pAc != nil OR (ac != nil AND pLsP == nil)" : "ac != nil")
+                g.fillColor = plain ? S52Symbols.colourMatch(keyExpr: NSExpression(format: "TERNARY(pAc != nil, pAc, ac)"), theme: theme, fallback: .clear)
+                                    : S52Symbols.colourMatch(key: "ac", theme: theme, fallback: .clear)
             }
             if let g = f("gpat") {
-                g.predicate = NSPredicate(format: "ap != nil")
+                g.predicate = NSPredicate(format: plain ? "class == '_none'" : "ap != nil")
                 g.fillPattern = NSExpression(forKeyPath: "ap")
             }
             if let g = l("glc") {
-                g.predicate = NSPredicate(format: "lc != nil")
+                g.predicate = NSPredicate(format: plain ? "class == '_none'" : "lc != nil")
                 g.linePattern = NSExpression(forKeyPath: "lc")
-                g.lineWidth = NSExpression(forKeyPath: "lcW")
+                g.lineWidth = NSExpression(format: "lcW * %f", lf)
             }
             for (n, pat, dash) in [("gSOLD", "SOLD", [Double]()), ("gDASH", "DASH", [5.0, 3.0]), ("gDOTT", "DOTT", [1.0, 2.0])] {
                 guard let g = l(n) else { continue }
-                g.predicate = NSPredicate(format: "lsP == %@", pat)
-                g.lineColor = S52Symbols.colourMatch(key: "lsC", theme: theme, fallback: pal("CHBLK"))
-                g.lineWidth = NSExpression(format: "lsW * 0.6")
+                g.predicate = plain ? NSPredicate(format: "pLsP == %@ OR (pLsP == nil AND lsP == %@)", pat, pat) : NSPredicate(format: "lsP == %@", pat)
+                g.lineColor = plain ? S52Symbols.colourMatch(keyExpr: NSExpression(format: "TERNARY(pLsC != nil, pLsC, lsC)"), theme: theme, fallback: pal("CHBLK"))
+                                    : S52Symbols.colourMatch(key: "lsC", theme: theme, fallback: pal("CHBLK"))
+                g.lineWidth = NSExpression(format: "%@ * %f", plain ? NSExpression(format: "TERNARY(pLsW != nil, pLsW, lsW)") : NSExpression(forKeyPath: "lsW"), 0.6 * lf)
                 if !dash.isEmpty { g.lineDashPattern = NSExpression(forConstantValue: dash) }
             }
             f("land")?.predicate = NSPredicate(format: "class == 'LNDARE'")
@@ -255,42 +269,42 @@ final class S57MapLayer {
             f("slconsFill")?.fillColor = NSExpression(forConstantValue: c.slcons.withAlphaComponent(0.22))
 
             l("edge")?.predicate = NSPredicate(format: "_edge == 1 AND class == 'LNDARE'")
-            l("edge")?.lineColor = NSExpression(forConstantValue: pal("CSTLN")); l("edge")?.lineWidth = NSExpression(forConstantValue: 0.6)
+            l("edge")?.lineColor = NSExpression(forConstantValue: pal("CSTLN")); l("edge")?.lineWidth = NSExpression(forConstantValue: 0.6 * lf)
             // 疏浚区边界：虚线（DRGARE01 的 LS(DASH,1,CHGRF)）
             l("drgEdge")?.predicate = NSPredicate(format: "_edge == 1 AND class == 'DRGARE'")
-            l("drgEdge")?.lineColor = NSExpression(forConstantValue: pal("CHGRD")); l("drgEdge")?.lineWidth = NSExpression(forConstantValue: 1)
+            l("drgEdge")?.lineColor = NSExpression(forConstantValue: pal("CHGRD")); l("drgEdge")?.lineWidth = NSExpression(forConstantValue: 1 * lf)
             l("drgEdge")?.lineDashPattern = NSExpression(forConstantValue: [4, 3])
 
             let safeV = sc ?? -9999.0
             l("contour")?.predicate = NSPredicate(format: "class == 'DEPCNT' AND (VALDCO != %f)", safeV)
-            l("contour")?.lineColor = NSExpression(forConstantValue: pal("DEPCN")); l("contour")?.lineWidth = NSExpression(forConstantValue: 0.8)
+            l("contour")?.lineColor = NSExpression(forConstantValue: pal("DEPCN")); l("contour")?.lineWidth = NSExpression(forConstantValue: 0.8 * lf)
             l("safe")?.predicate = NSPredicate(format: "class == 'DEPCNT' AND VALDCO == %f", safeV)
-            l("safe")?.lineColor = NSExpression(forConstantValue: pal("DEPSC")); l("safe")?.lineWidth = NSExpression(forConstantValue: 2)
+            l("safe")?.lineColor = NSExpression(forConstantValue: pal("DEPSC")); l("safe")?.lineWidth = NSExpression(forConstantValue: 2 * lf)
             // 安全等深线（DEPARE03 逻辑）：与 `S57DepthEdge.isSafetyContour` 同一组条件，数据里没有该值的 DEPCNT 时也能画出
             l("safeEdge")?.predicate = NSPredicate(format: "class == '_SE' AND (vc == %f OR (dB != nil AND dA < %f AND dB >= %f) OR (land == 1 AND dA >= %f))", sd, sd, sd, sd)
-            l("safeEdge")?.lineColor = NSExpression(forConstantValue: pal("DEPSC")); l("safeEdge")?.lineWidth = NSExpression(forConstantValue: 2)
+            l("safeEdge")?.lineColor = NSExpression(forConstantValue: pal("DEPSC")); l("safeEdge")?.lineWidth = NSExpression(forConstantValue: 2 * lf)
             l("coast")?.predicate = NSPredicate(format: "class == 'COALNE'")
-            l("coast")?.lineColor = NSExpression(forConstantValue: pal("CSTLN")); l("coast")?.lineWidth = NSExpression(forConstantValue: 1.2)
+            l("coast")?.lineColor = NSExpression(forConstantValue: pal("CSTLN")); l("coast")?.lineWidth = NSExpression(forConstantValue: 1.2 * lf)
 
             // SLCONS03：建造中（CONDTN 1 / 2）或水位类别 3 / 4（半潮 / 常淹）画虚线，其余画实线
             let slDash = "(class == 'SLCONS' AND (CONDTN IN {1, 2} OR WATLEV IN {3, 4}))"
             l("slcons")?.predicate = NSPredicate(format: "class IN %@ AND NOT \(slDash)", ["SLCONS", "BERTHS", "PONTON", "MORFAC"])
-            l("slcons")?.lineColor = NSExpression(forConstantValue: c.slcons); l("slcons")?.lineWidth = NSExpression(forConstantValue: 1.8)
+            l("slcons")?.lineColor = NSExpression(forConstantValue: c.slcons); l("slcons")?.lineWidth = NSExpression(forConstantValue: 1.8 * lf)
             if let d = l("slconsDash") {
                 d.predicate = NSPredicate(format: slDash)
-                d.lineColor = NSExpression(forConstantValue: c.slcons); d.lineWidth = NSExpression(forConstantValue: 1.4)
+                d.lineColor = NSExpression(forConstantValue: c.slcons); d.lineWidth = NSExpression(forConstantValue: 1.4 * lf)
                 d.lineDashPattern = NSExpression(forConstantValue: [4, 3])
             }
             l("fairway")?.predicate = NSPredicate(format: "class == '_none'")   // 已由通用线层（查找表 LS / LC）接管
             l("fairway")?.lineColor = NSExpression(forConstantValue: c.fairway)
-            l("fairway")?.lineWidth = NSExpression(forConstantValue: 1.1)
+            l("fairway")?.lineWidth = NSExpression(forConstantValue: 1.1 * lf)
             l("fairway")?.lineDashPattern = NSExpression(forConstantValue: [4, 3])
             l("restricted")?.predicate = NSPredicate(format: "class == '_none'")   // 同上
             l("restricted")?.lineColor = NSExpression(forConstantValue: c.restricted)
-            l("restricted")?.lineWidth = NSExpression(forConstantValue: 1.2)
+            l("restricted")?.lineWidth = NSExpression(forConstantValue: 1.2 * lf)
             l("restricted")?.lineDashPattern = NSExpression(forConstantValue: [2, 2])
             l("bridge")?.predicate = NSPredicate(format: "class IN %@", ["BRIDGE", "CBLOHD"])
-            l("bridge")?.lineColor = NSExpression(forConstantValue: c.bridge); l("bridge")?.lineWidth = NSExpression(forConstantValue: 2.2)
+            l("bridge")?.lineColor = NSExpression(forConstantValue: c.bridge); l("bridge")?.lineWidth = NSExpression(forConstantValue: 2.2 * lf)
 
             for b in [0, 10, 12, 14, 16, 18] {
                 let s = style.layer(withIdentifier: "\(sid)-sound-\(b)") as? MLNSymbolStyleLayer
@@ -311,7 +325,8 @@ final class S57MapLayer {
             if let sy = style.layer(withIdentifier: "\(sid)-sym") as? MLNSymbolStyleLayer {
                 sy.predicate = NSPredicate(format: "sym != nil AND NOT (\(isoCond))")
                 // 沉船有 VALSOU 时：浅于安全等深线用 DANGER51，否则 DANGER52（OpenCPN WRECKS02 的取法）
-                sy.iconImageName = NSExpression(format: "TERNARY(symS != nil AND VALSOU != nil AND VALSOU < %f, symS, sym)", sd)
+                let base = "TERNARY(symS != nil AND VALSOU != nil AND VALSOU < \(sd), symS, sym)"
+                sy.iconImageName = NSExpression(format: store.simplifiedSymbols ? "TERNARY(symSimp != nil, symSimp, \(base))" : base)
             }
             for n in ["ptext", "vtext", "ltext"] {
                 guard let t = style.layer(withIdentifier: "\(sid)-\(n)") as? MLNSymbolStyleLayer else { continue }
@@ -340,9 +355,37 @@ final class S57MapLayer {
             dg?.circleColor = NSExpression(forConstantValue: UIColor.clear)
             dg?.circleStrokeColor = NSExpression(forConstantValue: c.danger)
 
+            // —— 航海员选项（B6）——
+            l("hodata")?.lineWidth = NSExpression(forConstantValue: ((S52HpglImages.lineHeight("HODATA01") ?? 8).rounded(.up) + 1) * lf)
+            // 浅水图案 DIAMOND1：两色时 = 浅于安全水深的水深面，四色时 = 浅于浅水等深线的（干出之外）
+            if let d = f("dpat") {
+                let lim = four ? shallowC : sd
+                d.predicate = store.shallowPattern
+                    ? NSPredicate(format: "class IN %@ AND DRVAL1 >= 0 AND ((DRVAL2 != nil AND DRVAL2 <= %f) OR (DRVAL2 == nil AND DRVAL1 < %f))", depthClasses, lim, lim)
+                    : NSPredicate(format: "class == '_none'")
+                d.fillPattern = NSExpression(forConstantValue: "AP|DIAMOND1")
+            }
+            // 数据质量区 CATZOC：图案 + 虚线边界
+            if let z = f("zocf") {
+                z.predicate = store.showQuality ? NSPredicate(format: "zap != nil AND $geometryType == 'Polygon'") : NSPredicate(format: "class == '_none'")
+                z.fillPattern = NSExpression(forKeyPath: "zap")
+            }
+            if let z = l("zoce") {
+                z.predicate = store.showQuality ? NSPredicate(format: "_edge == 1 AND zap != nil") : NSPredicate(format: "class == '_none'")
+                z.lineColor = NSExpression(forConstantValue: pal("CHGRD")); z.lineWidth = NSExpression(forConstantValue: 1.2 * lf)
+                z.lineDashPattern = NSExpression(forConstantValue: [5.0, 3.0])
+            }
+            // 等深线数值标注
+            if let t = style.layer(withIdentifier: "\(sid)-ctxt") as? MLNSymbolStyleLayer {
+                t.predicate = store.contourLabels ? NSPredicate(format: "class == 'DEPCNT' AND VALDCO != nil") : NSPredicate(format: "class == '_none'")
+                t.textFontNames = NSExpression(forConstantValue: [fontName])
+                t.textColor = NSExpression(forConstantValue: pal("DEPCN"))
+                t.textHaloColor = NSExpression(forConstantValue: pal("DEPDW").withAlphaComponent(0.85)); t.textHaloWidth = NSExpression(forConstantValue: 1.2)
+            }
+
             // SCAMIN 门控：要素的 `zb`（最小可见缩放桶）≤ 当前缩放桶才显示；缩放桶变化时由 MapController 重新 apply。
             // （MapLibre 7.1.0 的 filter 里不能用 ["zoom"]，故用桶 + 重设谓词。）
-            let gated = ["it", "vs", "ms", "md", "dw", "land", "edge", "drgEdge", "contour", "coast", "bridge", "sound-0", "sound-10", "sound-12", "sound-14", "sound-16", "sound-18", "gfill", "gpat", "gSOLD", "gDASH", "gDOTT", "glc", "slcons", "slconsDash", "sym", "iso", "qual", "ptext", "vtext", "ltext", "labels", "aton", "danger"]
+            let gated = ["it", "vs", "ms", "md", "dw", "land", "edge", "drgEdge", "contour", "coast", "bridge", "sound-0", "sound-10", "sound-12", "sound-14", "sound-16", "sound-18", "gfill", "gpat", "dpat", "zocf", "zoce", "ctxt", "gSOLD", "gDASH", "gDOTT", "glc", "slcons", "slconsDash", "sym", "iso", "qual", "ptext", "vtext", "ltext", "labels", "aton", "danger"]
             let scaleP = NSPredicate(format: "zb <= %d AND (dc == nil OR dc <= %d)", zoomBucket, store.displayCategory)
             let textP = store.showAllText ? nil : NSPredicate(format: "tg == nil OR tg < 20")
             for n in gated {
