@@ -81,3 +81,15 @@ import Foundation
         #expect(m?.symbol != nil)
     }
 }
+
+@Suite struct MultiTextTests {
+    @Test func rendersAllTexts() throws {
+        let json = #"{"symbolized":{"BRIDGE":[{"a":[],"i":"SY(X);TE('clr cl %4.1lf','VERCCL',3,1,2,'15110',1,0,CHBLK,11);TE('clr op %4.1lf','VERCOP',3,1,2,'15110',1,1,CHBLK,11)","c":"Standard","g":"1"}]}}"#
+        let lk = try S52PointLookup(json: Data(json.utf8))
+        let m = try #require(lk.match(acronym: "BRIDGE", attrs: [:], table: .symbolized))
+        #expect(m.texts.count == 2)
+        #expect(m.renderTexts(["VERCCL": .double(12.5), "VERCOP": .double(30)]) == "clr cl 12.5\nclr op 30.0")
+        #expect(m.renderTexts(["VERCOP": .double(30)]) == "clr op 30.0")
+        #expect(m.renderTexts([:]) == nil)
+    }
+}

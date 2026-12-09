@@ -35,6 +35,10 @@
 - **低精度圈 QUAPNT01**：新增 `S57Quality`，QUAPOS 为 2…9 的水下危险物（OBSTRN / WRECKS / UWTROC 点）叠加 QUAPOS01（4，近似）/ QUAPOS02（5，不确定）/ QUAPOS03（7、8，报告）或低精度问号；OpenCPN 的 `LOWACC03` 图集里没有，改用同族 `LOWACC01`。模拟器里已看到 PA 标记。`cacheVersion` 11 → 12，S57Kit 测试 61 → 64。
 - 未做：QUALIN01（线要素边上的 QUAPOS 线型）、QUAPNT01 对灯 / 浮标等其他点要素的应用（OpenCPN 只在 OBSTRN04 / WRECKS02 里调用它）。
 
+### Added（P4o 多条文字规则）
+- **一个要素多条 TE / TX（P4o）**：`S52PointLookup.Match.texts` 保留指令里的全部文字规则，`renderTexts` 把非空的按顺序用换行连接（如桥梁的「clr cl …」「clr op …」两行）；点 / 线要素的 `lbl` 都改用它，`tg` 取第一条的文字组。1 个单测。`cacheVersion` 24 → 25。仅单测与构建验证，未在模拟器里看多行文字的版式（点文字层默认居中换行行为未核对）。
+- **仍未做**：`QUALIN01`（需解析边 `ATTV` 的 QUAPOS，当前只有点的）；P5 的 GPL 数据替换（分发前硬性前置，须先定数据来源）。
+
 ### Added（P4n 线要素中点符号）
 - **线中点符号（P4n）**：查找表线要素的 `SY(..)`（WATTUR02 水流 / SNDWAV02 沙波 / GATCON 闸门 / RDOCAL02 无线电呼叫点等）经 `asym` / `asymRot` 在线的长度中点另输出点要素；`S57GeoJSON.lineMidpoint`（取最长线按长度一半定位，1 个单测）。模拟器（37.8296, -122.3608, z16）可见 WATTUR02 波纹符号；未与 NOAA 同视口对比。`cacheVersion` 23 → 24。
 - **仍未做**：同一线要素多条 TE（只取第一条）；`QUALIN01`（需解析边 `ATTV` 的 QUAPOS）；P5：性能评估与用可分发数据替换 OpenCPN 的 GPL 数据（符号表 / 查找表 / 调色板 / 光栅符号），后者是分发前的硬性前置，需另行决定来源。

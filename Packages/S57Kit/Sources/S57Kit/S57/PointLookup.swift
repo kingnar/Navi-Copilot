@@ -23,7 +23,14 @@ public struct S52PointLookup: Sendable {
         public let line: LineStyle?         // `LS(线型,线宽,色名)`：线 / 面边界
         public let pattern: String?         // `AP(图案名)`：面图案
         public let complexLine: String?     // `LC(线型名)`：复合线型
-        public let text: TextRule?          // `TE(...)` / `TX(...)`：要素文字（名称、流速等）
+        public let text: TextRule?          // `TE(...)` / `TX(...)`：要素文字（名称、流速等）；多条时是第一条
+        public let texts: [TextRule]        // 全部 `TE` / `TX`（按指令顺序）
+
+        /// 渲染全部文字规则，非空的按顺序用换行连接；全部为空返回 nil。
+        public func renderTexts(_ attrs: [String: S57Attr]) -> String? {
+            let parts = texts.compactMap { $0.render(attrs) }
+            return parts.isEmpty ? nil : parts.joined(separator: "\n")
+        }
         public let displayCategory: String
         public let viewingGroup: String
     }
@@ -90,19 +97,23 @@ public struct S52PointLookup: Sendable {
         let sy = call("SY")
         var rotAttr: String?, rotDeg: Double?
         if let sy, sy.count > 1 { if let d = Double(sy[1]) { rotDeg = d } else { rotAttr = sy[1] } }
-        var text: TextRule?
-        if let te = splitArgs(e.i, "TE"), te.count >= 2 {
-            text = TextRule(format: unquote(te[0]), attribute: unquote(te[1]), group: te.count > 9 ? Int(te[9]) : nil)
-        } else if let tx = splitArgs(e.i, "TX"), let a = tx.first {
-            text = TextRule(format: "%s", attribute: unquote(a), group: tx.count > 8 ? Int(tx[8]) : nil)
+        var texts: [TextRule] = []
+        for part in e.i.split(separator: ";") {
+            let p = String(part).trimmingCharacters(in: .whitespaces)
+            if p.hasPrefix("TE("), let te = splitArgs(p, "TE"), te.count >= 2 {
+                texts.append(TextRule(format: unquote(te[0]), attribute: unquote(te[1]), group: te.count > 9 ? Int(te[9]) : nil))
+            } else if p.hasPrefix("TX("), let tx = splitArgs(p, "TX"), let a = tx.first {
+                texts.append(TextRule(format: "%s", attribute: unquote(a), group: tx.count > 8 ? Int(tx[8]) : nil))
+            }
         }
+        let text = texts.first
         var ls: LineStyle?
         if let a = splitArgs(e.i, "LS"), a.count >= 3, let p = LineStyle.Pattern(rawValue: a[0]), let w = Int(a[1]) {
             ls = LineStyle(pattern: p, width: w, colour: a[2])
         }
         return Match(symbol: sy?.first, rotationAttr: rotAttr, rotationDeg: rotDeg, csp: call("CS")?.first,
                      areaColour: splitArgs(e.i, "AC")?.first, line: ls, pattern: splitArgs(e.i, "AP")?.first,
-                     complexLine: splitArgs(e.i, "LC")?.first, text: text,
+                     complexLine: splitArgs(e.i, "LC")?.first, text: text, texts: texts,
                      displayCategory: e.c, viewingGroup: e.g)
     }
 
