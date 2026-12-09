@@ -33,4 +33,5 @@
 ## 4. 决定记录（2026-12-08）
 - 用户确定：**使用 GPL 数据**（§3.1）。后果：分发 IPA 给他人时，整个 App 须以 GPL 兼容条款开源并随附完整源码；用户 2026-12-08 确定 **GPL v3**，已添加根目录 `LICENSE`（gnu.org 官方全文）。
 - 用户另述「PresLib 可随 App 再分发」：**我未能核实**；`THIRD_PARTY_NOTICES.md` 记载这些 IHO 文档自带「禁止未经许可复制与再分发」的版权声明，二者冲突。本仓库因此仍不入库、不分发 IHO 原文；GPL 路线也不依赖它（App 用的是 OpenCPN 的派生数据，而非 PresLib 原文）。若要分发 IHO 原文，须先有书面许可依据。
-- 仍待核实：OpenCPN `chartsymbols.xml` 所在目录的具体许可条款（见 `THIRD_PARTY_NOTICES.md`）；OpenCPN 光栅符号图集的单独许可。
+- 已核实（2026-12-08）：OpenCPN 仓库 `data/copyright` 将 `data/s57data/*`（含 `chartsymbols.xml`、光栅符号图集）与 `libs/s52plib/*` 标为 GPL-2+，可并入 GPL v3；`LICENSING` 称项目文件为 GPLv2+。依据是 OpenCPN 自述，其下 IHO 内容的再分发权仍未核实。
+- App「关于」页已加「版权与开源许可」与 GPL v3 全文页（`LICENSE` 随包）；源码获取方式目前写「向开发者索取」，**尚无公开仓库地址**，对外分发前须补。

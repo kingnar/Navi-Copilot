@@ -41,6 +41,8 @@ targets:
       - path: Resources/S52
         type: folder
       - path: Resources/Assets.xcassets
+      - path: ../LICENSE
+        buildPhase: resources
     dependencies:
       - package: MapLibre
       - package: NaviCore
