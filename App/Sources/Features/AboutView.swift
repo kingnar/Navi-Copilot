@@ -28,8 +28,9 @@ struct AboutView: View {
                 }
                 Section("版权与开源许可") {
                     Text("© 2026 jamieyeoh。本软件是自由软件，按 GNU 通用公共许可证第 3 版（GPL v3）发布；不附带任何担保。")
-                    Text("海图表达层使用 OpenCPN 项目的 S-52 数据（GPL v2 或更高版本），因此整个 App 以 GPL v3 分发。你有权获取对应的完整源码：向开发者索取，或见分发渠道随附的源码。第三方组件与数据版权归各自权利人所有。")
+                    Text("海图表达层使用 OpenCPN 项目的 S-52 数据（GPL v2 或更高版本），因此整个 App 以 GPL v3 分发。你有权获取对应的完整源码：https://github.com/kingnar/Navi-Copilot（也可向开发者索取）。第三方组件与数据版权归各自权利人所有。")
                         .font(.footnote).foregroundStyle(.secondary)
+                    if let u = URL(string: "https://github.com/kingnar/Navi-Copilot") { Link("源码仓库（GitHub）", destination: u) }
                     NavigationLink("GPL v3 许可证全文") { LicenseTextView() }
                 }
                 Section("隐私") {

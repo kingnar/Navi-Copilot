@@ -4,7 +4,7 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
 	<key>CFBundleDisplayName</key><string>领航助手</string>
-	<key>NSHumanReadableCopyright</key><string>© 2026 jamieyeoh. 保留所有权利。</string>
+	<key>NSHumanReadableCopyright</key><string>© 2026 jamieyeoh。GPL v3，源码见 github.com/kingnar/Navi-Copilot</string>
 	<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>

@@ -22,7 +22,7 @@
 - 已加固定视口清单与 `scripts/shoot_viewports.sh`；未做：NOAA 对照图人工补、S-64（可得性 / 许可待核实）。
 
 ## 4. 下一步待办指令
-1. **用户决定**：公开源码地址（GPL 要求给出源码获取方式，「关于」页现写「向开发者索取」）；分支是否推送；未跟踪的 `CLAUDE_REVIEW_OF_GEMINI_PLAN*.md` 处置。
+1. **用户已定（2026-12-09）**：公开源码于 github.com/kingnar/Navi-Copilot，合并进 main 后推 main 与功能分支；仍待决：未跟踪的 `CLAUDE_REVIEW_OF_GEMINI_PLAN*.md` 处置；中转 `relay.example.com:8443` 地址随源码公开后的出站流量风险。
 2. **真机**：Instruments 测缩放桶切换重设谓词耗时、8 幅共 ~312 层帧率；最大 GeoJSON 34 MB 的解析卡顿。
 3. **缺样例未见实物**：线 / 面多符号旋转、多条 TE 点文字版式、扇形灯弧、孤立危险物、四色水深模式；「标准 / 基本」档与 NOAA 逐项对比。
 4. 弱验证：文字组阈值（OpenCPN 的「组号 <20」规则，非 IHO 原文）；共岸边不画区域线型（单视口启发式）。
