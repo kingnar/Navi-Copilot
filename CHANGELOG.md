@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Added（潮汐中转访问口令，2026-12-09）
+- 官方 485 站潮汐请求带 `X-Relay-Key`（口令存钥匙串，账户 `tideRelayKey`），「取数线路」里新增口令输入框；中转回 401 / 403 / 429 时提示「访问口令未填或不对」，不重试。**服务端 `/api/v1/tide/*` 的鉴权在 weather-briefing 项目里，尚未实现**（服务器没开鉴权时口令留空即可）。
+
 ### Changed（中转地址可配置，2026-12-09）
 - 潮汐 / 海流中转的默认地址不再硬编码：由 `App/Config/Base.xcconfig`（默认空）+ 本机 `Local.xcconfig`（已 .gitignore，样例见 `Local.xcconfig.example`）经 Info.plist 注入；空 = 不用中转（潮汐回退离线 37 港调和，海流回退 Open-Meteo Marine）。App 内「取数线路 / 中转」输入框仍可手改。已推送的旧历史里仍含原域名（未改写历史）。
 

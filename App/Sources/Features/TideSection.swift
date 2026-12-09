@@ -41,6 +41,7 @@ struct TideSectionView: View {
     @State private var officialStale = false
     @State private var officialRoute = ""
     @AppStorage("tideRelayURL") private var relayURL = OfficialTideService.defaultRelay
+    @State private var relayKey = Keychain.get(OfficialTideService.relayKeyAccount) ?? ""
     @State private var officialError: String?
     @State private var officialLoading = false
     @State private var refreshTick = 0
@@ -129,6 +130,10 @@ struct TideSectionView: View {
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                 Text("官方站仅经你自己的新加坡中转服务器（只收到港口代码与日期）拉取并本地缓存；中转不可达时自动使用本地缓存或回退「离线 37 港调和」同名站（已停用客户端直连网页抓取）。")
                     .font(.caption2).foregroundStyle(.secondary)
+                SecureField("访问口令（服务器启用鉴权时填）", text: $relayKey)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().font(.footnote.monospaced())
+                    .onChange(of: relayKey) { Keychain.set(relayKey.trimmingCharacters(in: .whitespacesAndNewlines), for: OfficialTideService.relayKeyAccount); refreshTick += 1 }
+                Text("口令只存本机钥匙串，随请求以 X-Relay-Key 发给中转；服务器没开鉴权时留空。").font(.caption2).foregroundStyle(.secondary)
                 if relayURL.trimmingCharacters(in: .whitespaces).isEmpty {
                     Text("未配置中转：官方 485 站不可用，只能用「离线 37 港调和」。").font(.caption2).foregroundStyle(.orange)
                 }

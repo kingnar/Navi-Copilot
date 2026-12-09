@@ -35,7 +35,7 @@ public struct OfficialDayData: Codable, Sendable, Equatable {
 }
 
 public enum OfficialTideError: Error, Equatable, LocalizedError {
-    case incompletePortList(Int), formatUnknown, limited7Days, limited30Days, serverCode(Int), noData, hourlyIncomplete, badPortCode, relayUnavailableData
+    case incompletePortList(Int), formatUnknown, limited7Days, limited30Days, serverCode(Int), noData, hourlyIncomplete, badPortCode, relayUnavailableData, relayUnauthorized
     public var errorDescription: String? {
         switch self {
         case .incompletePortList(let n): "官方港口清单响应不完整（只解析到 \(n) 个站点）"
@@ -47,6 +47,7 @@ public enum OfficialTideError: Error, Equatable, LocalizedError {
         case .hourlyIncomplete: "官方逐时潮汐数据不完整"
         case .badPortCode: "站点代码格式无效"
         case .relayUnavailableData: "中转服务只有离线推算、没有该日官方数据"
+        case .relayUnauthorized: "中转服务拒绝访问：访问口令未填或不对（见「取数线路」）"
         }
     }
 }

@@ -93,3 +93,10 @@ import Foundation
         #expect(throws: OfficialTideError.self) { try OfficialTideParser.parseRelayPorts(Data(#"{"ok":true,"ports":[{"code":"T001","name":"丹东"}]}"#.utf8)) }
     }
 }
+
+@Suite struct RelayAuthErrorTests {
+    @Test func unauthorizedMessage() {
+        #expect(OfficialTideError.relayUnauthorized.errorDescription?.contains("访问口令") == true)
+        #expect(OfficialTideError.relayUnauthorized != OfficialTideError.serverCode(401))
+    }
+}

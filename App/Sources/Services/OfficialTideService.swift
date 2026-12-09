@@ -33,6 +33,11 @@ final class OfficialTideService: @unchecked Sendable {
 
     /// 默认中转地址来自 Info.plist（由 `App/Config/*.xcconfig` 注入，公开源码里为空）；空 = 不用中转。
     static let defaultRelay = RelayConfig.value("NaviTideRelayURL")
+    /// 中转访问口令在钥匙串里的账户名；服务器启用鉴权时随请求以 `X-Relay-Key` 发送（只存钥匙串，不进 UserDefaults / 仓库）。
+    static let relayKeyAccount = "tideRelayKey"
+    private func addRelayKey(_ r: inout URLRequest) {
+        if let k = Keychain.get(Self.relayKeyAccount), !k.isEmpty { r.setValue(k, forHTTPHeaderField: "X-Relay-Key") }
+    }
     private var relayBase: URL? {
         let raw = (UserDefaults.standard.object(forKey: "tideRelayURL") as? String) ?? Self.defaultRelay
         let t = raw.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -48,7 +53,7 @@ final class OfficialTideService: @unchecked Sendable {
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
                 try accept(d, code)
                 return d
-            } catch let e as OfficialTideError where e == .limited7Days || e == .limited30Days || e == .noData || e == .relayUnavailableData {
+            } catch let e as OfficialTideError where e == .limited7Days || e == .limited30Days || e == .noData || e == .relayUnavailableData || e == .relayUnauthorized {
                 throw e   // 业务性结论，重试没用
             } catch { last = error }
             if i + 1 < attempts { try? await Task.sleep(nanoseconds: UInt64(0.8 * Double(i + 1) * 1_000_000_000)) }
@@ -66,10 +71,10 @@ final class OfficialTideService: @unchecked Sendable {
             do {
                 var r = URLRequest(url: rb.appending(path: "api/v1/tide/ports"))
                 r.timeoutInterval = 15; r.cachePolicy = .reloadIgnoringLocalCacheData
-                r.setValue(NaviUserAgent.value, forHTTPHeaderField: "User-Agent")
+                r.setValue(NaviUserAgent.value, forHTTPHeaderField: "User-Agent"); addRelayKey(&r)
                 var parsed: [OfficialPort] = []
                 _ = try await fetch(r, attempts: 2) { d, code in
-                    guard code == 200 else { throw OfficialTideError.serverCode(code) }
+                    guard code == 200 else { throw (code == 401 || code == 403 || code == 429) ? OfficialTideError.relayUnauthorized : OfficialTideError.serverCode(code) }
                     parsed = try OfficialTideParser.parseRelayPorts(d)
                 }
                 save(parsed); return (parsed, false, "新加坡中转")
@@ -105,11 +110,11 @@ final class OfficialTideService: @unchecked Sendable {
                 comps.queryItems = [URLQueryItem(name: "port", value: c), URLQueryItem(name: "date", value: isoDate)]
                 var r = URLRequest(url: comps.url!)
                 r.timeoutInterval = 25; r.cachePolicy = .reloadIgnoringLocalCacheData
-                r.setValue(NaviUserAgent.value, forHTTPHeaderField: "User-Agent")
+                r.setValue(NaviUserAgent.value, forHTTPHeaderField: "User-Agent"); addRelayKey(&r)
                 var parsed: OfficialDayData?
                 _ = try await fetch(r, attempts: 2) { d, code in
                     if code == 400 { throw OfficialTideError.limited30Days }   // 超出中转可查范围（今天起 14 天）
-                    guard code == 200 else { throw OfficialTideError.serverCode(code) }
+                    guard code == 200 else { throw (code == 401 || code == 403 || code == 429) ? OfficialTideError.relayUnauthorized : OfficialTideError.serverCode(code) }
                     parsed = try OfficialTideParser.parseRelayDay(d, portCode: c, isoDate: isoDate)
                 }
                 if let parsed { return (store(parsed), false, "新加坡中转") }
