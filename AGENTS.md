@@ -4,7 +4,7 @@
 > 本文件是本仓库**唯一事实源**，Claude Code / Codex / Antigravity 均自动加载；`CLAUDE.md` 只做指针，禁止在任何工具私有文件中承载规则。
 
 ## 1. 项目概览
-- **目标**：净室自研 iOS 引航 / 辅助靠泊 App（领航助手），接 AIS 引航插头与引航终端，含在线海图、靠泊仪表、航线潮汐、S-57；产出无签名 IPA，用户自行重签。完整方案见 `HANDOFF.md` 指向的计划与 `docs/spec/SPEC.md`。
+- **目标**：自研 iOS 引航 / 辅助靠泊 App（领航助手；海图表达层采用 OpenCPN 的 GPL 数据，已于 2026-12-08 由用户确定走 GPL 路线，分发时须按 GPL 开源，见 `THIRD_PARTY_NOTICES.md`；其余模块仍按净室规格自研），接 AIS 引航插头与引航终端，含在线海图、靠泊仪表、航线潮汐、S-57；产出无签名 IPA，用户自行重签。完整方案见 `HANDOFF.md` 指向的计划与 `docs/spec/SPEC.md`。
 - **技术栈**：Swift（iOS 27.0（已定稿））+ SwiftUI + MapLibre Native 7.1.0；XcodeGen；两个 SPM 包（NaviCore、S57Kit，Swift 6），App 壳 Swift 5 模式。
 - **目录地图**：`App/` 应用壳 · `Packages/NaviCore` `Packages/S57Kit` 纯逻辑包 · `docs/spec/SPEC.md` 净室规格 · `scripts/` 命令契约（含 `build_ipa.sh`） · `.agents/skills/` 项目技能（三端共享，含 `navi-ios-build`） · `HANDOFF.md` 进行中状态 · `CHANGELOG.md` 发布记录
 
